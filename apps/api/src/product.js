@@ -72,7 +72,7 @@ export function sanitizeKit(input = {}) {
     if (!["smart", "tl", "tr", "bl", "br"].includes(k.watermarkPosition)) throw new ProductError(400, "Unknown watermark position.");
     out.watermarkPosition = k.watermarkPosition;
   }
-  if (k.watermarkMotion !== undefined) out.watermarkMotion = k.watermarkMotion === "hop" ? "hop" : "static";
+  if (k.watermarkMotion !== undefined) out.watermarkMotion = ["hop", "roam"].includes(k.watermarkMotion) ? k.watermarkMotion : "static";
   if (k.watermarkEvery !== undefined) out.watermarkEvery = Math.round(Math.min(60, Math.max(2, Number(k.watermarkEvery) || 6)));
   if (k.watermarkOpacity !== undefined) out.watermarkOpacity = Math.round(Math.min(1, Math.max(0.1, Number(k.watermarkOpacity) || 0.8)) * 100) / 100;
   if (out.watermarkMode === "text" && !out.watermark) out.watermarkMode = "none";

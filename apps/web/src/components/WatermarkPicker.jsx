@@ -4,7 +4,7 @@ import { LockIcon, Spinner, UploadIcon, XIcon } from "./Icons.jsx";
 
 export const DEFAULT_WATERMARK = {
   mode: "none", text: "", logoId: null, logoUrl: null,
-  position: "smart", motion: "static", every: 6, opacity: 0.8,
+  position: "smart", motion: "roam", every: 8, opacity: 0.8,
 };
 
 // Options for the API (see server.js watermarkOptions).
@@ -44,11 +44,14 @@ function Preview({ w }) {
   const order = w.position === "smart" ? ["tr", "tl"] : [w.position, ...HOP.filter((c) => c !== w.position)];
   useEffect(() => {
     setK(0);
-    if (w.motion !== "hop") return undefined;
-    const t = setInterval(() => setK((x) => x + 1), 1300);
+    if (w.motion === "static") return undefined;
+    const t = setInterval(() => setK((x) => x + 1), w.motion === "roam" ? 900 : 1300);
     return () => clearInterval(t);
   }, [w.motion, w.position]);
-  const corner = order[w.motion === "hop" ? k % order.length : 0];
+  // roam: show, show, hide, then the next spot
+  const step = w.motion === "roam" ? Math.floor(k / 3) : k;
+  const hidden = w.motion === "roam" && k % 3 === 2;
+  const corner = order[w.motion === "static" ? 0 : step % order.length];
   const mark = w.mode === "reelforge"
     ? <img src="/brand/logo-light.png" alt="" className="h-3.5 w-auto" />
     : w.mode === "logo" && w.logoUrl
@@ -61,7 +64,7 @@ function Preview({ w }) {
       <span className="absolute inset-x-3 bottom-[27%] h-1.5 rounded-full bg-white/80" />
       <span className="absolute inset-x-6 bottom-[23%] h-1.5 rounded-full bg-honey/90" />
       {mark && (
-        <span key={corner} className={`absolute animate-fade-up ${SPOT[corner]}`} style={{ opacity: w.opacity }}>{mark}</span>
+        <span key={corner} className={`absolute animate-fade-up transition-opacity duration-300 ${SPOT[corner]}`} style={{ opacity: hidden ? 0 : w.opacity }}>{mark}</span>
       )}
     </div>
   );
@@ -139,9 +142,9 @@ export default function WatermarkPicker({ value, onChange }) {
             <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
               <div>
                 <p className="label">Motion</p>
-                <Seg size="sm" items={[["static", "Stays put"], ["hop", "Moves around"]]} value={w.motion} onChange={(motion) => set({ motion })} />
+                <Seg size="sm" items={[["roam", "Disappears & reappears"], ["hop", "Moves around"], ["static", "Stays put"]]} value={w.motion} onChange={(motion) => set({ motion })} />
               </div>
-              {w.motion === "hop" && (
+              {w.motion !== "static" && (
                 <label className="text-sm text-ink-600">
                   <span className="label">Every</span>
                   <select value={w.every} onChange={(e) => set({ every: Number(e.target.value) })} className="input w-36 py-2">
@@ -155,7 +158,7 @@ export default function WatermarkPicker({ value, onChange }) {
                   className="w-full accent-clay" />
               </label>
             </div>
-            {w.motion === "hop" && <p className="text-xs text-ink-400">Moving between corners makes the mark hard to crop out of reposts.</p>}
+            {w.motion !== "static" && <p className="text-xs text-ink-400">{w.motion === "roam" ? "Fades out, then comes back in another spot. Subtle, and hard to crop out of reposts." : "Moving between corners makes the mark hard to crop out of reposts."}</p>}
           </>
         )}
       </div>

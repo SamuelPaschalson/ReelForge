@@ -99,8 +99,8 @@ def _wm(image, position, motion, every, opacity, captions, normalize, sfx=None) 
         raise typer.BadParameter("--sfx must be off|subtle|punchy")
     if position is not None and position not in {"smart", "tl", "tr", "bl", "br"}:
         raise typer.BadParameter("--wm-position must be smart|tl|tr|bl|br")
-    if motion is not None and motion not in {"static", "hop"}:
-        raise typer.BadParameter("--wm-motion must be static|hop")
+    if motion is not None and motion not in {"static", "hop", "roam"}:
+        raise typer.BadParameter("--wm-motion must be static|hop|roam")
     return {
         # None = not given (keep); "" or "none" = remove the image mark
         "watermark_image": None if image is None else ("" if image in ("", "none") else image),

@@ -267,7 +267,7 @@ def build_ass(
         text = escape(fx.watermark.strip())[:40]
         for t0, t1, corner in segs:
             an, x, y = ass_anchor(corner, W, H)
-            fad = r"\fad(250,250)" if fx.watermark_motion == "hop" or t0 > 0 else ""
+            fad = r"\fad(300,300)" if fx.watermark_motion in ("hop", "roam") or t0 > 0 else ""
             lines.append(dialogue(t0, t1, rf"{{\an{an}\pos({x},{y})\alpha&H{alpha}&{fad}}}" + text,
                                   layer=1, style_name="Mark"))
 

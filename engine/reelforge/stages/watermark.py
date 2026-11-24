@@ -8,9 +8,10 @@ placement plan:
             "smart" keeps clear of the captions (opposite edge) and of the
             platform UI (TikTok/Reels/Shorts cover the top tabs and the bottom
             caption + side buttons), and waits until the hook title is gone.
-  motion    static | hop
+  motion    static | hop | roam
             "hop" moves the mark to the next corner every N seconds, so a
-            repost can't simply crop it out.
+            repost can't simply crop it out; "roam" does the same but
+            disappears for a moment between spots (less distracting).
 """
 
 from __future__ import annotations
@@ -71,16 +72,24 @@ def corner_plan(
             order = ["tr", "tl"]
         else:
             order = list(HOP_ORDER)
-    if motion != "hop" or every <= 0:
+    if motion not in ("hop", "roam") or every <= 0:
         return [(round(start, 3), round(duration, 3), order[0])]
     every = max(2.0, every)
+    gap = min(1.6, every * 0.3) if motion == "roam" else 0.0       # hidden between spots
     out: list[tuple[float, float, str]] = []
     t, k = start, 0
     while t < duration - 1e-6:
         t1 = min(duration, t + every)
-        out.append((round(t, 3), round(t1, 3), order[k % len(order)]))
+        shown_end = t1 if t1 >= duration else t1 - gap
+        if shown_end - t >= 0.5:
+            out.append((round(t, 3), round(shown_end, 3), order[k % len(order)]))
         t, k = t1, k + 1
     return out
+
+
+def enable_expr(segments: list[tuple[float, float, str]]) -> str:
+    """FFmpeg enable= expression: visible only inside the segments."""
+    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b, _ in segments) or "0"
 
 
 def corner_xy(corner: str, w: int, h: int, mw: int, mh: int) -> tuple[int, int]:

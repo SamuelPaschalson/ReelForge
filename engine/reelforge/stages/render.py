@@ -181,6 +181,7 @@ def build_filtergraph(
     fx = plan.effects
     if wm_input is not None and fx.watermark_image:
         from .watermark import corner_plan, margins, piecewise
+        from .watermark import enable_expr as wm_enable
 
         portrait = H > W
         mw, mh = round((0.26 if portrait else 0.14) * W), round((0.06 if portrait else 0.09) * H)
@@ -193,7 +194,7 @@ def build_filtergraph(
             ye = piecewise(segs, lambda c: top if c in ("tl", "tr") else f"H-h-{bottom}")
             parts.append(f"[{wm_input}:v]scale=w={mw}:h={mh}:force_original_aspect_ratio=decrease,"
                          f"format=rgba,colorchannelmixer=aa={op:.2f}[wm]")
-            parts.append(f"{current}[wm]overlay=x='{xe}':y='{ye}':enable='gte(t,{segs[0][0]:.3f})':eof_action=repeat[wmo]")
+            parts.append(f"{current}[wm]overlay=x='{xe}':y='{ye}':enable='{wm_enable(segs)}':eof_action=repeat[wmo]")
             current = "[wmo]"
     # Fade AFTER captions so text fades with the picture (no floating captions).
     tail = f"ass={ass_name}" if ass_name else "null"

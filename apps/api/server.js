@@ -119,7 +119,7 @@ function watermarkOptions(b) {
     watermark: mode === "text" ? text : null,
     watermarkLogo: mode === "logo" ? logo : null,
     watermarkPosition: ["smart", "tl", "tr", "bl", "br"].includes(b.watermarkPosition) ? b.watermarkPosition : "smart",
-    watermarkMotion: b.watermarkMotion === "hop" ? "hop" : "static",
+    watermarkMotion: ["hop", "roam"].includes(b.watermarkMotion) ? b.watermarkMotion : "static",
     watermarkEvery: Math.round(num(b.watermarkEvery, 2, 60, 6)),
     watermarkOpacity: Math.round(num(b.watermarkOpacity, 0.1, 1, 0.8) * 100) / 100,
   };

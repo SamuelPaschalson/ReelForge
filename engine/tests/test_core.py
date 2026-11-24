@@ -614,3 +614,17 @@ def test_caption_position_anywhere_and_any_animation(tmp_path):
     tw = (tmp_path / "typewriter.ass").read_text(encoding="utf-8")
     assert tw.count("Dialogue: 0") == 3 and r"\alpha&HFF&" in tw   # words appear one by one
     assert r"\frx70" in (tmp_path / "flip.ass").read_text(encoding="utf-8")
+
+
+def test_roaming_watermark_disappears_between_spots():
+    from reelforge.stages.watermark import corner_plan, enable_expr
+
+    segs = corner_plan("smart", "roam", 8, 30, caption_alignment=2, start=2.8)
+    assert [s[2] for s in segs][:3] == ["tr", "tl", "tr"]       # stays clear of bottom captions
+    for a, b in zip(segs, segs[1:]):
+        assert b[0] - a[1] > 1.0                                 # hidden for a moment
+    assert segs[-1][1] == 30.0
+    assert enable_expr(segs).count("between(") == len(segs)
+    plan = _plan(watermark_image="logo.png", watermark_motion="roam", watermark_every=6)
+    graph, _ = build_filtergraph(plan, True, None, wm_input=1)
+    assert "enable='between(t," in graph
