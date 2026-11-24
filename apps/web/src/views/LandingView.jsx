@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Uploader from "../components/Uploader.jsx";
 import RecentProjects from "../components/RecentProjects.jsx";
-import Reveal from "../components/Reveal.jsx";
+import { CountUp, Reveal, ScrollProgress, SpotlightArea, SplitText, onScrollFrame, reducedMotion, useScrollProgress } from "../components/motion.jsx";
 import Pricing from "../components/Pricing.jsx";
 import FAQ from "../components/FAQ.jsx";
 import HeroDemo from "../components/landing/HeroDemo.jsx";
@@ -49,48 +49,68 @@ const FACTS = [
 ];
 
 function Hero() {
+  const textRef = useRef(null);
+  const demoRef = useRef(null);
+  const glowRef = useRef(null);
+  useEffect(() => {
+    if (reducedMotion()) return undefined;
+    return onScrollFrame(() => {
+      const y = Math.min(window.scrollY, 900);
+      if (textRef.current) {
+        textRef.current.style.transform = `translate3d(0,${y * 0.22}px,0)`;
+        textRef.current.style.opacity = String(Math.max(0, 1 - y / 650));
+      }
+      if (demoRef.current) {
+        const k = Math.min(1, y / 420); // flattens as you scroll
+        demoRef.current.style.transform = `perspective(1600px) rotateX(${(1 - k) * 16}deg) rotateY(${(1 - k) * -6}deg) scale(${0.94 + k * 0.06}) translate3d(0,${y * -0.06}px,0)`;
+      }
+      if (glowRef.current) glowRef.current.style.transform = `translate3d(0,${y * 0.35}px,0)`;
+    });
+  }, []);
   return (
     <section className="landing-dark relative -mt-[65px] overflow-hidden pb-40 pt-[65px]">
       <div className="pointer-events-none absolute inset-0 grid-fade" />
-      <div className="pointer-events-none absolute -left-64 -top-20 h-[48rem] w-[48rem] animate-glow rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.32),transparent)]" />
+      <div ref={glowRef} className="pointer-events-none absolute inset-0">
+        <div className="absolute -left-64 -top-20 h-[48rem] w-[48rem] animate-glow rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.32),transparent)]" />
+      </div>
       <div className="pointer-events-none absolute -right-56 top-40 h-[40rem] w-[40rem] animate-glow rounded-full bg-[radial-gradient(closest-side,rgba(255,45,122,0.18),transparent)]" style={{ animationDelay: "2s" }} />
 
       <div className="wrap relative grid items-center gap-14 pt-14 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
-        <div className="animate-fade-up text-center lg:text-left">
-          <button onClick={() => scrollTo("features")} className="group inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-3 text-xs font-medium text-cream-100/80 transition hover:border-clay/50">
+        <div ref={textRef} className="text-center will-change-transform lg:text-left">
+          <button onClick={() => scrollTo("features")} className="group inline-flex animate-fade-up items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-3 text-xs font-medium text-cream-100/80 transition hover:border-clay/50">
             <span className="rounded-full bg-gradient-to-r from-magenta to-honey px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">New</span>
             Auto-publish to YouTube, TikTok, Instagram &amp; Facebook
             <ArrowRight width="13" height="13" className="transition group-hover:translate-x-0.5" />
           </button>
 
-          <h1 className="h-hero mt-7 text-[2.7rem] leading-[0.98] text-cream-50 sm:text-7xl lg:text-[4.6rem] 2xl:text-[5.6rem]">
-            One long video.
-            <br />
-            A month of{" "}
-            <span className="text-gradient">shorts.</span>
+          <h1 className="h-hero mt-7 text-[2.7rem] leading-[0.98] text-cream-50 sm:text-7xl lg:text-[4.6rem] 2xl:text-[5.6rem]" aria-label="One long video. A month of shorts.">
+            <SplitText as="span" instant delay={120} step={70} text="One long video." className="block" />
+            <SplitText as="span" instant delay={400} step={70} text="A month of" accent="shorts." className="block" />
           </h1>
 
-          <p className="mx-auto mt-6 max-w-xl text-[17px] leading-relaxed text-cream-100/65 lg:mx-0">
+          <p className="mx-auto mt-6 max-w-xl animate-fade-up text-[17px] leading-relaxed text-cream-100/65 [animation-delay:650ms] lg:mx-0">
             ReelForge finds the moments worth posting, follows the speaker into vertical, adds
             animated captions, and publishes everywhere. All in one place.
           </p>
 
-          <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
+          <div className="mt-9 flex animate-fade-up flex-col items-center gap-3 [animation-delay:780ms] sm:flex-row sm:justify-center lg:justify-start">
             <button onClick={() => scrollTo("start")} className="btn-accent px-7 py-3.5 text-[15px]">
               Upload a video, it's free <ArrowRight width="18" height="18" />
             </button>
             <button onClick={() => scrollTo("how")} className="btn-light px-7 py-3.5 text-[15px]">See how it works</button>
           </div>
 
-          <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-cream-100/55 lg:justify-start">
+          <ul className="mt-8 flex animate-fade-up flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-cream-100/55 [animation-delay:900ms] lg:justify-start">
             {["No sign-up to try", "No watermarks", "Private by default"].map((t) => (
               <li key={t} className="flex items-center gap-1.5"><CheckIcon width="15" height="15" className="text-honey" /> {t}</li>
             ))}
           </ul>
         </div>
 
-        <div className="animate-fade-up" style={{ animationDelay: "150ms" }}>
-          <HeroDemo />
+        <div className="animate-fade-up" style={{ animationDelay: "350ms" }}>
+          <div ref={demoRef} className="origin-top will-change-transform" style={{ transform: reducedMotion() ? "none" : "perspective(1600px) rotateX(16deg) rotateY(-6deg) scale(0.94)" }}>
+            <HeroDemo />
+          </div>
         </div>
       </div>
     </section>
@@ -100,11 +120,11 @@ function Hero() {
 function PlatformStrip() {
   return (
     <section className="wrap py-14">
-      <p className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-ink-400">Publish directly to</p>
+      <Reveal><p className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-ink-400">Publish directly to</p></Reveal>
       <div className="mx-auto mt-6 grid max-w-5xl grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {PLATFORMS.map(([name, platform, kind], i) => (
-          <Reveal key={name} delay={i * 60}>
-            <div className="group flex items-center gap-3 rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-soft transition hover:shadow-lift">
+          <Reveal key={name} delay={i * 110} variant="pop">
+            <div className="spotlight group flex items-center gap-3 overflow-hidden rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-soft transition hover:shadow-lift">
               <PlatformIcon platform={platform} size={42} className="transition group-hover:scale-105" />
               <div className="min-w-0">
                 <p className="truncate font-display text-[15px] font-bold leading-tight">{name}</p>
@@ -120,17 +140,28 @@ function PlatformStrip() {
 }
 
 function HowItWorks() {
+  const sectionRef = useRef(null);
+  const lineRef = useRef(null);
+  const [active, setActive] = useState(-1);
+  const apply = useCallback((p) => {
+    const k = Math.min(1, Math.max(0, (p - 0.22) / 0.4));
+    if (lineRef.current) lineRef.current.style.transform = `scaleX(${k})`;
+    setActive(k <= 0 ? -1 : Math.min(3, Math.floor(k * 4 - 0.001)));
+  }, []);
+  useScrollProgress(sectionRef, apply);
   return (
-    <section id="how" className="wrap pb-24 pt-10 sm:pb-32">
-      <Reveal className="mx-auto max-w-2xl text-center">
-        <p className="kicker">How it works</p>
-        <h2 className="h-section mt-4">From raw recording to posted in four steps</h2>
-      </Reveal>
+    <section ref={sectionRef} id="how" className="wrap pb-24 pt-10 sm:pb-32">
+      <div className="mx-auto max-w-2xl text-center">
+        <Reveal><p className="kicker">How it works</p></Reveal>
+        <SplitText className="h-section mt-4" text="From raw recording to" accent="posted in four steps" />
+      </div>
       <div className="relative mt-14 grid gap-6 md:grid-cols-4">
-        <div className="pointer-events-none absolute left-[12%] right-[12%] top-8 hidden h-px bg-gradient-to-r from-transparent via-clay/40 to-transparent md:block" />
+        <div className="pointer-events-none absolute left-[12%] right-[12%] top-8 hidden h-[3px] overflow-hidden rounded-full bg-line md:block">
+          <div ref={lineRef} className="h-full origin-left rounded-full bg-gradient-to-r from-clay via-magenta to-honey" style={{ transform: reducedMotion() ? "none" : "scaleX(0)" }} />
+        </div>
         {STEPS.map(({ Icon, title, body }, i) => (
-          <Reveal key={title} delay={i * 90} className="relative text-center">
-            <span className="relative mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-paper text-clay shadow-soft ring-1 ring-line">
+          <Reveal key={title} delay={i * 120} variant="pop" className="relative text-center">
+            <span className={`relative mx-auto grid h-16 w-16 place-items-center rounded-2xl shadow-soft ring-1 transition-all duration-500 ${active >= i || reducedMotion() ? "bg-gradient-to-br from-clay to-magenta text-white ring-clay/30 shadow-clay" : "bg-paper text-clay ring-line"}`}>
               <Icon width="26" height="26" />
               <span className="absolute -right-2 -top-2 grid h-6 w-6 place-items-center rounded-full bg-ink text-[11px] font-bold text-cream-50">{i + 1}</span>
             </span>
@@ -146,13 +177,13 @@ function HowItWorks() {
 function Compare() {
   return (
     <section className="wrap pb-24 sm:pb-32">
-      <Reveal className="mx-auto max-w-2xl text-center">
-        <p className="kicker">Why teams switch</p>
-        <h2 className="h-section mt-4">Stop editing clips. Start posting them.</h2>
-      </Reveal>
+      <div className="mx-auto max-w-2xl text-center">
+        <Reveal><p className="kicker">Why teams switch</p></Reveal>
+        <SplitText className="h-section mt-4" text="Stop editing clips." accent="Start posting them." />
+      </div>
       <div className="mt-12 grid gap-5 md:grid-cols-2">
-        <Reveal>
-          <div className="h-full rounded-xl3 border border-line bg-cream-50 p-8">
+        <Reveal variant="left">
+          <div className="spotlight h-full overflow-hidden rounded-xl3 border border-line bg-cream-50 p-8">
             <p className="font-hero text-lg font-bold text-ink-500">Editing by hand</p>
             <ul className="mt-5 space-y-4">
               {MANUAL.map((m) => (
@@ -165,8 +196,8 @@ function Compare() {
             <p className="mt-6 text-sm font-semibold text-ink-400">Hours per episode, every episode.</p>
           </div>
         </Reveal>
-        <Reveal delay={90}>
-          <div className="relative h-full overflow-hidden rounded-xl3 bg-night p-8 text-cream-50 shadow-lift">
+        <Reveal delay={120} variant="right">
+          <div className="spotlight spotlight-dark relative h-full overflow-hidden rounded-xl3 bg-night p-8 text-cream-50 shadow-lift">
             <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.4),transparent)]" />
             <img src="/brand/logo-light.png" alt="ReelForge" className="relative h-7 w-auto" />
             <ul className="relative mt-5 space-y-4">
@@ -190,8 +221,8 @@ function Facts() {
     <section className="border-y border-line bg-paper">
       <div className="wrap grid grid-cols-2 gap-y-8 py-12 md:grid-cols-5 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1">
         {FACTS.map(([n, label], i) => (
-          <Reveal key={label} delay={i * 60} className="px-3 text-center">
-            <p className="font-hero text-4xl font-extrabold tracking-tight text-ink sm:text-5xl">{n}</p>
+          <Reveal key={label} delay={i * 90} variant="pop" className="px-3 text-center">
+            <p className="font-hero text-4xl font-extrabold tracking-tight text-ink sm:text-5xl"><CountUp value={n} /></p>
             <p className="mx-auto mt-2 max-w-[11rem] text-sm text-ink-500">{label}</p>
           </Reveal>
         ))}
@@ -204,14 +235,12 @@ function Facts() {
 function FinalCTA() {
   return (
     <section className="wrap pb-24">
-      <Reveal>
-        <div className="relative overflow-hidden rounded-[2rem] bg-night px-8 py-20 text-center text-cream-50 shadow-lift sm:px-12">
+      <Reveal variant="zoom" duration={1100}>
+        <div className="spotlight spotlight-dark relative overflow-hidden rounded-[2rem] bg-night px-8 py-20 text-center text-cream-50 shadow-lift sm:px-12">
           <div className="pointer-events-none absolute inset-0 grid-fade" />
           <div className="pointer-events-none absolute left-1/2 top-[-12rem] h-[30rem] w-[56rem] -translate-x-1/2 animate-glow rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.45),transparent)]" />
           <p className="kicker-dark relative">Ready when you are</p>
-          <h2 className="h-hero relative mx-auto mt-4 max-w-3xl text-4xl leading-[1.02] sm:text-6xl">
-            Your next 30 posts are <span className="text-gradient">already recorded.</span>
-          </h2>
+          <SplitText className="h-hero relative mx-auto mt-4 max-w-3xl text-4xl leading-[1.02] sm:text-6xl" delay={250} text="Your next 30 posts are" accent="already recorded." />
           <p className="relative mx-auto mt-5 max-w-md text-cream-100/65">Drop in a video and see what ReelForge pulls out of it. Free to try, no account needed.</p>
           <div className="relative mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <button onClick={() => scrollTo("start")} className="btn-accent px-8 py-4 text-base">
@@ -234,7 +263,8 @@ export default function LandingView({ onCreated }) {
   }
 
   return (
-    <div>
+    <SpotlightArea>
+      <ScrollProgress />
       <Hero />
 
       {/* The actual tool, overlapping the hero */}
@@ -264,6 +294,6 @@ export default function LandingView({ onCreated }) {
       <FAQ />
       <FinalCTA />
       <BentoFooter />
-    </div>
+    </SpotlightArea>
   );
 }

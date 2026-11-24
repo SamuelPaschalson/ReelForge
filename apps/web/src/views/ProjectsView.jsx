@@ -50,7 +50,7 @@ export default function ProjectsView() {
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-500">
             <span className="inline-flex items-center gap-2">
               <span className="relative flex h-2 w-2">
-                {live && <span className="absolute inline-flex h-full w-full animate-ping-soft rounded-full bg-pine" />}
+                
                 <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
               </span>
               {live ? "Live updates" : "Connecting…"}

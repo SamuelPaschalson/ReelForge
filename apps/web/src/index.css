@@ -186,3 +186,14 @@
 
 /* ---------------------------------------------------------------- loading sheen */
 @keyframes sheen { 0% { transform: translateX(0); } 100% { transform: translateX(400%); } }
+
+/* ---------------------------------------------------------------- cursor spotlight (cards) */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  opacity: 0; transition: opacity 0.35s ease;
+  background: radial-gradient(460px circle at var(--mx, 50%) var(--my, 50%), rgba(108, 71, 255, 0.13), transparent 45%);
+}
+.spotlight-dark::after { background: radial-gradient(460px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.09), transparent 45%); }
+.spotlight:hover::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .spotlight::after { display: none; } }

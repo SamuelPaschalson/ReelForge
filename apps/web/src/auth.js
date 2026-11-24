@@ -10,7 +10,15 @@ async function json(path, init) {
   const res = await fetch(path, { credentials: "same-origin", ...init });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
+    // An account route that doesn't exist means the API server is an older
+    // build (or not this project's). Say so instead of a bare "Not found".
+    const stale = res.status === 404 && path.startsWith("/api/auth/");
+    const msg = stale
+      ? (import.meta.env.DEV
+        ? "Sign-in isn't available on the running API server. Restart it from apps/api with npm run dev, then try again."
+        : "Sign-in is temporarily unavailable. Please try again in a moment.")
+      : data.error || `Request failed (${res.status})`;
+    const err = new Error(msg);
     err.status = res.status;
     throw err;
   }

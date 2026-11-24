@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import Reveal from "../Reveal.jsx";
+import { Reveal, SplitText } from "../motion.jsx";
 import { Speaker, useTick } from "./HeroDemo.jsx";
 import { ArrowRight, CheckIcon } from "../Icons.jsx";
 
@@ -101,13 +101,15 @@ export default function Industries({ onUsePreset }) {
 
   return (
     <section id="industries" className="wrap py-24 sm:py-32">
-      <Reveal className="mx-auto max-w-4xl text-center">
-        <p className="kicker">Built for your industry</p>
-        <h2 className="h-section mt-4">A playbook for whatever you record</h2>
-        <p className="mx-auto mt-4 max-w-xl text-ink-500">
-          Pick your field. We'll set the caption style, format and AI brief that fit it. One click and it's loaded into the uploader.
-        </p>
-      </Reveal>
+      <div className="mx-auto max-w-4xl text-center">
+        <Reveal><p className="kicker">Built for your industry</p></Reveal>
+        <SplitText className="h-section mt-4" text="A playbook for" accent="whatever you record" />
+        <Reveal delay={200}>
+          <p className="mx-auto mt-4 max-w-xl text-ink-500">
+            Pick your field. We'll set the caption style, format and AI brief that fit it. One click and it's loaded into the uploader.
+          </p>
+        </Reveal>
+      </div>
 
       <Reveal delay={60}>
         <div className="mt-10 flex flex-wrap justify-center gap-2" role="tablist">

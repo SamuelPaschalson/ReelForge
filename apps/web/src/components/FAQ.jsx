@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Reveal from "./Reveal.jsx";
+import { Reveal, SplitText } from "./motion.jsx";
 import { ChevronDown } from "./Icons.jsx";
 
 const ITEMS = [
@@ -58,16 +58,14 @@ export default function FAQ() {
   return (
     <section id="faq" className="wrap py-20 sm:py-28">
       <div className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
-        <Reveal>
+        <Reveal variant="left">
           <p className="kicker">FAQ</p>
-          <h2 className="h-section mt-4">
-            Questions,<br className="hidden sm:block" /> answered
-          </h2>
+          <SplitText className="h-section mt-4" text="Questions," accent="answered" />
           <p className="mt-4 text-ink-500">
             Everything you need to know before your first clip.
           </p>
         </Reveal>
-        <Reveal delay={80}>
+        <Reveal delay={120} variant="right">
           <div className="rounded-xl2 border border-line bg-paper px-6 shadow-soft">
             {ITEMS.map((it) => <Item key={it.q} {...it} />)}
           </div>

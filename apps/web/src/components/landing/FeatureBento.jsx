@@ -1,12 +1,12 @@
-import Reveal from "../Reveal.jsx";
+import { Reveal, SplitText } from "../motion.jsx";
 import PlatformIcon from "../PlatformIcon.jsx";
 import { useTick, Speaker } from "./HeroDemo.jsx";
 import { CheckIcon, LockIcon, InfoIcon } from "../Icons.jsx";
 
 function Tile({ className = "", kicker, title, body, children, delay = 0 }) {
   return (
-    <Reveal delay={delay} className={className}>
-      <div className="group relative flex h-full flex-col overflow-hidden rounded-xl3 border border-white/10 bg-gradient-to-b from-night-700 to-night-800 p-6 transition duration-300 hover:border-clay/40">
+    <Reveal delay={delay} variant="pop" className={className}>
+      <div className="spotlight spotlight-dark group relative flex h-full flex-col overflow-hidden rounded-xl3 border border-white/10 bg-gradient-to-b from-night-700 to-night-800 p-6 transition duration-300 hover:border-clay/40">
         <div className="pointer-events-none absolute -right-24 -top-24 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.3),transparent)] opacity-0 transition duration-500 group-hover:opacity-100" />
         <div className="relative flex flex-1 flex-col [&>*]:flex-1">{children}</div>
         <div className="relative mt-5">
@@ -156,13 +156,13 @@ export default function FeatureBento() {
     <section id="features" className="landing-dark relative overflow-hidden py-24 sm:py-32">
       <div className="pointer-events-none absolute inset-0 grid-fade" />
       <div className="wrap relative">
-        <Reveal className="mx-auto max-w-4xl text-center">
-          <p className="kicker-dark">The whole pipeline, automated</p>
-          <h2 className="h-section mt-4 text-cream-50">
-            Everything an editor does.<br />
-            <span className="text-gradient">In the time it takes to make coffee.</span>
+        <div className="mx-auto max-w-4xl text-center">
+          <Reveal><p className="kicker-dark">The whole pipeline, automated</p></Reveal>
+          <h2 className="h-section mt-4 text-cream-50" aria-label="Everything an editor does. In the time it takes to make coffee.">
+            <SplitText as="span" className="block" text="Everything an editor does." />
+            <SplitText as="span" className="block" delay={250} text="" accent="In the time it takes to make coffee." />
           </h2>
-        </Reveal>
+        </div>
 
         <div className="mt-14 grid auto-rows-auto gap-4 md:grid-cols-2 lg:grid-cols-4">
           <Tile className="md:col-span-2 lg:row-span-2" kicker="Reframing" title="A virtual camera that follows the speaker"

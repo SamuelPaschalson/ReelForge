@@ -100,7 +100,7 @@ function ActivityFeed({ log, live }) {
       <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
         <h3 className="text-sm font-bold">Live activity</h3>
         <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${live ? "text-pine" : "text-ink-400"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-pine" : "bg-ink-400"}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
           {live ? "Streaming" : "Reconnecting"}
         </span>
       </div>
@@ -355,7 +355,7 @@ export default function ProjectView({ projectId }) {
               {working && (
                 <span className={`inline-flex items-center gap-1.5 font-semibold ${live ? "text-pine" : "text-ink-400"}`}>
                   <span className="relative flex h-2 w-2">
-                    {live && <span className="absolute inline-flex h-full w-full animate-ping-soft rounded-full bg-pine" />}
+                    
                     <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
                   </span>
                   {live ? "Live" : "Reconnecting…"}
@@ -386,8 +386,7 @@ export default function ProjectView({ projectId }) {
             >
               {busy !== "cancel" && (
                 <span className="relative grid h-4 w-4 place-items-center">
-                  <span className="absolute inset-0 animate-ping-soft rounded-full bg-magenta/30 group-hover:bg-magenta/40" />
-                  <span className="relative h-2.5 w-2.5 rounded-[3px] bg-current" />
+                                    <span className="relative h-2.5 w-2.5 rounded-[3px] bg-current" />
                 </span>
               )}
               Stop
