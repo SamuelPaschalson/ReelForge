@@ -7,6 +7,7 @@ const LABELS = {
   select: ["Find clips", "Score and rank moments"],
   render: ["Reframe & caption", "Track faces, burn captions, QA"],
 };
+const PARTS_LABELS = { ...LABELS, select: ["Plan parts", "Balanced cuts at natural pauses"] };
 
 function Dot({ state }) {
   if (state === "done") {
@@ -32,12 +33,13 @@ function Dot({ state }) {
 }
 
 // Horizontal stepper on tablet/desktop, vertical list on phones.
-export default function StageTimeline({ stages }) {
+export default function StageTimeline({ stages, mode = "clips" }) {
+  const labels = mode === "parts" ? PARTS_LABELS : LABELS;
   return (
     <>
       <ol className="hidden items-start md:flex">
         {stages.map((s, i) => {
-          const [label, hint] = LABELS[s.key] || [s.key, ""];
+          const [label, hint] = labels[s.key] || [s.key, ""];
           return (
             <li key={s.key} className="flex flex-1 items-start last:flex-none">
               <div className="flex w-28 flex-col items-center text-center lg:w-32">
@@ -56,7 +58,7 @@ export default function StageTimeline({ stages }) {
       </ol>
       <ol className="space-y-3 md:hidden">
         {stages.map((s) => {
-          const [label, hint] = LABELS[s.key] || [s.key, ""];
+          const [label, hint] = labels[s.key] || [s.key, ""];
           return (
             <li key={s.key} className="flex items-center gap-3">
               <Dot state={s.state} />

@@ -170,7 +170,7 @@ export default function AuthView({ mode = "login", params }) {
           </p>
           {isSignup && (
             <p className="mt-6 text-center text-xs leading-relaxed text-ink-400">
-              By creating an account you agree to only upload and publish content you have the rights to.
+              By creating an account you agree to our <a href="#/terms" className="font-semibold text-ink-600 underline underline-offset-2 hover:text-clay">Terms of Service</a> and <a href="#/privacy" className="font-semibold text-ink-600 underline underline-offset-2 hover:text-clay">Privacy Policy</a>, and to only upload and publish content you have the rights to.
             </p>
           )}
         </div>

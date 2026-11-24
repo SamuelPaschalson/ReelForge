@@ -9,23 +9,23 @@ const ITEMS = [
   },
   {
     q: "How long does it take?",
-    a: "It runs on your CPU. Transcription is the slow part and scales with video length and the quality setting; rendering takes seconds per clip. In our tests a 90-second video went from upload to finished clips in about 3 minutes on a laptop, and restyling existing clips took about 17 seconds. You can close the tab while it works.",
+    a: "Most videos are ready in a few minutes. Time grows with video length and the transcription quality you pick, and restyling finished clips takes seconds. You'll see live progress the whole way, and you can close the tab: we'll keep working.",
   },
   {
     q: "Do I need an account?",
-    a: "No. Everything runs on your machine and every clip downloads without signing in. You only connect accounts when you want ReelForge to post for you.",
+    a: "Not to try it. Upload a video as a guest and preview every clip. Create a free account to download, publish and keep your projects (guest projects are deleted after 24 hours).",
   },
   {
     q: "How does it decide which moments to clip?",
-    a: "Every window that starts and ends on a full sentence is scored for hook strength, completeness, pacing and clean boundaries. With an Anthropic API key, Claude reviews a diverse shortlist, scores it, and writes titles, captions and hashtags. You can also give it a brief like \"funny moments\" or \"money advice\".",
+    a: "Every window that starts and ends on a full sentence is scored for hook strength, completeness, pacing and clean boundaries. Our AI then reviews a diverse shortlist, scores it, and writes titles, captions and hashtags. You can also give it a brief like \"funny moments\" or \"money advice\".",
   },
   {
     q: "Can it post for me?",
-    a: "Yes: YouTube Shorts, TikTok, Instagram Reels and Facebook Reels, now or on a schedule. Uploads resume after network drops and are de-duplicated, so a retry never posts the same clip twice. Each platform needs a free developer app the first time (the README walks through it). YouTube keeps uploads private until Google approves the app, and TikTok direct posts are private until TikTok's audit, so 'send to drafts' works for everyone.",
+    a: "Yes: YouTube Shorts, TikTok, Instagram Reels and Facebook Reels, now or on a schedule. Connect a channel once with a click. Uploads resume after network drops and are de-duplicated, so a retry never posts the same clip twice. For TikTok you can also send clips to your drafts to finish in the app.",
   },
   {
     q: "Is my footage private?",
-    a: "Yes. Transcription and rendering happen on your machine and the original is never modified or uploaded. A clip only leaves when you publish it to an account you connected. If you enable AI ranking, only short transcript excerpts are sent to Claude, never video.",
+    a: "Yes. Your videos are processed on our secure infrastructure, never shared or sold, and never public until you publish them. Guest uploads are deleted after 24 hours, and you can delete any project or your whole account at any time. Our AI only ever sees short transcript excerpts, never your video. Exports have their metadata cleaned by default. See our Privacy Policy for the details.",
   },
 ];
 

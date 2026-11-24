@@ -32,13 +32,16 @@ export default function ClipCard({ clip, index, onOpen }) {
 
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 to-transparent" />
         <div className="absolute left-3 top-3 flex gap-1.5">
-          {score != null && (
+          {clip.partIndex && (
+            <span className="rounded-full bg-gradient-to-r from-clay to-magenta px-2.5 py-1 text-[11px] font-extrabold text-white shadow">Part {clip.partIndex}/{clip.partTotal}</span>
+          )}
+          {!clip.partIndex && score != null && (
             <span className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
               <GaugeIcon width="13" height="13" className="text-clay-300" />
               {score}
             </span>
           )}
-          {index === 0 && !clip.filler && (
+          {index === 0 && !clip.filler && !clip.partIndex && (
             <span className="rounded-full bg-clay px-2.5 py-1 text-[11px] font-semibold text-white">Top pick</span>
           )}
           {clip.filler && (

@@ -7,10 +7,20 @@ for the same source + model (SPEC Section 6 / Section 10).
 
 Emits "progress NN%" lines as audio is consumed so the UI can show a real
 progress bar for the longest stage instead of an indefinite spinner.
+
+Speed:
+  * the model loads from the local cache first (no network round trip; a
+    flaky connection used to stall loading for minutes) and only downloads
+    when it isn't cached yet;
+  * all CPU cores are used (split across concurrent jobs);
+  * batched inference decodes several VAD chunks at once (2-4x faster on
+    CPU), with greedy decoding for the fast tier; falls back to the
+    sequential decoder if batching isn't available or fails.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -20,6 +30,38 @@ from ..schemas import Analysis, SourceMedia, Word
 from ..text import segment_sentences
 
 ProgressFn = Callable[[str], None]
+
+_MODELS: dict[tuple, object] = {}  # loaded once per process (rerenders/translate reuse it)
+
+
+def cpu_threads() -> int:
+    """All cores, shared fairly between concurrently running jobs."""
+    env = os.environ.get("REELFORGE_CPU_THREADS")
+    if env and env.isdigit() and int(env) > 0:
+        return int(env)
+    jobs = max(1, int(os.environ.get("MAX_CONCURRENT_JOBS", "1") or 1))
+    return max(1, (os.cpu_count() or 4) // jobs)
+
+
+def load_model(cfg: Config, log: ProgressFn):
+    from faster_whisper import WhisperModel
+
+    key = (cfg.whisper_model, cfg.whisper_device, cfg.whisper_compute_type)
+    if key in _MODELS:
+        return _MODELS[key]
+    kwargs = dict(device=cfg.whisper_device, compute_type=cfg.whisper_compute_type, cpu_threads=cpu_threads())
+    try:
+        model = WhisperModel(cfg.whisper_model, local_files_only=True, **kwargs)  # cached: no network
+    except Exception:  # noqa: BLE001 - not cached yet: download once
+        log(f"downloading speech model '{cfg.whisper_model}' (first run only)...")
+        model = WhisperModel(cfg.whisper_model, **kwargs)
+    _MODELS[key] = model
+    return model
+
+
+def beam_for(model_name: str) -> int:
+    """Greedy for the fast tiers (big speed-up, tiny accuracy cost); beam search for the best tiers."""
+    return 1 if model_name.split(".")[0] in {"tiny", "base"} else 3
 
 
 def transcribe(
@@ -36,7 +78,7 @@ def transcribe(
         raise ValueError("Source has no audio stream; cannot transcribe.")
 
     try:
-        from faster_whisper import WhisperModel
+        import faster_whisper
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("faster-whisper is required: pip install faster-whisper") from exc
 
@@ -47,29 +89,47 @@ def transcribe(
     total_s = max(1.0, len(audio) / 16000.0)
 
     log(f"loading whisper model '{cfg.whisper_model}' ({cfg.whisper_device}/{cfg.whisper_compute_type})...")
-    model = WhisperModel(cfg.whisper_model, device=cfg.whisper_device, compute_type=cfg.whisper_compute_type)
-
-    log("transcribing (CPU-bound; a long video takes a few minutes)...")
-    segments, info = model.transcribe(
-        audio,
+    model = load_model(cfg, log)
+    beam = beam_for(cfg.whisper_model)
+    common = dict(
         language=cfg.language,
         word_timestamps=True,
         vad_filter=True,
+        beam_size=beam,
         condition_on_previous_text=False,  # avoids runaway repetition loops on long audio
     )
 
+    def run(segments) -> list[Word]:
+        out: list[Word] = []
+        last_pct = -1
+        for seg in segments:  # generator, iterating triggers the actual work
+            for w in (seg.words or []):
+                text = (w.word or "").strip()
+                if not text or w.end <= w.start:
+                    continue
+                out.append(Word(start=round(w.start, 3), end=round(w.end, 3), text=text))
+            pct = min(99, int(100 * seg.end / total_s))
+            if pct >= last_pct + 5:
+                last_pct = pct
+                log(f"progress {pct}%")
+        return out
+
+    log(f"transcribing with {cpu_threads()} CPU threads...")
     words: list[Word] = []
-    last_pct = -1
-    for seg in segments:  # generator, iterating triggers the actual work
-        for w in (seg.words or []):
-            text = (w.word or "").strip()
-            if not text or w.end <= w.start:
-                continue
-            words.append(Word(start=round(w.start, 3), end=round(w.end, 3), text=text))
-        pct = min(99, int(100 * seg.end / total_s))
-        if pct >= last_pct + 5:
-            last_pct = pct
-            log(f"progress {pct}%")
+    info = None
+    batched = getattr(faster_whisper, "BatchedInferencePipeline", None)
+    if batched is not None and os.environ.get("REELFORGE_BATCHED", "1") != "0":
+        try:
+            pipe = batched(model=model)
+            segments, info = pipe.transcribe(audio, batch_size=8, **common)
+            words = run(segments)
+        except Exception as exc:  # noqa: BLE001 - fall back to the sequential decoder
+            log(f"batched decoding unavailable ({str(exc)[:80]}); using the standard decoder")
+            words, info = [], None
+    if info is None:
+        segments, info = model.transcribe(audio, **common)
+        words = run(segments)
+    words.sort(key=lambda w: w.start)
 
     sentences = segment_sentences(words)
     language = getattr(info, "language", None) or cfg.language

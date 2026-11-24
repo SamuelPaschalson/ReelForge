@@ -74,7 +74,9 @@ function parseOptions(body, plan) {
     denoise: boolOf(b.denoise, false),
     trimSilence: boolOf(b.trimSilence, true),
     captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
+    cleanMetadata: boolOf(b.cleanMetadata, true),
     ...clipLength(b),
+    ...partsOptions(b, boolOf),
     watermark: typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) || null : null,
     instruction: typeof b.instruction === "string" ? b.instruction.trim().slice(0, 500) || null : null,
   };
@@ -94,10 +96,20 @@ function clipLength(b) {
   return { minLen: min, maxLen: max };
 }
 
+// "Split into parts": the whole video as Part 1..N of about partLen seconds,
+// never longer than partMax (platform cap, e.g. 600 for TikTok).
+function partsOptions(b, boolOf) {
+  if (b.mode !== "parts") return { mode: "clips" };
+  const len = Math.round(Math.min(10800, Math.max(15, Number(b.partLen) || 300)));
+  const rawMax = Number(b.partMax);
+  const max = Number.isFinite(rawMax) && rawMax >= len ? Math.round(Math.min(10800, rawMax)) : null;
+  return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, true) };
+}
+
 function requireLlmForCaptions(options, req) {
   if (!options.captionLang) return;
   if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
-  if (!llmConfigured()) throw new HttpError(400, "Translated captions need the AI key. Ask your admin to add it in Settings.");
+  if (!llmConfigured()) throw new HttpError(503, "Caption translation is temporarily unavailable. Please try again later.");
 }
 
 const isUserId = (u) => !!u?.id;
@@ -151,7 +163,9 @@ function projectView(p) {
     createdAt: p.createdAt,
     startedAt: p.startedAt || null,
     finishedAt: p.finishedAt || null,
-    clips: (p.clips || []).map((c) => clipView(p.id, c)),
+    clips: (p.options?.mode === "parts"
+      ? [...(p.clips || [])].sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0))
+      : p.clips || []).map((c) => clipView(p.id, c)),
   };
 }
 
@@ -160,6 +174,9 @@ function summaryView(p) {
   return {
     id: p.id, status: p.status, name: p.source.title || p.source.name, createdAt: p.createdAt,
     nClips: (p.clips || []).length, progress: p.progress ?? 0,
+    mode: p.options?.mode === "parts" ? "parts" : "clips", aspect: p.options?.aspect || "9:16",
+    sourceKind: p.source.kind, message: ["queued", "running"].includes(p.status) ? p.message || null : null,
+    error: p.status === "error" ? p.error || null : null,
     thumbUrl: thumb ? `/api/projects/${p.id}/clips/${thumb.id}/thumb?v=${thumb.version || 0}` : null,
   };
 }
@@ -255,7 +272,7 @@ app.get("/api/workspace", (req, res) => {
       guestTtlHours: Math.round(GUEST_TTL / 36e5),
     },
     queue: jobs.stats,
-    publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Not enabled yet. Ask your admin." })),
+    publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
   });
@@ -355,6 +372,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   if (jobs.isActive(p.id)) return res.json(projectView(p));
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
+  if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   const n = req.body?.n != null ? Math.min(20, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n;
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
@@ -386,7 +404,7 @@ function runEngine(args, timeoutMs) {
       clearTimeout(timer);
       if (code === 0) return resolve();
       const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
-      reject(new HttpError(502, line ? line.slice(6).trim() : "Translation failed. Try again."));
+      reject(new HttpError(502, line ? line.slice(6).trim() : "We couldn't translate these subtitles. Please try again."));
     });
   });
 }
@@ -395,7 +413,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   const lang = req.body?.lang;
   if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
-  if (!llmConfigured()) throw new HttpError(400, "Subtitle translation needs the AI key. Ask your admin to add it in Settings.");
+  if (!llmConfigured()) throw new HttpError(503, "Subtitle translation is temporarily unavailable. Please try again later.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
   const clipId = req.body?.clipId;
   const want = clipId && CLIP_ID_RE.test(clipId) ? path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.${lang}.srt`) : null;
@@ -465,7 +483,7 @@ app.get("/api/projects/:id/clips/:clipId/srt", (req, res, next) => {
 app.get("/api/accounts", (req, res) => {
   const staff = isStaff(req.user);
   res.json({
-    providers: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Not enabled yet. Ask your admin." })),
+    providers: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     accounts: accounts.list(req.user.id),
   });
 });

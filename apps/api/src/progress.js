@@ -84,6 +84,8 @@ export function friendly(ev, state = {}) {
       if (/failed/.test(text)) return "AI review unavailable, using local scoring";
       return null;
     }
+    const parts = text.match(/^splitting into (\d+) parts? of about ([\d:]+)/);
+    if (parts) return `Splitting into ${parts[1]} part${parts[1] === "1" ? "" : "s"} of about ${parts[2]}`;
     if (/^adding \d+ extra pick/.test(text)) return `Adding ${text.match(/(\d+)/)[1]} extra picks, as you asked`;
     const sel = text.match(/(\d+) candidates -> (\d+) selected/);
     if (sel) return `Picked ${sel[2]} clips from ${Number(sel[1]).toLocaleString()} candidates`;
@@ -92,11 +94,12 @@ export function friendly(ev, state = {}) {
   if (stage === "render") {
     const n = clip ? parseInt(clip.split("_")[1], 10) : null;
     const of = state.totalClips ? ` of ${state.totalClips}` : "";
-    if (token === "qa" && clip) return ev.clipDone?.ok ? `Clip ${n}${of} ready` : `Clip ${n}${of} needs attention`;
+    const unit = state.mode === "parts" ? "Part" : "Clip";
+    if (token === "qa" && clip) return ev.clipDone?.ok ? `${unit} ${n}${of} ready` : `${unit} ${n}${of} needs attention`;
     if (token === "translate") return "Translating captions…";
     if (token === "reframe" && clip) return /^split screen/.test(text) ? `Split screen for clip ${n}${of}: two speakers` : `Tracking faces for clip ${n}${of}…`;
     if (token === "render" && clip) return /unchanged/.test(text) ? `Clip ${n}${of} already done` : `Rendering clip ${n}${of}…`;
-    if (token === "done") return "All clips rendered";
+    if (token === "done") return state.mode === "parts" ? "All parts rendered" : "All clips rendered";
     if (ev.totalClips) return `Rendering ${ev.totalClips} clips…`;
     return null;
   }

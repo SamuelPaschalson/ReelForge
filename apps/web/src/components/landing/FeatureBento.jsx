@@ -189,8 +189,8 @@ export default function FeatureBento() {
             body="An export isn't done because FFmpeg exited 0. Broken clips are flagged, never shipped.">
             <QADemo />
           </Tile>
-          <Tile kicker="Privacy" title="Runs on your machine" delay={180}
-            body="Transcription and rendering are local. Nothing leaves your computer until you choose to publish.">
+          <Tile kicker="Privacy" title="Private by default" delay={180}
+            body="Your videos stay yours: never shared or sold, nothing goes public until you publish, and exports ship with metadata cleaned.">
             <div className="grid h-full min-h-[110px] place-items-center">
               <span className="relative grid h-16 w-16 place-items-center rounded-2xl bg-pine-500/20 text-[#7fd1a5] ring-1 ring-[#7fd1a5]/30">
                 <span className="absolute inset-0 animate-ping-soft rounded-2xl ring-2 ring-[#7fd1a5]/30" />

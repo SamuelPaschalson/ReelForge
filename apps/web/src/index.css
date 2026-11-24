@@ -181,3 +181,6 @@
 .rf-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 3px rgba(255, 45, 122, 0.4); }
 .rf-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 0 0 3px rgba(255, 45, 122, 0.4); }
 .rf-range:focus { outline: none; }
+
+/* ---------------------------------------------------------------- loading sheen */
+@keyframes sheen { 0% { transform: translateX(0); } 100% { transform: translateX(400%); } }

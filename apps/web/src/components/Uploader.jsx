@@ -25,7 +25,43 @@ const LENGTHS = [
   ["long", "Long", 60, 90],
   ["custom", "Custom", null, null],
 ];
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const mmss = (s) => {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
+// "Split into parts" presets: [id, label, target seconds, hard cap, hint]
+const PART_PRESETS = [
+  ["1", "1 min", 58, 60, "Short teasers"],
+  ["3", "3 min", 170, 180, "Shorts & Reels limit"],
+  ["5", "5 min", 300, null, "Great for series"],
+  ["10", "10 min", 570, 600, "TikTok limit"],
+  ["custom", "Custom", null, null, "Any length"],
+];
+// Same balancing the engine uses: 20 min at 5 min -> 4 parts; 21 min -> 4 of 5:15.
+export function partPlan(duration, target, cap) {
+  if (!duration || !target) return null;
+  const max = cap || target * 1.15;
+  let n = Math.max(1, Math.round(duration / target));
+  while (duration / n > max * 0.97) n += 1;
+  return { n, each: duration / n };
+}
+
+function readDuration(file) {
+  return new Promise((resolve) => {
+    if (!file) return resolve(null);
+    const el = document.createElement(file.type.startsWith("audio") ? "audio" : "video");
+    const url = URL.createObjectURL(file);
+    const done = (v) => { URL.revokeObjectURL(url); resolve(v); };
+    el.preload = "metadata";
+    el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null);
+    el.onerror = () => done(null);
+    setTimeout(() => done(null), 8000);
+    el.src = url;
+  });
+}
 
 export function LanguageSelect({ value, onChange, languages, disabled, includeOriginal = true, className = "" }) {
   const entries = Object.entries(languages || {}).sort((a, b) => a[1].localeCompare(b[1]));
@@ -95,6 +131,13 @@ export default function Uploader({ onCreated, preset = null }) {
   const [trimSilence, setTrimSilence] = useState(true);
   const [captionLang, setCaptionLang] = useState("");
   const [lengthMode, setLengthMode] = useState("auto");
+  const [projectMode, setProjectMode] = useState("clips");
+  const [partPreset, setPartPreset] = useState("5");
+  const [customMin, setCustomMin] = useState(5);
+  const [customSec, setCustomSec] = useState(0);
+  const [partLabel, setPartLabel] = useState(true);
+  const [cleanMetadata, setCleanMetadata] = useState(true);
+  const [duration, setDuration] = useState(null);
   const [minLen, setMinLen] = useState(20);
   const [maxLen, setMaxLen] = useState(45);
   const [watermark, setWatermark] = useState("");
@@ -157,6 +200,38 @@ export default function Uploader({ onCreated, preset = null }) {
   }, [lengthMode, minLen, maxLen]);
   const canSubmit = (mode === "upload" ? !!file && !fileError : validUrl) && !busy;
 
+  useEffect(() => {
+    let alive = true;
+    setDuration(null);
+    if (mode === "upload" && file) readDuration(file).then((d) => alive && setDuration(d));
+    return () => { alive = false; };
+  }, [file, mode]);
+
+  const partTarget = useMemo(() => {
+    if (partPreset === "custom") {
+      const s = Math.max(15, (Number(customMin) || 0) * 60 + (Number(customSec) || 0));
+      return { len: s, max: null };
+    }
+    const p = PART_PRESETS.find(([k]) => k === partPreset);
+    return { len: p[2], max: p[3] };
+  }, [partPreset, customMin, customSec]);
+  const plan = duration ? partPlan(duration, partTarget.len, partTarget.max) : null;
+  const suggestions = useMemo(() => {
+    if (!duration || duration < 60) return [];
+    const out = [];
+    for (const n of [2, 3, 4, 5, 6, 8, 10, 12]) {
+      const each = duration / n;
+      if (each >= 30 && each <= 3 * 3600) out.push({ n, each });
+    }
+    return out.slice(0, 6);
+  }, [duration]);
+  const applySplit = (n) => {
+    const each = Math.ceil(duration / n) + 1;
+    setPartPreset("custom");
+    setCustomMin(Math.floor(each / 60));
+    setCustomSec(each % 60);
+  };
+
   function pickFile(f) {
     setFile(f || null);
     setError(null);
@@ -181,8 +256,10 @@ export default function Uploader({ onCreated, preset = null }) {
         url: url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, trimSilence, captionLang: captionLang || null,
-          ...lengthBand,
+          denoise, trimSilence, captionLang: captionLang || null, cleanMetadata,
+          ...(projectMode === "parts"
+            ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
+            : { mode: "clips", ...lengthBand }),
           brandKitId: brandKitId !== "none" ? brandKitId : undefined,
           watermark: watermark.trim() || null,
           instruction: instruction.trim() || null,
@@ -275,15 +352,95 @@ export default function Uploader({ onCreated, preset = null }) {
       )}
 
       <div className="mt-6 grid gap-5">
+        <div role="radiogroup" aria-label="What should we make?" className="grid gap-3 sm:grid-cols-2">
+          {[
+            ["clips", "Find the best clips", "AI picks the strongest standalone moments", (
+              <svg key="c" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
+            )],
+            ["parts", "Split into parts", "The whole video as Part 1, Part 2, Part 3…", (
+              <svg key="p" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="5" height="14" rx="1.5" /><rect x="9.5" y="5" width="5" height="14" rx="1.5" /><rect x="16" y="5" width="5" height="14" rx="1.5" /></svg>
+            )],
+          ].map(([k, title, desc, icon]) => (
+            <button key={k} type="button" role="radio" aria-checked={projectMode === k} onClick={() => setProjectMode(k)}
+              className={`flex items-start gap-3 rounded-xl2 border-2 p-4 text-left transition ${projectMode === k ? "border-clay bg-clay-100/60 shadow-[0_10px_30px_-18px_rgba(108,71,255,0.8)]" : "border-line bg-white hover:border-clay-300"}`}>
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${projectMode === k ? "bg-clay text-white" : "bg-cream-100 text-ink-500"}`}>{icon}</span>
+              <span>
+                <span className="block font-display text-[15px] font-extrabold text-ink">{title}</span>
+                <span className="mt-0.5 block text-xs text-ink-500">{desc}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {projectMode === "parts" && (
+          <div className="grid animate-fade-up gap-4 rounded-xl2 border border-line bg-cream-50 p-4">
+            <Field label="Length of each part">
+              {PART_PRESETS.map(([k, label, , , hint]) => (
+                <Chip key={k} active={partPreset === k} onClick={() => setPartPreset(k)} title={hint}>
+                  {label}{k !== "custom" && <span className="ml-1 font-normal opacity-70">{hint}</span>}
+                </Chip>
+              ))}
+            </Field>
+            {partPreset === "custom" && (
+              <div className="flex flex-wrap items-center gap-2 text-sm text-ink-600">
+                <span className="relative">
+                  <input type="number" min={0} max={180} value={customMin} onChange={(e) => setCustomMin(e.target.value)} className="input w-24 pr-11 tabular-nums" aria-label="Minutes per part" />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-ink-400">min</span>
+                </span>
+                <span className="relative">
+                  <input type="number" min={0} max={59} value={customSec} onChange={(e) => setCustomSec(e.target.value)} className="input w-24 pr-9 tabular-nums" aria-label="Seconds per part" />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-ink-400">sec</span>
+                </span>
+                <span className="text-xs text-ink-400">per part ({mmss(partTarget.len)})</span>
+              </div>
+            )}
+            <div className="rounded-xl border border-clay/20 bg-white p-3.5">
+              {plan ? (
+                <>
+                  <p className="text-sm text-ink-600">
+                    Your <b className="text-ink">{mmss(duration)}</b> video becomes{" "}
+                    <b className="text-clay-600">{plan.n} part{plan.n === 1 ? "" : "s"}</b> of about <b className="text-ink">{mmss(plan.each)}</b>, each cut at a natural pause.
+                  </p>
+                  <div className="mt-3 flex gap-1" aria-hidden="true">
+                    {Array.from({ length: Math.min(plan.n, 24) }, (_, i) => (
+                      <span key={i} className="grid h-7 flex-1 place-items-center rounded-md bg-gradient-to-br from-clay to-magenta text-[10px] font-extrabold text-white">{plan.n <= 12 ? i + 1 : ""}</span>
+                    ))}
+                  </div>
+                  {suggestions.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-semibold text-ink-500">Or split into:</span>
+                      {suggestions.map(({ n: k, each }) => (
+                        <button key={k} type="button" onClick={() => applySplit(k)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-bold transition ${plan.n === k ? "border-clay bg-clay text-white" : "border-line bg-cream-50 text-ink-600 hover:border-clay-300"}`}>
+                          {k} parts <span className="font-medium opacity-75">· {mmss(each)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-ink-500">
+                  {mode === "link"
+                    ? "We'll balance the parts once the video is fetched, so none ends up as a tiny leftover."
+                    : "Choose a video and we'll show exactly how it splits."}
+                </p>
+              )}
+            </div>
+            <Toggle on={partLabel} onChange={setPartLabel} label="Part number on each video" hint={"Shows \u201cPart 1 of 4\u201d over the first seconds"} />
+          </div>
+        )}
+
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Aspect ratio">
             {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}>{a}</Chip>)}
           </Field>
-          <Field label="Clips">
-            {COUNTS.map((c) => <Chip key={c} active={n === c} onClick={() => setN(c)}>{c}</Chip>)}
-          </Field>
+          {projectMode === "clips" && (
+            <Field label="Clips">
+              {COUNTS.map((c) => <Chip key={c} active={n === c} onClick={() => setN(c)}>{c}</Chip>)}
+            </Field>
+          )}
         </div>
-        <div>
+        {projectMode === "clips" && <div>
           <Field label="Clip length">
             {LENGTHS.map(([k, label, lo, hi]) => (
               <Chip key={k} active={lengthMode === k} onClick={() => setLengthMode(k)}
@@ -309,7 +466,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <span className="text-xs text-ink-400">({mmss(lengthBand.minLen)} to {mmss(lengthBand.maxLen)} per clip, up to 3 minutes)</span>
             </div>
           )}
-        </div>
+        </div>}
         <Field label="Brand kit">
           <Chip active={brandKitId === "none"} onClick={() => setBrandKitId("none")}>None</Chip>
           {kits.map((k) => (
@@ -362,9 +519,10 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={fadeOut} onChange={setFadeOut} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
               <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
+              <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date and tag info from every export" />
             </div>
             <div>
-              <label className="label">Caption language {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}</label>
+              <label className="label">Caption language {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}</label>
               <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={health?.languages} disabled={health && !health.llm} className="sm:max-w-xs" />
               <p className="mt-1.5 text-xs text-ink-400">Burn captions in another language, translated by AI. Subtitle files in any language are also available per clip.</p>
             </div>
@@ -375,7 +533,7 @@ export default function Uploader({ onCreated, preset = null }) {
               </div>
               <div>
                 <label className="label flex items-center gap-1.5">
-                  <CpuIcon width="12" height="12" className="text-clay" /> AI brief {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}
+                  <CpuIcon width="12" height="12" className="text-clay" /> AI brief {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}
                 </label>
                 <input className="input" maxLength={500} value={instruction} onChange={(e) => setInstruction(e.target.value)}
                   placeholder="e.g. funny moments, money advice" disabled={health && !health.llm} />
@@ -401,7 +559,7 @@ export default function Uploader({ onCreated, preset = null }) {
         </div>
       ) : (
         <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
-          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>Generate clips <ArrowRight width="18" height="18" /></>}
+          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
         </button>
       )}
       <p className="mt-3 text-center text-xs text-ink-400">No sign-up needed to try · preview every clip free · create an account to download and publish</p>

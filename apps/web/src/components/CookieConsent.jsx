@@ -70,11 +70,11 @@ export default function CookieConsent() {
   return (
     <div role="dialog" aria-modal="false" aria-labelledby="cookie-title"
       className="fixed inset-x-3 bottom-3 z-[60] animate-fade-up sm:inset-x-auto sm:bottom-5 sm:left-5 sm:w-[420px]">
-      <div className="overflow-hidden rounded-[22px] border border-white/10 bg-night text-cream-50 shadow-[0_30px_70px_-20px_rgba(11,7,32,0.8)]">
-        <div className="h-1 bg-gradient-to-r from-clay via-magenta to-honey" />
-        <div className="p-5">
+      <div className="relative overflow-hidden rounded-[24px] border border-white/20 bg-night/80 text-cream-50 shadow-[0_30px_80px_-24px_rgba(11,7,32,0.75),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl backdrop-saturate-150">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_0%_0%,rgba(108,71,255,0.28),transparent_60%),radial-gradient(90%_70%_at_100%_100%,rgba(255,45,122,0.16),transparent_60%)]" />
+        <div className="relative p-5">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10" aria-hidden="true">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 12.5A9 9 0 1 1 11.5 3a3 3 0 0 0 3.5 3.5 3 3 0 0 0 3.5 3.5 3 3 0 0 0 2.5 2.5Z" />
                 <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="16" r="1" fill="currentColor" /><circle cx="15.5" cy="12.5" r="0.8" fill="currentColor" />
@@ -91,7 +91,7 @@ export default function CookieConsent() {
 
           {details && (
             <div className="mt-4 space-y-2.5 animate-fade-up">
-              <div className="rounded-xl bg-white/[0.06] p-3.5">
+              <div className="rounded-xl border border-white/10 bg-white/[0.07] p-3.5">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-sm font-bold">Essential</p>
                   <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-cream-100/50">Always on <Switch on disabled label="Essential cookies" /></span>
@@ -102,7 +102,7 @@ export default function CookieConsent() {
                   ))}
                 </ul>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.06] p-3.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.07] p-3.5">
                 <div>
                   <p className="text-sm font-bold">Product analytics</p>
                   <p className="mt-0.5 text-xs text-cream-100/60">Anonymous usage stats that help us improve ReelForge. Off unless you allow it.</p>

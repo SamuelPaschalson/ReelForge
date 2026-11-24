@@ -10,6 +10,7 @@ import SettingsView from "./views/SettingsView.jsx";
 import AdminView from "./views/AdminView.jsx";
 import AdminLoginView from "./views/AdminLoginView.jsx";
 import NotFoundView from "./views/NotFoundView.jsx";
+import LegalView from "./views/LegalView.jsx";
 import BrandKitView from "./views/BrandKitView.jsx";
 import AnalyticsView from "./views/AnalyticsView.jsx";
 import BillingView from "./views/BillingView.jsx";
@@ -68,7 +69,7 @@ const APP_NAV = [
 
 // Pages anyone can open. Guests can try ReelForge (create projects, watch
 // them render, preview clips) before having an account.
-const PUBLIC = new Set(["/", "/login", "/signup"]);
+const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms"]);
 const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
 // Pages that need an account. Anything not listed anywhere is checked against
 // the server's secret ADMIN_PATH (admin entrance) and otherwise is a 404.
@@ -173,6 +174,7 @@ export default function App() {
   else if (path === "/analytics") view = <AnalyticsView />;
   else if (path === "/billing") view = <BillingView params={params} />;
   else if (path === "/") view = <LandingView onCreated={(id) => navigate(`/p/${id}`)} />;
+  else if (path === "/privacy" || path === "/terms") view = <LegalView key={path} doc={path.slice(1)} />;
   else if (gate.checking || (gate.isAdminEntrance && loading)) {
     view = <div className="grid place-items-center py-40 text-clay"><Spinner width="30" height="30" /></div>;
   } else if (gate.isAdminEntrance) {
@@ -279,10 +281,12 @@ export default function App() {
         <footer className="border-t border-line bg-paper/60">
           <div className="wrap flex flex-col items-center justify-between gap-3 py-6 text-sm text-ink-400 sm:flex-row">
             <Logo size={24} onClick={() => navigate("/")} />
-            <p className="text-center">
-              © {new Date().getFullYear()} ReelForge · Find, frame, caption, publish.
-              <button type="button" onClick={openCookieSettings} className="ml-3 font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline">Cookie settings</button>
-            </p>
+            <p className="text-center">© {new Date().getFullYear()} ReelForge. All rights reserved.</p>
+            <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-semibold text-ink-500">
+              <a href="#/privacy" className="underline-offset-4 hover:text-ink hover:underline">Privacy</a>
+              <a href="#/terms" className="underline-offset-4 hover:text-ink hover:underline">Terms</a>
+              <button type="button" onClick={openCookieSettings} className="underline-offset-4 hover:text-ink hover:underline">Cookie settings</button>
+            </nav>
           </div>
         </footer>
       )}

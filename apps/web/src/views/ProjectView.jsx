@@ -7,6 +7,19 @@ import ClipCard from "../components/ClipCard.jsx";
 import ClipModal from "../components/ClipModal.jsx";
 import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
 import { LanguageSelect } from "../components/Uploader.jsx";
+import ConfirmAction from "../components/ConfirmAction.jsx";
+
+// Retry: gradient pill, the arrow turns on hover and spins while restarting.
+function RetryButton({ onClick, busy, disabled, big = false }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-clay via-[#8b4dff] to-magenta font-bold text-white shadow-clay transition hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-14px_rgba(255,45,122,0.7)] active:scale-95 disabled:opacity-70 ${big ? "px-6 py-3 text-[15px]" : "px-5 py-2.5 text-sm"}`}>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-white/25 opacity-0 transition-all duration-700 group-hover:left-[110%] group-hover:opacity-100" />
+      <RefreshIcon width={big ? 18 : 16} height={big ? 18 : 16} className={`transition-transform duration-500 ${busy ? "animate-spin" : "group-hover:-rotate-180"}`} />
+      {busy ? "Restarting…" : "Try again"}
+    </button>
+  );
+}
 import {
   PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, CpuIcon, InfoIcon, DownloadIcon, LinkIcon, ClockIcon,
 } from "../components/Icons.jsx";
@@ -120,8 +133,10 @@ function Details({ project, languages }) {
     ["Format", o.aspect],
     ["Captions", STYLE_NAME[o.captionStyle] || o.captionStyle],
     ["Framing", { auto: "Auto", crop: "Face crop", fit: "Fit + blur", split: "Split speakers" }[o.reframe || "auto"]],
-    ["Clips requested", o.n],
-    ["Clip length", o.minLen ? `${o.minLen} to ${o.maxLen} seconds` : "Auto"],
+    ...(o.mode === "parts"
+      ? [["Made", "Sequential parts"], ["Part length", `about ${Math.floor(o.partLen / 60)}:${String(o.partLen % 60).padStart(2, "0")}`], ["Part numbers", o.partLabel === false ? "Off" : "On"]]
+      : [["Clips requested", o.n], ["Clip length", o.minLen ? `${o.minLen} to ${o.maxLen} seconds` : "Auto"]]),
+    ["Metadata", o.cleanMetadata === false ? "Kept" : "Cleaned"],
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
     ["Effects", [o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.watermark && `Watermark ${o.watermark}`].filter(Boolean).join(" · ") || "None"],
@@ -200,7 +215,7 @@ function RestylePanel({ project, onDone, workspace }) {
         </div>
       </div>
       <div className="mt-5 max-w-sm">
-        <p className="label">Caption language {workspace && !workspace.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}</p>
+        <p className="label">Caption language {workspace && !workspace.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}</p>
         <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={workspace?.languages} disabled={workspace && !workspace.llm} />
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
@@ -299,6 +314,7 @@ export default function ProjectView({ projectId }) {
   const clipIndex = currentClip ? clips.findIndex((c) => c.id === currentClip.id) : -1;
   const elapsed = project.startedAt ? ((project.finishedAt || now) - project.startedAt) / 1000 : null;
   const isUrl = project.source?.kind === "url";
+  const partsMode = project.options?.mode === "parts";
   const downloadAll = async () => {
     try {
       await requireAccount("Create a free account to download your clips");
@@ -347,17 +363,27 @@ export default function ProjectView({ projectId }) {
             </div>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {working && (
-            <button onClick={() => act("cancel", () => api.cancel(project.id))} disabled={!!busy} className="btn-ghost">
-              {busy === "cancel" ? <Spinner width="16" height="16" /> : <StopIcon width="16" height="16" />} Cancel
-            </button>
+            <ConfirmAction
+              title="Stop processing?"
+              body="You can pick up where it left off with Try again. Finished steps are kept."
+              confirmLabel="Stop"
+              cancelLabel="Keep going"
+              onConfirm={() => act("cancel", () => api.cancel(project.id))}
+              busy={busy === "cancel"}
+              buttonClass="group inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm font-bold text-ink-600 shadow-soft transition hover:border-magenta/40 hover:bg-magenta-100/60 hover:text-magenta active:scale-95"
+            >
+              {busy !== "cancel" && (
+                <span className="relative grid h-4 w-4 place-items-center">
+                  <span className="absolute inset-0 animate-ping-soft rounded-full bg-magenta/30 group-hover:bg-magenta/40" />
+                  <span className="relative h-2.5 w-2.5 rounded-[3px] bg-current" />
+                </span>
+              )}
+              Stop
+            </ConfirmAction>
           )}
-          {["error", "canceled"].includes(project.status) && (
-            <button onClick={() => act("retry", () => api.retry(project.id))} disabled={!!busy} className="btn-primary px-5 py-2.5 text-sm">
-              {busy === "retry" ? <Spinner width="16" height="16" /> : <RefreshIcon width="16" height="16" />} Retry
-            </button>
-          )}
+          {["error", "canceled"].includes(project.status) && <RetryButton busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />}
           {project.status === "done" && clips.length > 0 && (
             <>
               <button onClick={() => setRestyle((v) => !v)} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
@@ -366,17 +392,18 @@ export default function ProjectView({ projectId }) {
               <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
             </>
           )}
-          {!working && (
-            <button
-              onClick={() => window.confirm("Delete this project and all its clips?") && act("delete", async () => { await api.remove(project.id); navigate("/projects"); })}
-              disabled={!!busy}
-              className="btn-ghost hover:border-magenta/40 hover:text-magenta"
-              title="Delete project"
-              aria-label="Delete project"
-            >
-              <TrashIcon width="16" height="16" />
-            </button>
-          )}
+          <ConfirmAction
+            title="Delete this project?"
+            body={`The video and ${clips.length ? `all ${clips.length} ${partsMode ? "parts" : "clips"}` : "everything made from it"} are removed for good.${working ? " Processing stops first." : ""}`}
+            confirmLabel="Delete"
+            cancelLabel="Cancel"
+            onConfirm={() => act("delete", async () => { await api.remove(project.id); navigate("/projects"); })}
+            busy={busy === "delete"}
+            ariaLabel="Delete project"
+            buttonClass="grid h-11 w-11 place-items-center rounded-full border border-line bg-white text-ink-500 shadow-soft transition hover:-translate-y-0.5 hover:border-magenta/40 hover:bg-magenta-100/60 hover:text-magenta active:scale-95"
+          >
+            {busy !== "delete" && <TrashIcon width="17" height="17" />}
+          </ConfirmAction>
         </div>
       </div>
       {isGuest && <GuestBanner hours={workspace?.limits?.guestTtlHours || 24} />}
@@ -392,7 +419,7 @@ export default function ProjectView({ projectId }) {
                 <div className="min-w-0 flex-1">
                   <p className="kicker">{project.job === "rerender" ? "Restyling" : project.status === "queued" ? "Queued" : "Processing"}</p>
                   <h2 className="mt-1.5 font-display text-2xl font-bold tracking-tight sm:text-3xl">
-                    {project.job === "rerender" ? "Restyling your clips" : project.status === "queued" ? "Waiting for a free worker" : "Forging your clips"}
+                    {project.job === "rerender" ? (partsMode ? "Restyling your parts" : "Restyling your clips") : project.status === "queued" ? "Up next in the queue" : partsMode ? "Splitting your video" : "Forging your clips"}
                   </h2>
                   <p className="mt-2 flex items-center gap-2 text-[15px] text-ink-600">
                     <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-clay" />
@@ -406,13 +433,13 @@ export default function ProjectView({ projectId }) {
                 </div>
               </div>
               <div className="px-6 sm:px-8"><div className="progress-track"><div className="progress-fill animate-stripes" style={{ width: `${Math.max(2, project.progress || 0)}%` }} /></div></div>
-              <div className="p-6 sm:p-8"><StageTimeline stages={project.stages} /></div>
+              <div className="p-6 sm:p-8"><StageTimeline stages={project.stages} mode={project.options?.mode} /></div>
             </div>
 
             {clips.length > 0 && (
               <section className="animate-fade-up">
                 <h2 className="mb-4 font-display text-lg font-bold">
-                  {clips.length} {clips.length === 1 ? "clip" : "clips"} ready so far
+                  {clips.length} {partsMode ? (clips.length === 1 ? "part" : "parts") : clips.length === 1 ? "clip" : "clips"} ready so far
                   {project.totalClips ? <span className="ml-2 text-sm font-medium text-ink-400">of {project.totalClips}</span> : null}
                 </h2>
                 <ClipGrid clips={clips} onOpen={setOpenClip} />
@@ -435,7 +462,11 @@ export default function ProjectView({ projectId }) {
                 <p className="kicker text-magenta">{project.interrupted ? "Interrupted" : "Failed"}</p>
                 <h2 className="mt-1.5 font-display text-2xl font-bold">{project.interrupted ? "The server restarted mid-job" : "Something went wrong"}</h2>
                 <p className="mt-3 text-[15px] text-ink-600">{project.error}</p>
-                <p className="mt-2 text-sm text-ink-400">Retry resumes from where it stopped. Finished steps like transcription are reused.</p>
+                <p className="mt-2 text-sm text-ink-400">Trying again resumes from where it stopped. Finished steps like transcription are reused.</p>
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <RetryButton big busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />
+                  <a href="#/" className="btn-ghost"><PlusIcon width="16" height="16" /> New project</a>
+                </div>
                 {project.errorDetail && (
                   <details className="mt-5">
                     <summary className="cursor-pointer text-xs font-semibold text-ink-400 hover:text-ink">Technical details</summary>
@@ -445,8 +476,10 @@ export default function ProjectView({ projectId }) {
               </>
             ) : (
               <>
-                <h2 className="font-display text-2xl font-bold">Canceled</h2>
-                <p className="mt-2 text-ink-500">Retry picks up where it left off.</p>
+                <p className="kicker text-ink-400">Stopped</p>
+                <h2 className="mt-1.5 font-display text-2xl font-bold">Processing was stopped</h2>
+                <p className="mt-2 text-ink-500">Pick up where it left off. Nothing finished is lost.</p>
+                <div className="mt-6"><RetryButton big busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} /></div>
               </>
             )}
           </div>
@@ -476,9 +509,9 @@ export default function ProjectView({ projectId }) {
               {clips.length} {clips.length === 1 ? "clip" : "clips"} ready
               {project.nFailed > 0 && <span className="ml-2 text-sm font-medium text-ink-400">({project.nFailed} didn't pass QA)</span>}
             </h2>
-            <span className="text-sm text-ink-400">Ranked by score · click a clip to preview, download or publish</span>
+            <span className="text-sm text-ink-400">{partsMode ? "In order · click a part to preview, download or publish" : "Ranked by score · click a clip to preview, download or publish"}</span>
           </div>
-          {project.options?.n > clips.length && (
+          {!partsMode && project.options?.n > clips.length && (
             <div className="mb-4 flex flex-col gap-3 rounded-xl border border-honey/30 bg-honey/10 px-4 py-3.5 text-sm text-ink-600 sm:flex-row sm:items-center">
               <InfoIcon width="18" height="18" className="hidden shrink-0 text-honey sm:block" />
               <span className="flex-1">

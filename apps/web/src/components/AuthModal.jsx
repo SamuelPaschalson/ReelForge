@@ -91,6 +91,11 @@ export default function AuthModal() {
               {mode === "signup" ? "Log in" : "Create an account"}
             </button>
           </p>
+          {mode === "signup" && (
+            <p className="mt-3 text-center text-xs leading-relaxed text-ink-400">
+              By continuing you agree to our <a href="#/terms" onClick={() => closeGate()} className="font-semibold text-ink-600 underline underline-offset-2">Terms</a> and <a href="#/privacy" onClick={() => closeGate()} className="font-semibold text-ink-600 underline underline-offset-2">Privacy Policy</a>.
+            </p>
+          )}
         </div>
       </div>
     </div>

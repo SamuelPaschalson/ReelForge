@@ -45,7 +45,7 @@ const FACTS = [
   ["4", "animated caption styles"],
   ["2 fps", "face tracking with smooth camera moves"],
   ["~17s", "to restyle a finished project*"],
-  ["$0", "to run on your own machine"],
+  ["$0", "to start, no card needed"],
 ];
 
 function Hero() {
@@ -72,7 +72,7 @@ function Hero() {
 
           <p className="mx-auto mt-6 max-w-xl text-[17px] leading-relaxed text-cream-100/65 lg:mx-0">
             ReelForge finds the moments worth posting, follows the speaker into vertical, adds
-            animated captions, and publishes everywhere. All from your own machine.
+            animated captions, and publishes everywhere. All in one place.
           </p>
 
           <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
@@ -83,7 +83,7 @@ function Hero() {
           </div>
 
           <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-cream-100/55 lg:justify-start">
-            {["No sign-up", "No watermarks", "Footage stays on your machine"].map((t) => (
+            {["No sign-up to try", "No watermarks", "Private by default"].map((t) => (
               <li key={t} className="flex items-center gap-1.5"><CheckIcon width="15" height="15" className="text-honey" /> {t}</li>
             ))}
           </ul>
@@ -212,7 +212,7 @@ function FinalCTA() {
           <h2 className="h-hero relative mx-auto mt-4 max-w-3xl text-4xl leading-[1.02] sm:text-6xl">
             Your next 30 posts are <span className="text-gradient">already recorded.</span>
           </h2>
-          <p className="relative mx-auto mt-5 max-w-md text-cream-100/65">Drop in a video and see what ReelForge pulls out of it. Free, on your machine, no account.</p>
+          <p className="relative mx-auto mt-5 max-w-md text-cream-100/65">Drop in a video and see what ReelForge pulls out of it. Free to try, no account needed.</p>
           <div className="relative mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <button onClick={() => scrollTo("start")} className="btn-accent px-8 py-4 text-base">
               Upload a video <ArrowRight width="18" height="18" />

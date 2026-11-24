@@ -206,7 +206,7 @@ def render_clip(
     ]
     if plan.strip_metadata:
         # No device / location / date / tag metadata from the source in the export.
-        cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
+        cmd += ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"]
     if audio_out:
         cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
     cmd += [

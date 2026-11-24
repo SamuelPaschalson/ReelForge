@@ -41,6 +41,10 @@ function engineArgs(project) {
   if (o.minLen) args.push("--min", String(o.minLen));
   if (o.maxLen) args.push("--max", String(o.maxLen));
   if (o.fill) args.push("--fill");
+  if (o.mode === "parts") {
+    args.push("--mode", "parts", "--part-len", String(o.partLen || 300));
+    if (o.partMax) args.push("--part-max", String(o.partMax));
+  }
   pushRenderOpts(args, o);
   return args;
 }
@@ -53,6 +57,8 @@ function pushRenderOpts(args, o) {
   args.push(o.denoise ? "--denoise" : "--no-denoise");
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");
+  args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
+  args.push(o.partLabel === false ? "--no-part-label" : "--part-label");
   if (o.watermark) args.push("--watermark", o.watermark);
   if (o.brandKit && typeof o.brandKit === "object") args.push("--brand-kit", JSON.stringify(o.brandKit));
 }
@@ -84,6 +90,8 @@ export function readManifestClips(id) {
       captionStyle: c.caption_style_id || null,
       captionLang: c.caption_lang || null,
       filler: !!c.filler,
+      partIndex: c.part_index ?? null,
+      partTotal: c.part_total ?? null,
       warnings: c.qa?.warnings || [],
       hasThumb: !!c.thumb,
       version: fileVersion(c.path),
@@ -114,10 +122,27 @@ function killTree(child) {
   }
 }
 
+// Raw engine errors -> plain language. The original text stays in errorDetail.
+const FRIENDLY = [
+  [/getaddrinfo|ConnectError|Name or service not known|Temporary failure in name resolution|Network is unreachable|timed out/i,
+    "We couldn't reach the video's website. Check your internet connection and try again."],
+  [/WinError (5|32)|Access is denied|being used by another process/i,
+    "A file was busy for a moment. Try again and it will pick up where it stopped."],
+  [/HTTP Error 403|Sign in to confirm|private video|members-only|This video is unavailable/i,
+    "This video can't be downloaded (it may be private, age-restricted or region-locked). Try another link or upload the file."],
+  [/HTTP Error 404|Unsupported URL/i, "We couldn't find a video at that link. Check the link and try again."],
+  [/No space left on device/i, "The server is out of storage space. Try again later."],
+  [/ffmpeg render failed/i, "Rendering a clip failed. Try again, or pick a different framing."],
+];
+export function friendlyError(msg) {
+  for (const [re, text] of FRIENDLY) if (re.test(msg)) return text;
+  return msg;
+}
+
 function cleanError(stderr, code) {
   const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const err = [...lines].reverse().find((l) => l.startsWith("ERROR:"));
-  if (err) return err.slice(6).trim();
+  if (err) return friendlyError(err.slice(6).trim());
   if (/ModuleNotFoundError|No module named/.test(stderr)) {
     return "The engine's Python dependencies are missing. Run `pip install -r requirements.txt` in engine/.";
   }
@@ -209,7 +234,7 @@ class JobRunner {
       windowsHide: true,
     });
     this.running.set(id, child);
-    const state = { totalClips: null, stage: null };
+    const state = { totalClips: null, stage: null, mode: project.options?.mode || "clips" };
     store.update(id, { status: "running", startedAt: Date.now(), message: "Starting the engine…" }, { immediate: true });
     store.addLog(id, project.job === "rerender" ? "Re-render started" : "Job started");
 
@@ -239,8 +264,9 @@ class JobRunner {
       } else if (code === 0) {
         for (const s of Object.keys(p.stages)) store.markStage(id, s, "done");
         const asked = p.options?.n || 0;
-        const short = p.job !== "rerender" && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
-        const msg = clips.length ? `Done: ${clips.length} clip${clips.length === 1 ? "" : "s"} ready${short}` : "Done: no clips found";
+        const short = p.job !== "rerender" && p.options?.mode !== "parts" && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
+        const unit = p.options?.mode === "parts" ? "part" : "clip";
+        const msg = clips.length ? `Done: ${clips.length} ${unit}${clips.length === 1 ? "" : "s"} ready${short}` : `Done: no ${unit}s found`;
         store.addLog(id, msg);
         store.update(id, {
           status: "done", clips, nFailed, llmUsed, progress: 100, message: msg, finishedAt: Date.now(),

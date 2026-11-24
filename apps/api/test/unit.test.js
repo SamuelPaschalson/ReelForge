@@ -104,3 +104,10 @@ test("progress: split screen, reused clips, extra picks and translation read as 
   assert.equal(friendly(ev("[translate] translating lines 1-60 of 80 into French"), {}), "Translating captions…");
   assert.equal(ev("[qa clip_01] OK (reused)").clipDone.ok, true);
 });
+
+test("engine errors read as plain language", async () => {
+  const { friendlyError } = await import("../src/jobs.js");
+  assert.match(friendlyError("Got: ConnectError: [Errno 11002] getaddrinfo failed"), /internet connection/);
+  assert.match(friendlyError("[WinError 5] Access is denied: 'manifest.json.tmp'"), /busy/);
+  assert.equal(friendlyError("Something specific"), "Something specific");
+});

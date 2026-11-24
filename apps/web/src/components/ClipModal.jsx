@@ -76,7 +76,7 @@ function SubtitleDownload({ clip, projectId }) {
           {busy ? "Translating…" : "Download"}
         </button>
       </div>
-      {!llm && <p className="mt-1.5 text-xs text-ink-400">Translated subtitles turn on when your admin adds the AI key.</p>}
+      {!llm && <p className="mt-1.5 text-xs text-ink-400">Subtitle translation is currently unavailable. Original-language subtitles are ready to download.</p>}
       {err && <p className="mt-1.5 text-xs font-medium text-magenta">{err}</p>}
     </div>
   );
