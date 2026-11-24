@@ -20,12 +20,16 @@ const wmFromKit = (c = {}) => ({
 const WM_SPOT = { smart: "right-3 top-[12%]", tr: "right-3 top-[12%]", tl: "left-3 top-[12%]", br: "right-3 bottom-[18%]", bl: "left-3 bottom-[18%]" };
 
 const PRESETS = [
-  ["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"],
+  ["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"], ["bold_yellow", "Bold yellow"], ["neon", "Neon"], ["minimal", "Minimal"], ["impact", "Impact"],
 ];
 const PRESET_DEFAULTS = {
   bold_center: { position: "middle", animation: "pop", uppercase: true, boxed: false, size: "l" },
   karaoke: { position: "bottom", animation: "karaoke", uppercase: true, boxed: false, size: "l" },
   clean_lower: { position: "bottom", animation: "fade", uppercase: false, boxed: false, size: "m" },
+  bold_yellow: { position: "middle", animation: "pop", uppercase: true, boxed: false, size: "l", textColor: "#FFE100" },
+  neon: { position: "bottom", animation: "karaoke", uppercase: true, boxed: false, size: "l", textColor: "#00E5FF", outlineColor: "#0B2A60", highlightColor: "#FF2D7A" },
+  minimal: { position: "top", animation: "fade", uppercase: false, boxed: false, size: "s" },
+  impact: { position: "middle", animation: "pop", uppercase: true, boxed: false, size: "xl", font: "Impact" },
   boxed: { position: "bottom", animation: "fade", uppercase: false, boxed: true, size: "m" },
 };
 const EMPTY = {

@@ -25,7 +25,7 @@ import {
 } from "../components/Icons.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
-const STYLES = [["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"]];
+const STYLES = [["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"], ["bold_yellow", "Bold yellow"], ["neon", "Neon"], ["minimal", "Minimal"], ["impact", "Impact"]];
 const FRAMING = [["auto", "Auto"], ["crop", "Face crop"], ["fit", "Fit + blur"], ["split", "Split speakers"]];
 const STYLE_NAME = Object.fromEntries(STYLES);
 const QUALITY = { base: "Faster", small: "Sharper", medium: "Best" };

@@ -68,6 +68,30 @@ _STYLES: dict[str, CaptionStyle] = {
         outline=14.0, back_colour="&H80000000", outline_colour="&H99000000",
         uppercase=False, max_words_per_cue=8, margin_v_frac=0.12, animation="fade",
     ),
+    # Yellow, uppercase, heavy outline: the high-energy talking-head look.
+    "bold_yellow": CaptionStyle(
+        id="bold_yellow", label="Bold yellow", size_frac=0.060, alignment=5, primary="&H0000E1FF",
+        outline=6.0, shadow=2.0, uppercase=True, max_words_per_cue=2, margin_v_frac=0.0,
+        highlight="&H00FFFFFF", animation="pop",
+    ),
+    # Cyan glow on a dark outline: gaming, tech, nightlife.
+    "neon": CaptionStyle(
+        id="neon", label="Neon", size_frac=0.054, alignment=2, primary="&H00FFE500",
+        outline_colour="&H00602A0B", outline=4.0, shadow=4.0, back_colour="&H60FF2D7A",
+        uppercase=True, max_words_per_cue=4, margin_v_frac=0.22, highlight="&H007A2DFF",
+        animation="karaoke",
+    ),
+    # Small, quiet, top of frame: lets the footage breathe.
+    "minimal": CaptionStyle(
+        id="minimal", label="Minimal", size_frac=0.036, alignment=8, outline=1.5, shadow=1.0,
+        uppercase=False, max_words_per_cue=8, margin_v_frac=0.12, animation="fade", bold=0,
+    ),
+    # Impact font, huge, one or two words at a time.
+    "impact": CaptionStyle(
+        id="impact", label="Impact", font="Impact", size_frac=0.072, alignment=5,
+        outline=5.0, shadow=3.0, uppercase=True, max_words_per_cue=2, margin_v_frac=0.0,
+        animation="pop",
+    ),
 }
 
 DEFAULT_STYLE_ID = "bold_center"

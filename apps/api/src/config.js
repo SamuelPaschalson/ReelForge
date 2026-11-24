@@ -77,7 +77,7 @@ export const config = {
 };
 
 export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
-export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed"]);
+export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed", "bold_yellow", "neon", "minimal", "impact"]);
 export const MODELS = new Set(["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "large-v3"]);
 export const REFRAME_MODES = new Set(["auto", "crop", "fit", "split"]);
 // Subtitle / caption translation targets (mirror of engine/reelforge/translate.py).

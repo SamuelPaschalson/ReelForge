@@ -11,6 +11,10 @@ const STYLES = [
   ["karaoke", "Karaoke"],
   ["clean_lower", "Clean lower"],
   ["boxed", "Boxed"],
+  ["bold_yellow", "Bold yellow"],
+  ["neon", "Neon"],
+  ["minimal", "Minimal"],
+  ["impact", "Impact"],
 ];
 const FRAMING = [
   ["auto", "Auto", "Tracks faces; keeps the whole frame for screen recordings"],

@@ -42,7 +42,7 @@ const AUTO = [
 
 const FACTS = [
   ["4", "platforms with one-click publishing"],
-  ["4", "animated caption styles"],
+  ["8", "animated caption styles"],
   ["2 fps", "face tracking with smooth camera moves"],
   ["~17s", "to restyle a finished project*"],
   ["$0", "to start, no card needed"],
