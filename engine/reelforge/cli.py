@@ -36,6 +36,7 @@ def run(
     caption_style: str = typer.Option(None, "--caption-style", help="bold_center|clean_lower"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
+    project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
 ):
     """Full pipeline: ingest -> transcribe -> analyze -> select -> render clips."""
     cfg = Config.from_env(work_dir=work_dir)
@@ -56,7 +57,7 @@ def run(
 
     from .pipeline import run_pipeline
 
-    manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render)
+    manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
 
     _echo("")
     _echo("=" * 64)

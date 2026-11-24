@@ -149,6 +149,18 @@ def load_wav_mono16k(path: str | Path):
     return audio
 
 
+def extract_poster(video_path: str | Path, out_jpg: str | Path, at: float = 1.0) -> Path | None:
+    """Extract a single poster frame as JPEG (for clip thumbnails). Best-effort."""
+    out_jpg = Path(out_jpg)
+    out_jpg.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        ffmpeg_bin(), "-y", "-ss", f"{at:.3f}", "-i", str(video_path),
+        "-frames:v", "1", "-q:v", "3", str(out_jpg),
+    ]
+    proc = _run(cmd)
+    return out_jpg if proc.returncode == 0 and out_jpg.exists() else None
+
+
 def _parse_fps(rate: str | None) -> float | None:
     if not rate or rate == "0/0":
         return None

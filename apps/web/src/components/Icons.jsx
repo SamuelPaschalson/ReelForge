@@ -1,0 +1,115 @@
+// Inline, stroke-based icons (no icon library dependency).
+const base = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.6,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  viewBox: "0 0 24 24",
+};
+
+export const UploadIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 16V4m0 0 4 4m-4-4L8 8" />
+    <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+  </svg>
+);
+export const LinkIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M9 15 15 9" />
+    <path d="M11 6.5 12.6 5a4 4 0 0 1 5.7 5.7L16.7 12" />
+    <path d="M13 17.5 11.4 19a4 4 0 0 1-5.7-5.7L7.3 12" />
+  </svg>
+);
+export const PlayIcon = (p) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" {...p}>
+    <path d="M8 5.5v13a1 1 0 0 0 1.5.87l11-6.5a1 1 0 0 0 0-1.73l-11-6.5A1 1 0 0 0 8 5.5Z" />
+  </svg>
+);
+export const DownloadIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 4v10m0 0 4-4m-4 4-4-4" />
+    <path d="M5 19h14" />
+  </svg>
+);
+export const CheckIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="m5 12.5 4 4 10-10" />
+  </svg>
+);
+export const ArrowRight = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M5 12h14m0 0-6-6m6 6-6 6" />
+  </svg>
+);
+export const SparkIcon = (p) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" {...p}>
+    <path d="M12 2c.4 3.9 2.1 5.6 6 6-3.9.4-5.6 2.1-6 6-.4-3.9-2.1-5.6-6-6 3.9-.4 5.6-2.1 6-6Z" />
+  </svg>
+);
+export const ClockIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </svg>
+);
+export const XIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
+export const FilmIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="M3 9h18M3 15h18M8 4v16M16 4v16" />
+  </svg>
+);
+export const Spinner = (p) => (
+  <svg viewBox="0 0 24 24" fill="none" width="20" height="20" className="animate-spin" {...p}>
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2.5" />
+    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+  </svg>
+);
+export const PlusIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+export const WaveIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M4 12h2m3-5v10m3-14v18m3-12v6m3-3h2" />
+  </svg>
+);
+export const CropIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M7 3v14h14M3 7h14v14" />
+  </svg>
+);
+export const CaptionsIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="3" y="5" width="18" height="14" rx="2.5" />
+    <path d="M7 11h4m-4 3h7m2 0h1m-3-3h3" />
+  </svg>
+);
+export const LockIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </svg>
+);
+export const BoltIcon = (p) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" {...p}>
+    <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" />
+  </svg>
+);
+export const TargetIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.6" fill="currentColor" />
+  </svg>
+);
+export const ChevronDown = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+

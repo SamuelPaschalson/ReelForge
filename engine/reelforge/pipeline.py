@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Config
-from .media import extract_audio
+from .media import extract_audio, extract_poster
 from .schemas import Analysis, ClipCandidate, ClipOutput, Manifest
 from .stages.analyze import analyze
 from .stages.caption import build_ass
@@ -52,12 +52,13 @@ def run_pipeline(
     progress: ProgressFn | None = None,
     resume: bool = True,
     render: bool = True,
+    project_name: str | None = None,
 ) -> Manifest:
     def log(msg: str) -> None:
         if progress:
             progress(msg)
 
-    project = _project_name(input_str)
+    project = project_name or _project_name(input_str)
     project_dir = (cfg.work_dir / project).resolve()
     project_dir.mkdir(parents=True, exist_ok=True)
     analysis_path = project_dir / "analysis.json"
@@ -180,8 +181,18 @@ def _render_clips(
             report = qa_clip(mp4_path, plan)
             out.path = str(mp4_path)
             out.srt_path = str(srt_path)
+            out.title = cand.suggested_title
+            out.start = cand.start
+            out.end = cand.end
+            out.score = cand.scores.final
             out.qa = report
             out.status = "ready" if report.passed else "failed"
+
+            # Poster thumbnail for the web UI (best-effort).
+            thumb = extract_poster(mp4_path, clips_dir / f"{cand.id}.jpg", at=min(1.0, (cand.end - cand.start) / 2))
+            if thumb is not None:
+                out.thumb = str(thumb)
+
             flag = "OK" if report.passed else f"QA FAIL: {', '.join(report.reasons)}"
             log(f"[qa {cand.id}] {flag}")
         except Exception as exc:  # noqa: BLE001 - one clip failing must not sink the run

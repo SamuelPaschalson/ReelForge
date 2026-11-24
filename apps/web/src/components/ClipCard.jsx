@@ -1,0 +1,64 @@
+import { PlayIcon, DownloadIcon, SparkIcon, ClockIcon } from "./Icons.jsx";
+
+function fmtDuration(s) {
+  if (s == null) return "";
+  const m = Math.floor(s / 60);
+  const sec = Math.round(s % 60);
+  return m > 0 ? `${m}:${String(sec).padStart(2, "0")}` : `0:${String(sec).padStart(2, "0")}`;
+}
+
+export default function ClipCard({ clip, index, onOpen }) {
+  const score = clip.score != null ? Math.round(clip.score * 100) : null;
+  return (
+    <div
+      className="group relative animate-fade-up overflow-hidden rounded-xl2 border border-line bg-cream-100 shadow-soft transition hover:-translate-y-1 hover:shadow-lift"
+      style={{ animationDelay: `${index * 60}ms` }}
+    >
+      <button onClick={() => onOpen(clip)} className="block aspect-[9/16] w-full">
+        {clip.thumbUrl ? (
+          <img
+            src={clip.thumbUrl}
+            alt={clip.title || clip.id}
+            loading="lazy"
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+          />
+        ) : (
+          <div className="skeleton h-full w-full" />
+        )}
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 to-transparent" />
+        {score != null && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
+            <SparkIcon width="13" height="13" className="text-clay-300" />
+            {score}
+          </span>
+        )}
+
+        <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-clay text-white shadow-clay">
+            <PlayIcon width="24" height="24" />
+          </span>
+        </span>
+
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent p-3.5 text-left">
+          <p className="line-clamp-2 text-sm font-medium leading-snug text-white">
+            {clip.title || `Clip ${index + 1}`}
+          </p>
+          <div className="mt-1 flex items-center gap-1 text-[11px] text-white/70">
+            <ClockIcon width="12" height="12" />
+            {fmtDuration(clip.duration)}
+          </div>
+        </div>
+      </button>
+
+      <a
+        href={clip.downloadUrl}
+        className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur transition hover:bg-clay group-hover:opacity-100"
+        title="Download"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <DownloadIcon width="17" height="17" />
+      </a>
+    </div>
+  );
+}
