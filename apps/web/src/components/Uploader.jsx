@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, SparkIcon, ChevronDown, XIcon } from "./Icons.jsx";
+import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, SparkIcon, ChevronDown, XIcon, LockIcon } from "./Icons.jsx";
 import { createProject, newIdempotencyKey, useHealth } from "../api.js";
+import { useAuth } from "../auth.js";
+import { navigate } from "../router.js";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [4, 6, 8, 10, 12];  // presets may use any of these
@@ -101,6 +103,11 @@ export default function Uploader({ onCreated, preset = null }) {
   }, [file, maxMb]);
 
   const validUrl = /^https?:\/\/\S+\.\S+/i.test(url.trim());
+  const { user } = useAuth();
+  const allowedModels = user?.models || ["base"];
+  useEffect(() => {
+    if (user && !allowedModels.includes(model)) setModel(allowedModels[allowedModels.length - 1]);
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
   const canSubmit = (mode === "upload" ? !!file && !fileError : validUrl) && !busy;
 
   function pickFile(f) {
@@ -229,9 +236,15 @@ export default function Uploader({ onCreated, preset = null }) {
             ))}
           </Field>
           <Field label="Transcription">
-            <Chip active={model === "base"} onClick={() => setModel("base")}>Faster</Chip>
-            <Chip active={model === "small"} onClick={() => setModel("small")}>Sharper</Chip>
-            <Chip active={model === "medium"} onClick={() => setModel("medium")} title="Best accuracy, slow on CPU">Best</Chip>
+            {[["base", "Flash"], ["small", "Pro"], ["medium", "Max"]].map(([m, label]) => {
+              const allowed = !user || allowedModels.includes(m);
+              return (
+                <Chip key={m} active={model === m} title={allowed ? undefined : "Upgrade your plan to use this model"}
+                  onClick={() => (allowed ? setModel(m) : null)}>
+                  <span className={`inline-flex items-center gap-1 ${allowed ? "" : "opacity-50"}`}>{label}{!allowed && <LockIcon width="12" height="12" />}</span>
+                </Chip>
+              );
+            })}
           </Field>
         </div>
 
@@ -276,6 +289,16 @@ export default function Uploader({ onCreated, preset = null }) {
           <div className="progress-track"><div className="progress-fill animate-stripes" style={{ width: `${uploadPct}%` }} /></div>
         </div>
       ) : (
+        !user ? (
+          <div className="mt-6 rounded-2xl border border-clay/20 bg-clay-100/40 p-4 text-center">
+            <p className="text-sm font-semibold text-ink">Create a free account to generate clips</p>
+            <p className="mt-1 text-xs text-ink-500">Your projects, clips and channels stay private to your account.</p>
+            <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
+              <button type="button" onClick={() => navigate("/signup")} className="btn-primary px-6 py-3 text-sm">Create free account <ArrowRight width="16" height="16" /></button>
+              <button type="button" onClick={() => navigate("/login")} className="btn-ghost justify-center px-6 py-3">I have an account</button>
+            </div>
+          </div>
+        ) :
         <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
           {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>Generate clips <ArrowRight width="18" height="18" /></>}
         </button>

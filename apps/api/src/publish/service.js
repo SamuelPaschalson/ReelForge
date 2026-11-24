@@ -11,22 +11,22 @@
 //   * every platform-side id is persisted before the next network step, and
 //     retries reconcile against it (see each adapter), no double posts after
 //     a crash or a timeout
-//   * jobs survive restarts (data/publish.json); in-flight ones resume as "retrying"
+//   * jobs live in MySQL (publish_jobs, write-through); in-flight ones resume
+//     as "retrying" after a restart. Every job belongs to one user (ownerId).
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 
 import { config } from "../config.js";
-import { DATA_DIR, PROJECTS_DIR } from "../paths.js";
-import { readJson, writeJsonAtomic } from "../fsutil.js";
+import { PROJECTS_DIR } from "../paths.js";
+import { q } from "../db.js";
 import { accounts } from "./accounts.js";
 import { PublishError } from "./http.js";
 import youtube from "./youtube.js";
 import tiktok from "./tiktok.js";
 import meta from "./meta.js";
 
-const FILE = path.join(DATA_DIR, "publish.json");
 const PROVIDERS = { youtube, tiktok, meta };
 const TARGETS = { youtube, tiktok, instagram: meta.targets.instagram, facebook: meta.targets.facebook };
 const PROVIDER_OF = { youtube: "youtube", tiktok: "tiktok", instagram: "meta", facebook: "meta" };
@@ -69,12 +69,12 @@ export function composeText(platform, { title, description, hashtags = [] }, cli
 // --- OAuth state (CSRF protection for the connect flow) ----------------------
 const oauthStates = new Map();
 
-export function startOAuth(providerId) {
+export function startOAuth(providerId, ownerId) {
   const p = PROVIDERS[providerId];
   if (!p) throw new PublishError("Unknown platform.");
   if (!p.configured()) throw new PublishError(p.setupHint);
   const state = crypto.randomBytes(18).toString("base64url");
-  oauthStates.set(state, { provider: providerId, at: Date.now() });
+  oauthStates.set(state, { provider: providerId, ownerId, at: Date.now() });
   for (const [k, v] of oauthStates) if (Date.now() - v.at > 15 * 60_000) oauthStates.delete(k);
   return p.authUrl({ state, redirectUri: redirectUri(providerId) });
 }
@@ -87,7 +87,9 @@ export async function finishOAuth(providerId, { code, state, error }) {
   if (!code) throw new PublishError("The platform didn't return an authorization code.");
   const p = PROVIDERS[providerId];
   const records = await p.connect({ code, redirectUri: redirectUri(providerId) });
-  return records.map((r) => accounts.upsert(r));
+  const linked = [];
+  for (const r of records) linked.push(await accounts.upsert(saved.ownerId, r));
+  return linked;
 }
 
 // --- jobs ------------------------------------------------------------------
@@ -95,17 +97,23 @@ class PublishService extends EventEmitter {
   constructor() {
     super();
     this.setMaxListeners(500);
-    this.jobs = readJson(FILE, { jobs: [] }).jobs || [];
+    this.jobs = [];
+    this.busy = false;
+    this.timer = null;
+  }
+
+  async load() {
+    const rows = await q(`SELECT data FROM publish_jobs ORDER BY created_at`);
+    this.jobs = rows.map((r) => (typeof r.data === "string" ? JSON.parse(r.data) : r.data));
     for (const j of this.jobs) {
       if (j.status === "uploading" || j.status === "processing") {
         j.status = "retrying"; // resume after restart; adapters reconcile remote state
         j.nextAttemptAt = Date.now() + 5_000;
         log(j, "Server restarted, resuming");
+        await this.persist(j);
       }
     }
-    this.save();
-    this.busy = false;
-    this.timer = null;
+    return this.jobs.length;
   }
 
   start() {
@@ -117,8 +125,21 @@ class PublishService extends EventEmitter {
     clearInterval(this.timer);
   }
 
-  save() {
-    writeJsonAtomic(FILE, { jobs: this.jobs });
+  async persist(j) {
+    try {
+      await q(
+        `INSERT INTO publish_jobs (id, owner_id, project_id, status, next_attempt_at, data, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?)
+         ON DUPLICATE KEY UPDATE status=VALUES(status), next_attempt_at=VALUES(next_attempt_at), data=VALUES(data), updated_at=VALUES(updated_at)`,
+        [j.id, j.ownerId, j.projectId, j.status, j.nextAttemptAt || null, JSON.stringify(j), j.createdAt, j.updatedAt],
+      );
+    } catch (e) {
+      console.warn(`[publish] persist ${j.id} failed: ${e.message}`);
+    }
+  }
+
+  forgetOwner(ownerId) {
+    this.jobs = this.jobs.filter((j) => j.ownerId !== ownerId);
   }
 
   view(j) {
@@ -126,20 +147,20 @@ class PublishService extends EventEmitter {
     return rest;
   }
 
-  list({ projectId } = {}) {
+  list({ ownerId, projectId } = {}) {
     return this.jobs
-      .filter((j) => !projectId || j.projectId === projectId)
+      .filter((j) => j.ownerId === ownerId && (!projectId || j.projectId === projectId))
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((j) => this.view(j));
   }
 
-  get(id) {
-    return this.jobs.find((j) => j.id === id) || null;
+  get(id, ownerId) {
+    return this.jobs.find((j) => j.id === id && (ownerId === undefined || j.ownerId === ownerId)) || null;
   }
 
   update(j, patch) {
     Object.assign(j, patch, { updatedAt: Date.now() });
-    this.save();
+    this.persist(j);
     this.emit("change", this.view(j));
   }
 
@@ -149,10 +170,10 @@ class PublishService extends EventEmitter {
   }
 
   // targets: [{ accountId, title, description, hashtags, privacy, scheduleAt, tiktokMode }]
-  create({ projectId, clip, targets, allowDuplicate = false }) {
+  create({ ownerId, projectId, clip, targets, allowDuplicate = false }) {
     const created = [];
     for (const t of targets) {
-      const account = accounts.get(t.accountId);
+      const account = accounts.getOwned(t.accountId, ownerId);
       if (!account) throw new PublishError(`Unknown account ${t.accountId}.`);
       const target = TARGETS[account.platform];
       const dedupeKey = crypto.createHash("sha256")
@@ -171,6 +192,7 @@ class PublishService extends EventEmitter {
       const now = Date.now();
       const j = {
         id: `pub_${crypto.randomBytes(8).toString("hex")}`,
+        ownerId,
         dedupeKey,
         projectId,
         clipId: clip.id,
@@ -200,16 +222,16 @@ class PublishService extends EventEmitter {
       };
       log(j, j.status === "scheduled" ? `Scheduled for ${new Date(scheduleAt).toLocaleString()}` : "Queued");
       this.jobs.push(j);
+      this.persist(j);
       created.push(this.view(j));
       this.emit("change", this.view(j));
     }
-    this.save();
     setImmediate(() => this.tick().catch(() => {}));
     return created;
   }
 
-  cancel(id) {
-    const j = this.get(id);
+  cancel(id, ownerId) {
+    const j = this.get(id, ownerId);
     if (!j) return null;
     if (TERMINAL.has(j.status)) return j;
     if (j.status === "uploading") throw new PublishError("This post is uploading right now and can't be canceled.");
@@ -218,8 +240,8 @@ class PublishService extends EventEmitter {
     return j;
   }
 
-  retry(id) {
-    const j = this.get(id);
+  retry(id, ownerId) {
+    const j = this.get(id, ownerId);
     if (!j) return null;
     if (!["failed", "canceled"].includes(j.status)) return j;
     log(j, "Retry requested");
@@ -245,7 +267,7 @@ class PublishService extends EventEmitter {
   }
 
   async run(j) {
-    const account = accounts.get(j.accountId);
+    const account = accounts.getOwned(j.accountId, j.ownerId);
     if (!account) {
       log(j, "Account was disconnected");
       return this.update(j, { status: "failed", error: "The account was disconnected." });
@@ -268,7 +290,7 @@ class PublishService extends EventEmitter {
         let tok = accounts.tokens(account);
         if (provider.refresh && tok.expires_at && tok.expires_at < Date.now() + 120_000) {
           tok = await provider.refresh(tok);
-          accounts.setTokens(account, tok);
+          await accounts.setTokens(account, tok);
         }
         return tok.access_token;
       },

@@ -1,63 +1,45 @@
-// Connected social accounts. OAuth tokens are encrypted at rest (AES-256-GCM)
-// and never leave the server: the API only ever returns account metadata.
+// Connected social accounts (YouTube channels, TikTok, IG, FB Pages), per user.
 //
-// Key: TOKEN_ENCRYPTION_KEY (32 bytes, hex or base64) if set; otherwise a random
-// key is generated once into data/.token.key (chmod 600). Back up that file
-// together with data/accounts.json, or connected accounts must be re-linked.
+// Stored in MySQL `social_accounts`; OAuth tokens are AES-256-GCM encrypted
+// (crypto.js) and never leave the server. The API only returns metadata.
+// A write-through in-memory cache serves the publish worker's hot path.
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 
-import { config } from "../config.js";
-import { DATA_DIR } from "../paths.js";
-import { readJson, writeJsonAtomic } from "../fsutil.js";
+import { q } from "../db.js";
+import { decrypt, encrypt } from "../crypto.js";
 
-const FILE = path.join(DATA_DIR, "accounts.json");
-const KEY_FILE = path.join(DATA_DIR, ".token.key");
+const parse = (v) => (typeof v === "string" ? JSON.parse(v) : v || {});
 
-function loadKey() {
-  const raw = config.publish.tokenKey;
-  if (raw) {
-    const buf = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
-    if (buf.length !== 32) throw new Error("TOKEN_ENCRYPTION_KEY must decode to 32 bytes");
-    return buf;
-  }
-  if (fs.existsSync(KEY_FILE)) return Buffer.from(fs.readFileSync(KEY_FILE, "utf-8").trim(), "hex");
-  const key = crypto.randomBytes(32);
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(KEY_FILE, key.toString("hex"), { mode: 0o600 });
-  return key;
-}
-
-let KEY = null;
-const key = () => (KEY ||= loadKey());
-
-export function encrypt(obj) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key(), iv);
-  const enc = Buffer.concat([cipher.update(JSON.stringify(obj), "utf-8"), cipher.final()]);
-  return `v1.${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${enc.toString("base64")}`;
-}
-
-export function decrypt(blob) {
-  const [v, iv, tag, data] = String(blob).split(".");
-  if (v !== "v1") throw new Error("unknown token format");
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64"));
-  decipher.setAuthTag(Buffer.from(tag, "base64"));
-  const out = Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]);
-  return JSON.parse(out.toString("utf-8"));
+function rowToAccount(r) {
+  return {
+    id: r.id,
+    ownerId: r.owner_id,
+    platform: r.platform,
+    externalId: r.external_id,
+    name: r.name,
+    handle: r.handle,
+    avatar: r.avatar,
+    meta: parse(r.meta),
+    capabilities: parse(r.capabilities),
+    tokens: r.tokens_enc,
+    status: r.status,
+    statusMessage: r.status_message,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
 }
 
 class AccountStore {
   constructor() {
-    this.accounts = readJson(FILE, { accounts: [] }).accounts || [];
+    this.byId = new Map();
   }
 
-  save() {
-    writeJsonAtomic(FILE, { accounts: this.accounts });
+  async load() {
+    this.byId.clear();
+    for (const r of await q(`SELECT * FROM social_accounts`)) this.byId.set(r.id, rowToAccount(r));
+    return this.byId.size;
   }
 
-  // Public view: no secrets.
   view(a) {
     return {
       id: a.id, platform: a.platform, name: a.name, handle: a.handle || null,
@@ -67,25 +49,42 @@ class AccountStore {
     };
   }
 
-  list() {
-    return this.accounts.map((a) => this.view(a));
+  list(ownerId) {
+    return [...this.byId.values()].filter((a) => a.ownerId === ownerId).sort((a, b) => a.createdAt - b.createdAt).map((a) => this.view(a));
   }
 
   get(id) {
-    return this.accounts.find((a) => a.id === id) || null;
+    return this.byId.get(id) || null;
+  }
+
+  getOwned(id, ownerId) {
+    const a = this.byId.get(id);
+    return a && a.ownerId === ownerId ? a : null;
   }
 
   // Re-connecting the same remote account updates it in place (idempotent).
-  upsert({ platform, externalId, name, handle, avatar, tokens, meta = {}, capabilities = {} }) {
+  async upsert(ownerId, { platform, externalId, name, handle, avatar, tokens, meta = {}, capabilities = {} }) {
     const now = Date.now();
-    let a = this.accounts.find((x) => x.platform === platform && x.externalId === externalId);
+    let a = [...this.byId.values()].find((x) => x.ownerId === ownerId && x.platform === platform && x.externalId === String(externalId));
     if (!a) {
-      a = { id: `${platform}_${crypto.randomBytes(6).toString("hex")}`, platform, externalId, createdAt: now };
-      this.accounts.push(a);
+      a = {
+        id: `${platform}_${crypto.randomBytes(9).toString("base64url")}`,
+        ownerId, platform, externalId: String(externalId), createdAt: now,
+      };
     }
-    Object.assign(a, { name, handle, avatar, meta, capabilities, updatedAt: now, status: "ok", statusMessage: null });
-    a.tokens = encrypt(tokens);
-    this.save();
+    Object.assign(a, {
+      name: String(name || platform).slice(0, 255), handle: handle || null, avatar: avatar || null,
+      meta, capabilities, tokens: encrypt(tokens), status: "ok", statusMessage: null, updatedAt: now,
+    });
+    await q(
+      `INSERT INTO social_accounts (id, owner_id, platform, external_id, name, handle, avatar, meta, capabilities, tokens_enc, status, status_message, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON DUPLICATE KEY UPDATE name=VALUES(name), handle=VALUES(handle), avatar=VALUES(avatar), meta=VALUES(meta),
+         capabilities=VALUES(capabilities), tokens_enc=VALUES(tokens_enc), status='ok', status_message=NULL, updated_at=VALUES(updated_at)`,
+      [a.id, ownerId, platform, a.externalId, a.name, a.handle, a.avatar, JSON.stringify(meta), JSON.stringify(capabilities),
+        a.tokens, "ok", null, a.createdAt, now],
+    );
+    this.byId.set(a.id, a);
     return a;
   }
 
@@ -93,23 +92,29 @@ class AccountStore {
     return decrypt(a.tokens);
   }
 
-  setTokens(a, tokens) {
+  async setTokens(a, tokens) {
     a.tokens = encrypt(tokens);
     a.updatedAt = Date.now();
-    this.save();
+    await q(`UPDATE social_accounts SET tokens_enc = ?, updated_at = ? WHERE id = ?`, [a.tokens, a.updatedAt, a.id]);
   }
 
-  setStatus(a, status, statusMessage = null) {
+  async setStatus(a, status, statusMessage = null) {
     a.status = status;
     a.statusMessage = statusMessage;
-    this.save();
+    await q(`UPDATE social_accounts SET status = ?, status_message = ?, updated_at = ? WHERE id = ?`,
+      [status, statusMessage ? String(statusMessage).slice(0, 1000) : null, Date.now(), a.id]);
   }
 
-  remove(id) {
-    const before = this.accounts.length;
-    this.accounts = this.accounts.filter((a) => a.id !== id);
-    if (this.accounts.length !== before) this.save();
-    return this.accounts.length !== before;
+  async remove(id, ownerId) {
+    const a = this.getOwned(id, ownerId);
+    if (!a) return false;
+    await q(`DELETE FROM social_accounts WHERE id = ? AND owner_id = ?`, [id, ownerId]);
+    this.byId.delete(id);
+    return true;
+  }
+
+  forgetOwner(ownerId) {
+    for (const [id, a] of this.byId) if (a.ownerId === ownerId) this.byId.delete(id);
   }
 }
 

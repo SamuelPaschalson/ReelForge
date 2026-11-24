@@ -17,6 +17,7 @@ import { ENGINE_DIR, PROJECTS_DIR, PYTHON_BIN } from "./paths.js";
 import { friendly, overallPct, parseLine } from "./progress.js";
 import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
+import { getSetting } from "./settings.js";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -187,7 +188,13 @@ class JobRunner {
     const args = engineArgs(project);
     const child = spawn(PYTHON_BIN, args, {
       cwd: ENGINE_DIR,
-      env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" },
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        PYTHONIOENCODING: "utf-8",
+        // AI key saved by the admin in Settings (falls back to the environment).
+        ...(getSetting("ANTHROPIC_API_KEY") ? { ANTHROPIC_API_KEY: getSetting("ANTHROPIC_API_KEY") } : {}),
+      },
       detached: process.platform !== "win32",
       windowsHide: true,
     });

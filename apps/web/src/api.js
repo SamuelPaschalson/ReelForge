@@ -1,30 +1,11 @@
 // API client. Vite proxies /api to the Express server in dev (see vite.config.js);
 // in production the API serves this app itself, so relative URLs always work.
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "./auth.js";
 
-const TOKEN_KEY = "reelforge.apiToken";
-// Storage can throw (privacy modes, blocked third-party storage in embeds):
-// never let that crash rendering.
-export const getToken = () => {
-  try {
-    return localStorage.getItem(TOKEN_KEY) || "";
-  } catch {
-    return "";
-  }
-};
-export const setToken = (t) => {
-  try {
-    if (t) localStorage.setItem(TOKEN_KEY, t);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch { /* storage unavailable: token lasts for this page only */ }
-};
-
-// Append ?token= for URLs the browser loads directly (<video>, <img>, EventSource, OAuth).
-export function withToken(url) {
-  const t = getToken();
-  if (!t || !url) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}`;
-}
+// Auth is an HttpOnly session cookie the browser sends automatically (same
+// origin). withToken() is kept as a no-op so URL call sites stay unchanged.
+export const withToken = (url) => url;
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -35,8 +16,6 @@ export class ApiError extends Error {
 
 async function call(path, { method = "GET", body, headers = {} } = {}) {
   const h = { ...headers };
-  const t = getToken();
-  if (t) h.Authorization = `Bearer ${t}`;
   if (body !== undefined) h["Content-Type"] = "application/json";
   let res;
   try {
@@ -59,8 +38,6 @@ export function createProject({ file, url, options, idempotencyKey, onProgress, 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/projects");
-    const t = getToken();
-    if (t) xhr.setRequestHeader("Authorization", `Bearer ${t}`);
     if (idempotencyKey) xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((100 * e.loaded) / e.total));
     xhr.onload = () => {
@@ -104,37 +81,88 @@ export const api = {
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
 };
 
-// Live stream hook: subscribes to an SSE endpoint, returns connection state.
-// EventSource reconnects by itself; we only track whether we're live.
-export function useEventStream(url, handlers) {
-  const ref = useRef(handlers);
-  ref.current = handlers;
-  const [live, setLive] = useState(false);
+// ---------------------------------------------------------------- live updates
+// ONE EventSource per browser tab, shared by every component (browsers allow
+// only ~6 connections per site; one stream per component starved normal
+// requests and left pages spinning). Background tabs release the connection
+// after a short grace period and resync when they become visible again.
+const EVENTS = ["project", "detail", "removed", "publish"];
+const HIDDEN_GRACE_MS = 20_000;
+const hub = { es: null, url: null, live: false, subs: new Set(), liveListeners: new Set(), hideTimer: null };
+
+function setLive(v) {
+  hub.live = v;
+  hub.liveListeners.forEach((fn) => fn(v));
+}
+
+function desiredUrl() {
+  let project = null;
+  hub.subs.forEach((s) => { if (s.project) project = s.project; });
+  return withToken(project ? `/api/events?project=${project}` : "/api/events");
+}
+
+function disconnect() {
+  if (hub.es) hub.es.close();
+  hub.es = null;
+  hub.url = null;
+  setLive(false);
+}
+
+function connect() {
+  if (!hub.subs.size || (typeof document !== "undefined" && document.hidden)) return disconnect();
+  const url = desiredUrl();
+  if (hub.es && hub.url === url) return undefined;
+  disconnect();
+  const es = new EventSource(url);
+  hub.es = es;
+  hub.url = url;
+  es.onopen = () => {
+    setLive(true);
+    hub.subs.forEach((s) => s.onOpen.current?.()); // resync anything missed while offline
+  };
+  es.onerror = () => setLive(false); // EventSource retries on its own
+  EVENTS.forEach((name) =>
+    es.addEventListener(name, (e) => {
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+      hub.subs.forEach((s) => s.handlers.current[name]?.(data));
+    }),
+  );
+  return undefined;
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(hub.hideTimer);
+    if (document.hidden) hub.hideTimer = setTimeout(disconnect, HIDDEN_GRACE_MS);
+    else connect();
+  });
+}
+
+// handlers: { project, detail, removed, publish } -> fn(data)
+// options.project: also stream this project's full view as "detail" events
+// options.onOpen:  called on every (re)connect, e.g. to refetch a list
+export function useLiveEvents(handlers, { project = null, onOpen } = {}) {
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
+  const [live, setLiveState] = useState(hub.live);
   useEffect(() => {
-    if (!url) return undefined;
-    const es = new EventSource(withToken(url));
-    es.onopen = () => setLive(true);
-    es.onerror = () => setLive(false);
-    const names = Object.keys(ref.current);
-    const listeners = names.map((name) => {
-      const fn = (e) => {
-        try { ref.current[name]?.(JSON.parse(e.data)); } catch { /* ignore malformed */ }
-      };
-      es.addEventListener(name, fn);
-      return [name, fn];
-    });
+    const sub = { project, handlers: handlersRef, onOpen: openRef };
+    hub.subs.add(sub);
+    hub.liveListeners.add(setLiveState);
+    connect();
     return () => {
-      listeners.forEach(([n, fn]) => es.removeEventListener(n, fn));
-      es.close();
+      hub.subs.delete(sub);
+      hub.liveListeners.delete(setLiveState);
+      connect(); // reconnect with the remaining subscribers' needs (or close)
     };
-  }, [url]);
+  }, [project]);
   return live;
 }
 
+// Workspace capabilities for the signed-in user (limits, AI, platforms).
 export function useHealth() {
-  const [health, setHealth] = useState(null);
-  useEffect(() => {
-    api.health().then(setHealth).catch(() => setHealth(null));
-  }, []);
-  return health;
+  return useAuth().workspace;
 }

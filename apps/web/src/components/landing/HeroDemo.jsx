@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import PlatformIcon from "../PlatformIcon.jsx";
 
 // Shared heartbeat for the landing animations.
 export function useTick(ms = 600) {
@@ -34,9 +35,9 @@ const SEGMENTS = [
 ];
 
 const CLIPS = [
-  { hue: "#C9C2FF", bg: "from-[#2B1A6E] to-[#120A35]", words: ["NOBODY", "TELLS", "YOU", "THIS", "PART", "ABOUT", "GROWTH"], score: 94, platform: "YouTube", color: "bg-[#FF0033]" },
-  { hue: "#FF7AB6", bg: "from-[#3A1450] to-[#170824]", words: ["THE", "FIRST", "THREE", "SECONDS", "DECIDE", "EVERYTHING"], score: 89, platform: "TikTok", color: "bg-white text-night" },
-  { hue: "#FFB547", bg: "from-[#1E2266] to-[#0C0E2E]", words: ["I", "WAS", "WRONG", "ABOUT", "CONSISTENCY", "FOR", "YEARS"], score: 86, platform: "Reels", color: "bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF]" },
+  { hue: "#C9C2FF", bg: "from-[#2B1A6E] to-[#120A35]", words: ["NOBODY", "TELLS", "YOU", "THIS", "PART", "ABOUT", "GROWTH"], score: 94, platform: "YouTube", icon: "youtube" },
+  { hue: "#FF7AB6", bg: "from-[#3A1450] to-[#170824]", words: ["THE", "FIRST", "THREE", "SECONDS", "DECIDE", "EVERYTHING"], score: 89, platform: "TikTok", icon: "tiktok" },
+  { hue: "#FFB547", bg: "from-[#1E2266] to-[#0C0E2E]", words: ["I", "WAS", "WRONG", "ABOUT", "CONSISTENCY", "FOR", "YEARS"], score: 86, platform: "Reels", icon: "instagram" },
 ];
 
 function Karaoke({ words, tick }) {
@@ -57,7 +58,7 @@ function Karaoke({ words, tick }) {
   );
 }
 
-function PublishChip({ stage, platform, color }) {
+function PublishChip({ stage, platform, icon }) {
   if (stage < 4) {
     return <span className="rounded-full bg-black/55 px-2 py-0.5 text-[9px] font-semibold text-white/80 backdrop-blur">Rendering…</span>;
   }
@@ -69,8 +70,8 @@ function PublishChip({ stage, platform, color }) {
     );
   }
   return (
-    <span className={`inline-flex animate-rise items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold text-white ${color}`}>
-      ✓ {platform}
+    <span className="inline-flex animate-rise items-center gap-1 rounded-full bg-black/60 py-0.5 pl-0.5 pr-2 text-[9px] font-bold text-white backdrop-blur">
+      <PlatformIcon platform={icon} size={14} /> Posted
     </span>
   );
 }
@@ -149,7 +150,7 @@ export default function HeroDemo() {
                   <div className="h-full bg-clay transition-all duration-500" style={{ width: `${((tick + i * 5) % 20) * 5}%` }} />
                 </div>
                 <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
-                  <PublishChip stage={stage} platform={c.platform} color={c.color} />
+                  <PublishChip stage={stage} platform={c.platform} icon={c.icon} />
                 </div>
               </div>
             );

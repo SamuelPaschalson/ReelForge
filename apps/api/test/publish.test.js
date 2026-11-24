@@ -94,20 +94,26 @@ test("TikTok: unaudited app gets a clear message instead of a silent private pos
   await assert.rejects(tiktok.publish(ctxFor(job)), /Draft mode/);
 });
 
-test("service: the same clip to the same account is de-duplicated", () => {
-  const acct = accounts.upsert({ platform: "youtube", externalId: "ch1", name: "Chan", tokens: { access_token: "x" } });
-  // Re-connecting the same channel updates in place (idempotent connect).
-  const again = accounts.upsert({ platform: "youtube", externalId: "ch1", name: "Chan 2", tokens: { access_token: "y" } });
-  assert.equal(acct.id, again.id);
-  assert.equal(accounts.list().length, 1);
-
-  publisher.tick = async () => {}; // don't actually run uploads in this test
+test("service: same clip to the same account is de-duplicated, and accounts are per-user", () => {
+  // Seed the account cache directly (no database in unit tests).
+  accounts.byId.set("yt_1", {
+    id: "yt_1", ownerId: "u_alice", platform: "youtube", externalId: "ch1", name: "Chan",
+    tokens: "x", status: "ok", createdAt: 1, updatedAt: 1,
+  });
+  publisher.tick = async () => {}; // don't run uploads here
+  publisher.persist = async () => {}; // no DB in unit tests
   const clip = { id: "clip_01", title: "Hello", aspect: "9:16", duration: 30 };
-  const [first] = publisher.create({ projectId: "abcdefghijkl", clip, targets: [{ accountId: acct.id }] });
-  const [second] = publisher.create({ projectId: "abcdefghijkl", clip, targets: [{ accountId: acct.id }] });
+  const [first] = publisher.create({ ownerId: "u_alice", projectId: "abcdefghijkl", clip, targets: [{ accountId: "yt_1" }] });
+  const [second] = publisher.create({ ownerId: "u_alice", projectId: "abcdefghijkl", clip, targets: [{ accountId: "yt_1" }] });
   assert.equal(second.id, first.id);
   assert.equal(second.deduplicated, true);
-  const [forced] = publisher.create({ projectId: "abcdefghijkl", clip, targets: [{ accountId: acct.id }], allowDuplicate: true });
+  const [forced] = publisher.create({ ownerId: "u_alice", projectId: "abcdefghijkl", clip, targets: [{ accountId: "yt_1" }], allowDuplicate: true });
   assert.notEqual(forced.id, first.id);
   assert.equal(first.privacy, "private", "YouTube defaults to private");
+
+  // Another user can't post through Alice's account, nor see or cancel her jobs.
+  assert.throws(() => publisher.create({ ownerId: "u_mallory", projectId: "abcdefghijkl", clip, targets: [{ accountId: "yt_1" }] }), /Unknown account/);
+  assert.equal(publisher.list({ ownerId: "u_mallory" }).length, 0);
+  assert.equal(publisher.cancel(first.id, "u_mallory"), null);
+  assert.equal(publisher.list({ ownerId: "u_alice" }).length, 2);
 });

@@ -45,10 +45,11 @@ class ProjectStore extends EventEmitter {
     return n;
   }
 
-  create({ id, source, options, idempotencyKey = null }) {
+  create({ id, ownerId = null, source, options, idempotencyKey = null }) {
     const now = Date.now();
     const project = {
       id,
+      ownerId,
       source, // { kind: 'upload'|'url', name, input }
       options,
       status: "queued", // queued | running | done | error | canceled

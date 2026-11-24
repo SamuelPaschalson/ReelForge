@@ -19,6 +19,13 @@ const list = (v, d) => (v ? String(v).split(",").map((s) => s.trim()).filter(Boo
 
 const port = int(process.env.PORT, 3001);
 
+// settings.js registers a resolver once the DB is loaded (avoids an import cycle).
+let resolver = (name) => process.env[name] || null;
+export function setSettingsResolver(fn) {
+  resolver = fn;
+}
+const resolve = (name) => resolver(name) || null;
+
 export const config = {
   port,
   host: process.env.HOST || "127.0.0.1",
@@ -27,9 +34,6 @@ export const config = {
   // Where to send the user back after an OAuth flow.
   webBaseUrl: (process.env.WEB_BASE_URL || "http://localhost:5173").replace(/\/$/, ""),
   corsOrigins: list(process.env.CORS_ORIGINS, ["http://localhost:5173", "http://127.0.0.1:5173"]),
-  // When set, every /api request needs "Authorization: Bearer <token>" (or ?token=
-  // for <video>/EventSource/OAuth links that can't send headers).
-  apiToken: process.env.API_TOKEN || null,
 
   maxConcurrentJobs: Math.max(1, int(process.env.MAX_CONCURRENT_JOBS, 1)),
   maxQueuedJobs: Math.max(1, int(process.env.MAX_QUEUED_JOBS, 20)),
@@ -42,18 +46,24 @@ export const config = {
     maxAttempts: Math.max(1, int(process.env.PUBLISH_MAX_ATTEMPTS, 5)),
     tickMs: Math.max(1000, int(process.env.PUBLISH_TICK_MS, 10000)),
   },
+  // Google sign-in (login with Google; separate from YouTube publishing).
+  google: {
+    get clientId() { return resolve("GOOGLE_CLIENT_ID"); },
+    get clientSecret() { return resolve("GOOGLE_CLIENT_SECRET"); },
+  },
+  // Platform keys: admin Settings (encrypted in the DB) first, then .env.
   youtube: {
-    clientId: process.env.YOUTUBE_CLIENT_ID || null,
-    clientSecret: process.env.YOUTUBE_CLIENT_SECRET || null,
+    get clientId() { return resolve("YOUTUBE_CLIENT_ID"); },
+    get clientSecret() { return resolve("YOUTUBE_CLIENT_SECRET"); },
   },
   tiktok: {
-    clientKey: process.env.TIKTOK_CLIENT_KEY || null,
-    clientSecret: process.env.TIKTOK_CLIENT_SECRET || null,
+    get clientKey() { return resolve("TIKTOK_CLIENT_KEY"); },
+    get clientSecret() { return resolve("TIKTOK_CLIENT_SECRET"); },
   },
   meta: {
-    appId: process.env.META_APP_ID || null,
-    appSecret: process.env.META_APP_SECRET || null,
-    graphVersion: process.env.META_GRAPH_VERSION || "v23.0",
+    get appId() { return resolve("META_APP_ID"); },
+    get appSecret() { return resolve("META_APP_SECRET"); },
+    get graphVersion() { return resolve("META_GRAPH_VERSION") || "v23.0"; },
   },
 };
 

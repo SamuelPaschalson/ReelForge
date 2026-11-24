@@ -12,14 +12,15 @@ _Last updated 2026-11-24._
 | **M4** | **Hardening + quality pass** (this release, 0.2.0) | ✅ done |
 | **M5** | **Publishing**: YouTube, TikTok, Instagram, Facebook, with queue, scheduling and idempotency | ✅ built and unit-tested; **needs live verification with real developer apps** |
 | M6 | Creator workflow (see "Next") | ⏳ next |
-| M7 | Multi-user SaaS (accounts, workspaces, billing, cloud workers) | 🔭 later |
+| **M6a** | **Multi-user SaaS foundation**: accounts (email + Google), roles, plans, admin portal, platform keys in DB, per-user isolation | ✅ done (0.3.0) |
+| M7 | Billing (Stripe), teams/workspaces, email verification + password reset, desktop app, cloud workers | 🔭 next |
 
 ## M4: what the audit found and what was fixed
 
 ### Security
 | Problem | Fix |
 |---|---|
-| API listened on every interface with `cors(*)`: anyone on the network could upload 2 GB files and run jobs | Binds 127.0.0.1 by default; CORS allow-list; optional `API_TOKEN` (header or `?token=` for media/SSE); warning when exposed without a token |
+| API listened on every interface with `cors(*)`: anyone on the network could upload 2 GB files and run jobs | Binds 127.0.0.1 by default; CORS allow-list; replaced in 0.3.0 by real user accounts with server-side sessions |
 | **SSRF**: any URL was handed to yt-dlp, so the server could be made to fetch cloud-metadata / LAN services | DNS-resolved allow-check against private, loopback, link-local and CGNAT ranges, IPv6 included (`ALLOW_PRIVATE_URLS` to opt out) |
 | Project id not validated in file routes (`..%2F` traversal) | Strict id/clip-id regexes on every route |
 | multer 1.x (known DoS CVEs), no file-type check, uploads never cleaned up | multer 2.x, extension allow-list, size limit with JSON 413, files removed on error/delete |

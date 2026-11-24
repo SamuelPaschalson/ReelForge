@@ -163,3 +163,8 @@ export const CopyIcon = (p) => (
     <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
   </svg>
 );
+export const ArrowUpIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 19V5M5 12l7-7 7 7" />
+  </svg>
+);

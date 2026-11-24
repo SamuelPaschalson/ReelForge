@@ -1,67 +1,153 @@
-// MySQL persistence (optional, durable layer).
+// MySQL: the system of record for users, sessions, platform settings,
+// connected social accounts and publish jobs (and a mirror of project/clip
+// history). Required: the server refuses to start without it, because a
+// multi-user product cannot silently fall back to per-process memory.
 //
-// Enabled only when MySQL env vars are set AND reachable. Otherwise every
-// function is a safe no-op and the API runs purely in-memory. The in-memory
-// store (store.js) remains the live layer for a running job's progress; this
-// layer durably records projects + clips so finished work survives restarts
-// and can power a history/dashboard view.
-
+// Schema is created and migrated automatically on startup (idempotent).
 import mysql from "mysql2/promise";
-import { STAGES } from "./store.js";
+
+import { STAGES } from "./progress.js";
 
 let pool = null;
-let enabled = false;
 
 function readConfig() {
   if (process.env.MYSQL_URL) return { url: process.env.MYSQL_URL };
-  if (process.env.MYSQL_HOST || process.env.MYSQL_USER) {
-    return {
-      host: process.env.MYSQL_HOST || "127.0.0.1",
-      port: Number(process.env.MYSQL_PORT || 3306),
-      user: process.env.MYSQL_USER || "root",
-      password: process.env.MYSQL_PASSWORD || "",
-      database: process.env.MYSQL_DATABASE || "reelforge",
-    };
-  }
-  return null;
+  return {
+    host: process.env.MYSQL_HOST || "127.0.0.1",
+    port: Number(process.env.MYSQL_PORT || 3306),
+    user: process.env.MYSQL_USER || "root",
+    password: process.env.MYSQL_PASSWORD || "",
+    database: process.env.MYSQL_DATABASE || "reelforge",
+  };
 }
 
-export function dbEnabled() {
-  return enabled;
+export const dbEnabled = () => !!pool;
+
+export async function q(sql, params = []) {
+  const [rows] = await pool.query(sql, params);
+  return rows;
+}
+
+export async function qOne(sql, params = []) {
+  const rows = await q(sql, params);
+  return rows[0] || null;
 }
 
 export async function initDb() {
   const cfg = readConfig();
-  if (!cfg) {
-    console.log("[db] MySQL not configured, persistence disabled (in-memory only)");
-    return;
+  if (cfg.url) {
+    pool = mysql.createPool({ uri: cfg.url, connectionLimit: 10, charset: "utf8mb4" });
+  } else {
+    const boot = await mysql.createConnection({ host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password });
+    await boot.query(`CREATE DATABASE IF NOT EXISTS \`${cfg.database.replace(/`/g, "")}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+    await boot.end();
+    pool = mysql.createPool({ ...cfg, waitForConnections: true, connectionLimit: 10, charset: "utf8mb4" });
   }
-  try {
-    if (cfg.url) {
-      pool = mysql.createPool(cfg.url);
-    } else {
-      // Ensure the database exists, then pool against it.
-      const boot = await mysql.createConnection({
-        host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password,
-      });
-      await boot.query(`CREATE DATABASE IF NOT EXISTS \`${cfg.database}\` CHARACTER SET utf8mb4`);
-      await boot.end();
-      pool = mysql.createPool({ ...cfg, waitForConnections: true, connectionLimit: 5 });
-    }
-    await ensureSchema();
-    enabled = true;
-    console.log("[db] MySQL persistence enabled");
-  } catch (e) {
-    console.warn(`[db] MySQL unavailable, using in-memory only: ${e.message}`);
-    pool = null;
-    enabled = false;
-  }
+  await ensureSchema();
+  console.log("[db] MySQL connected, schema up to date");
+}
+
+export async function closeDb() {
+  if (pool) await pool.end().catch(() => {});
+  pool = null;
+}
+
+async function columnExists(table, column) {
+  const r = await qOne(
+    `SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [table, column],
+  );
+  return r && Number(r.n) > 0;
 }
 
 async function ensureSchema() {
-  await pool.query(`
+  // Users: merged model (roles/plans/status/credits/Google from the dashboard
+  // branch + server-side sessions). password_hash is NULL for Google-only users.
+  await q(`
+    CREATE TABLE IF NOT EXISTS users (
+      id            VARCHAR(32)  NOT NULL PRIMARY KEY,
+      email         VARCHAR(255) NOT NULL,
+      name          VARCHAR(120) NULL,
+      password_hash VARCHAR(255) NULL,
+      google_id     VARCHAR(64)  NULL,
+      role          ENUM('superadmin','staff','user') NOT NULL DEFAULT 'user',
+      plan          ENUM('free','creator','pro')      NOT NULL DEFAULT 'free',
+      status        ENUM('active','suspended')        NOT NULL DEFAULT 'active',
+      credits       INT          NOT NULL DEFAULT 150,
+      created_at    BIGINT       NOT NULL,
+      updated_at    BIGINT       NOT NULL,
+      last_login_at BIGINT       NULL,
+      UNIQUE KEY uq_email (email),
+      UNIQUE KEY uq_google (google_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Upgrade a users table created by an older build.
+  for (const [col, ddl] of [
+    ["google_id", "ADD COLUMN google_id VARCHAR(64) NULL, ADD UNIQUE KEY uq_google (google_id)"],
+    ["plan", "ADD COLUMN plan ENUM('free','creator','pro') NOT NULL DEFAULT 'free'"],
+    ["status", "ADD COLUMN status ENUM('active','suspended') NOT NULL DEFAULT 'active'"],
+    ["credits", "ADD COLUMN credits INT NOT NULL DEFAULT 150"],
+    ["last_login_at", "ADD COLUMN last_login_at BIGINT NULL"],
+  ]) {
+    if (!(await columnExists("users", col))) await q(`ALTER TABLE users ${ddl}`);
+  }
+  await q(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash  CHAR(64)     NOT NULL PRIMARY KEY,
+      user_id     VARCHAR(32)  NOT NULL,
+      created_at  BIGINT       NOT NULL,
+      expires_at  BIGINT       NOT NULL,
+      last_seen_at BIGINT      NOT NULL,
+      user_agent  VARCHAR(255) NULL,
+      ip          VARCHAR(64)  NULL,
+      INDEX idx_user (user_id),
+      INDEX idx_expires (expires_at),
+      CONSTRAINT fk_session_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS settings (
+      name        VARCHAR(80)  NOT NULL PRIMARY KEY,
+      value_enc   TEXT         NOT NULL,
+      updated_at  BIGINT       NOT NULL,
+      updated_by  VARCHAR(32)  NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS social_accounts (
+      id           VARCHAR(40)  NOT NULL PRIMARY KEY,
+      owner_id     VARCHAR(32)  NOT NULL,
+      platform     VARCHAR(16)  NOT NULL,
+      external_id  VARCHAR(128) NOT NULL,
+      name         VARCHAR(255) NOT NULL,
+      handle       VARCHAR(255) NULL,
+      avatar       TEXT         NULL,
+      meta         JSON         NULL,
+      capabilities JSON         NULL,
+      tokens_enc   TEXT         NOT NULL,
+      status       VARCHAR(16)  NOT NULL DEFAULT 'ok',
+      status_message TEXT       NULL,
+      created_at   BIGINT       NOT NULL,
+      updated_at   BIGINT       NOT NULL,
+      UNIQUE KEY uq_owner_remote (owner_id, platform, external_id),
+      INDEX idx_owner (owner_id),
+      CONSTRAINT fk_social_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS publish_jobs (
+      id              VARCHAR(40)  NOT NULL PRIMARY KEY,
+      owner_id        VARCHAR(32)  NOT NULL,
+      project_id      VARCHAR(32)  NOT NULL,
+      status          VARCHAR(24)  NOT NULL,
+      next_attempt_at BIGINT       NULL,
+      data            JSON         NOT NULL,
+      created_at      BIGINT       NOT NULL,
+      updated_at      BIGINT       NOT NULL,
+      INDEX idx_owner (owner_id, created_at),
+      INDEX idx_due (status, next_attempt_at),
+      CONSTRAINT fk_job_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
     CREATE TABLE IF NOT EXISTS projects (
       id          VARCHAR(32)  NOT NULL PRIMARY KEY,
+      owner_id    VARCHAR(32)  NULL,
       status      VARCHAR(16)  NOT NULL,
       source_kind VARCHAR(16)  NOT NULL,
       source_name TEXT,
@@ -73,9 +159,11 @@ async function ensureSchema() {
       created_at  BIGINT       NOT NULL,
       updated_at  BIGINT       NOT NULL,
       INDEX idx_created (created_at)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-  `);
-  await pool.query(`
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  if (!(await columnExists("projects", "owner_id"))) {
+    await q(`ALTER TABLE projects ADD COLUMN owner_id VARCHAR(32) NULL AFTER id, ADD INDEX idx_owner (owner_id)`);
+  }
+  await q(`
     CREATE TABLE IF NOT EXISTS clips (
       id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
       project_id  VARCHAR(32)  NOT NULL,
@@ -90,28 +178,27 @@ async function ensureSchema() {
       created_at  BIGINT       NOT NULL,
       UNIQUE KEY uq_clip (project_id, clip_key),
       INDEX idx_project (project_id),
-      CONSTRAINT fk_clip_project FOREIGN KEY (project_id)
-        REFERENCES projects(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-  `);
+      CONSTRAINT fk_clip_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 }
 
+// ---------------------------------------------------------------- project mirror
 export async function persistProject(p) {
-  if (!enabled) return;
+  if (!pool) return;
   try {
-    await pool.query(
+    await q(
       `INSERT INTO projects
-         (id, status, source_kind, source_name, options, stages, message, error, n_clips, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)
+         (id, owner_id, status, source_kind, source_name, options, stages, message, error, n_clips, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
        ON DUPLICATE KEY UPDATE
-         status=VALUES(status), stages=VALUES(stages), message=VALUES(message),
+         owner_id=VALUES(owner_id), status=VALUES(status), stages=VALUES(stages), message=VALUES(message),
          error=VALUES(error), n_clips=VALUES(n_clips), updated_at=VALUES(updated_at)`,
       [
-        p.id, p.status, p.source.kind, p.source.name,
+        p.id, p.ownerId || null, p.status, p.source.kind, p.source.title || p.source.name,
         JSON.stringify(p.options), JSON.stringify(p.stages),
-        p.message || null, p.error || null, p.clips.length,
+        p.message || null, p.error || null, (p.clips || []).length,
         p.createdAt, p.updatedAt || Date.now(),
-      ]
+      ],
     );
   } catch (e) {
     console.warn(`[db] persistProject failed: ${e.message}`);
@@ -119,54 +206,38 @@ export async function persistProject(p) {
 }
 
 export async function persistClips(id, clips) {
-  if (!enabled || !clips.length) return;
+  if (!pool || !clips.length) return;
   try {
     const rows = clips.map((c) => [
       id, c.id, c.title || null, c.start ?? null, c.end ?? null,
       c.duration ?? null, c.score ?? null, c.aspect || null, c.hasThumb ? 1 : 0, Date.now(),
     ]);
     await pool.query(
-      `INSERT INTO clips
-         (project_id, clip_key, title, start_s, end_s, duration_s, score, aspect, has_thumb, created_at)
-       VALUES ?
-       ON DUPLICATE KEY UPDATE title=VALUES(title), score=VALUES(score), has_thumb=VALUES(has_thumb)`,
-      [rows]
+      `INSERT INTO clips (project_id, clip_key, title, start_s, end_s, duration_s, score, aspect, has_thumb, created_at)
+       VALUES ? ON DUPLICATE KEY UPDATE title=VALUES(title), score=VALUES(score), has_thumb=VALUES(has_thumb)`,
+      [rows],
     );
   } catch (e) {
     console.warn(`[db] persistClips failed: ${e.message}`);
   }
 }
 
+export async function deleteProjectRow(id) {
+  if (!pool) return;
+  await q(`DELETE FROM projects WHERE id = ?`, [id]).catch(() => {});
+}
+
 // Rebuild a store-shaped project (for GET when it isn't in the live store).
 export async function loadProject(id) {
-  if (!enabled) return null;
+  if (!pool) return null;
   try {
-    const [[row]] = await pool.query(`SELECT * FROM projects WHERE id=?`, [id]);
+    const row = await qOne(`SELECT * FROM projects WHERE id = ?`, [id]);
     if (!row) return null;
-    const [clipRows] = await pool.query(
-      `SELECT * FROM clips WHERE project_id=? ORDER BY score DESC`, [id]
-    );
+    const clipRows = await q(`SELECT * FROM clips WHERE project_id = ? ORDER BY score DESC`, [id]);
     return rowToProject(row, clipRows);
   } catch (e) {
     console.warn(`[db] loadProject failed: ${e.message}`);
     return null;
-  }
-}
-
-export async function loadRecent(limit = 50) {
-  if (!enabled) return [];
-  try {
-    const [rows] = await pool.query(
-      `SELECT id, status, source_name, n_clips, created_at
-         FROM projects ORDER BY created_at DESC LIMIT ?`, [limit]
-    );
-    return rows.map((r) => ({
-      id: r.id, status: r.status, name: r.source_name,
-      createdAt: Number(r.created_at), nClips: r.n_clips,
-    }));
-  } catch (e) {
-    console.warn(`[db] loadRecent failed: ${e.message}`);
-    return [];
   }
 }
 
@@ -178,6 +249,7 @@ function rowToProject(row, clipRows) {
   const stages = asJson(row.stages);
   return {
     id: row.id,
+    ownerId: row.owner_id || null,
     status: row.status,
     source: { kind: row.source_kind, name: row.source_name },
     options: asJson(row.options),

@@ -1,7 +1,6 @@
 // Input validation + SSRF protection + optional bearer-token auth.
 import dns from "node:dns/promises";
 import net from "node:net";
-import crypto from "node:crypto";
 
 import { config } from "./config.js";
 
@@ -75,23 +74,6 @@ export async function validatePublicUrl(raw, { allowPrivate = config.allowPrivat
     throw new UrlRejected("Links that resolve to private or internal addresses are not allowed.");
   }
   return url.href;
-}
-
-// --- auth ------------------------------------------------------------------
-function safeEqual(a, b) {
-  const ab = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
-}
-
-export function authMiddleware(req, res, next) {
-  if (!config.apiToken) return next();
-  if (req.path === "/api/health" || /^\/api\/auth\/[a-z]+\/callback$/.test(req.path)) return next();
-  const header = req.get("authorization") || "";
-  const bearer = header.startsWith("Bearer ") ? header.slice(7) : null;
-  const token = bearer || req.query.token;
-  if (token && safeEqual(token, config.apiToken)) return next();
-  res.status(401).json({ error: "Unauthorized. Set the API token in the app settings." });
 }
 
 export function securityHeaders(_req, res, next) {

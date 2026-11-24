@@ -1,22 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, useEventStream } from "../api.js";
+import { api, useLiveEvents } from "../api.js";
 import { timeAgo } from "../components/ProjectTile.jsx";
+import PlatformIcon from "../components/PlatformIcon.jsx";
 import { ExternalIcon, RefreshIcon, Spinner, StopIcon, ShareIcon, CalendarIcon } from "../components/Icons.jsx";
 
-const PLATFORM = {
-  youtube: ["YouTube", "bg-[#FF0033] text-white", "YT"],
-  tiktok: ["TikTok", "bg-ink text-white", "TT"],
-  instagram: ["Instagram", "bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white", "IG"],
-  facebook: ["Facebook", "bg-[#1877F2] text-white", "FB"],
-};
-
 export function PlatformBadge({ platform, small = false }) {
-  const [label, cls, short] = PLATFORM[platform] || [platform, "bg-cream-200 text-ink", "?"];
-  return (
-    <span title={label} className={`inline-grid shrink-0 place-items-center rounded-md font-bold ${cls} ${small ? "h-5 w-5 text-[9px]" : "h-9 w-9 text-xs"}`}>
-      {short}
-    </span>
-  );
+  return <PlatformIcon platform={platform} size={small ? 20 : 36} />;
 }
 
 const STATUS = {
@@ -95,15 +84,14 @@ function JobRow({ j }) {
 export default function PublishingView() {
   const [jobs, setJobs] = useState(null);
   const [filter, setFilter] = useState("all");
-  useEffect(() => {
-    api.publishJobs().then(setJobs).catch(() => setJobs([]));
-  }, []);
-  const live = useEventStream("/api/events", {
+  const load = () => api.publishJobs().then(setJobs).catch(() => setJobs((j) => j || []));
+  useEffect(() => { load(); }, []);
+  const live = useLiveEvents({
     publish: (j) => setJobs((list) => {
       const rest = (list || []).filter((x) => x.id !== j.id);
       return [j, ...rest].sort((a, b) => b.createdAt - a.createdAt);
     }),
-  });
+  }, { onOpen: load });
 
   const groups = {
     all: () => true,

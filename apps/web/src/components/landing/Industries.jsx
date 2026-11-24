@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Reveal from "../Reveal.jsx";
 import { Speaker, useTick } from "./HeroDemo.jsx";
 import { ArrowRight, CheckIcon } from "../Icons.jsx";
@@ -90,6 +90,13 @@ function ClipMock({ hook, hue, bg, i }) {
 
 export default function Industries({ onUsePreset }) {
   const [active, setActive] = useState(INDUSTRIES[0].id);
+
+  // Other parts of the page (e.g. the footer) can open a specific playbook.
+  useEffect(() => {
+    const on = (e) => INDUSTRIES.some((x) => x.id === e.detail) && setActive(e.detail);
+    window.addEventListener("reelforge:industry", on);
+    return () => window.removeEventListener("reelforge:industry", on);
+  }, []);
   const ind = INDUSTRIES.find((x) => x.id === active);
 
   return (

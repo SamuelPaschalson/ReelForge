@@ -1,4 +1,5 @@
 import Reveal from "../Reveal.jsx";
+import PlatformIcon from "../PlatformIcon.jsx";
 import { useTick, Speaker } from "./HeroDemo.jsx";
 import { CheckIcon, LockIcon, SparkIcon } from "../Icons.jsx";
 
@@ -89,22 +90,22 @@ function CaptionsDemo() {
 }
 
 const QUEUE = [
-  ["YouTube Shorts", "bg-[#FF0033]", "YT"],
-  ["TikTok", "bg-white text-night", "TT"],
-  ["Instagram Reels", "bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF]", "IG"],
-  ["Facebook Reels", "bg-[#1877F2]", "FB"],
+  ["YouTube Shorts", "youtube"],
+  ["TikTok", "tiktok"],
+  ["Instagram Reels", "instagram"],
+  ["Facebook Reels", "facebook"],
 ];
 
 function PublishDemo() {
   const t = useTick(700);
   return (
     <ul className="grid gap-2 sm:grid-cols-2">
-      {QUEUE.map(([name, cls, short], i) => {
+      {QUEUE.map(([name, platform], i) => {
         const s = (t + i * 3) % 14;
         const status = s < 3 ? ["Scheduled · Tue 6pm", "text-cream-100/50"] : s < 7 ? ["Uploading…", "text-honey"] : ["Published ✓", "text-[#7fd1a5]"];
         return (
           <li key={name} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[10px] font-extrabold ${cls}`}>{short}</span>
+            <PlatformIcon platform={platform} size={32} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-cream-50">{name}</span>
               <span className={`block text-[11px] font-medium ${status[1]}`}>{status[0]}</span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, useEventStream, withToken } from "../api.js";
+import { api, useLiveEvents, withToken } from "../api.js";
 import { navigate } from "../router.js";
 import StageTimeline from "../components/StageTimeline.jsx";
 import ClipCard from "../components/ClipCard.jsx";
@@ -218,10 +218,10 @@ export default function ProjectView({ projectId }) {
   }, [projectId]);
   useEffect(load, [load]);
 
-  const live = useEventStream(`/api/projects/${projectId}/events`, {
-    project: setProject,
-    removed: () => navigate("/projects"),
-  });
+  const live = useLiveEvents({
+    detail: (p) => p.id === projectId && setProject(p),
+    removed: ({ id }) => id === projectId && navigate("/projects"),
+  }, { project: projectId });
 
   const working = project && (project.status === "queued" || project.status === "running");
   const now = useNow(working);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   XIcon, DownloadIcon, SparkIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
 } from "./Icons.jsx";
-import { api, newIdempotencyKey, useEventStream, withToken } from "../api.js";
+import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
 import { fmtDuration } from "./ClipCard.jsx";
 import { PlatformBadge, PublishStatus } from "../views/PublishingView.jsx";
 
@@ -84,7 +84,7 @@ function PublishPanel({ clip, projectId }) {
     api.publishJobs(projectId).then((all) => setJobs(all.filter((j) => j.clipId === clip.id))).catch(() => {});
   }, [projectId, clip.id]);
 
-  useEventStream("/api/events", {
+  useLiveEvents({
     publish: (j) => j.projectId === projectId && j.clipId === clip.id &&
       setJobs((list) => [j, ...list.filter((x) => x.id !== j.id)].sort((a, b) => b.createdAt - a.createdAt)),
   });

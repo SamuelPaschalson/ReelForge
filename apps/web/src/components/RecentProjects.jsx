@@ -1,7 +1,14 @@
 import { useProjectList } from "../views/ProjectsView.jsx";
 import ProjectTile from "./ProjectTile.jsx";
+import { useAuth } from "../auth.js";
 
+// Only signed-in users have projects (and only they may open the live stream).
 export default function RecentProjects() {
+  const { user } = useAuth();
+  return user ? <RecentProjectsList /> : null;
+}
+
+function RecentProjectsList() {
   const { projects } = useProjectList();
   if (!projects?.length) return null;
   return (

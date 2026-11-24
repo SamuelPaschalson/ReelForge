@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, useEventStream } from "../api.js";
+import { api, useLiveEvents } from "../api.js";
 import ProjectTile from "../components/ProjectTile.jsx";
 import { PlusIcon, Spinner, FilmIcon } from "../components/Icons.jsx";
 
@@ -7,10 +7,9 @@ import { PlusIcon, Spinner, FilmIcon } from "../components/Icons.jsx";
 export function useProjectList() {
   const [projects, setProjects] = useState(null);
   const [error, setError] = useState(null);
-  useEffect(() => {
-    api.projects().then(setProjects).catch((e) => setError(e.message));
-  }, []);
-  const live = useEventStream("/api/events", {
+  const load = () => api.projects().then((p) => { setProjects(p); setError(null); }).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
+  const live = useLiveEvents({
     project: (p) =>
       setProjects((list) => {
         if (!list) return list;
@@ -21,7 +20,7 @@ export function useProjectList() {
         return next;
       }),
     removed: ({ id }) => setProjects((list) => list?.filter((x) => x.id !== id)),
-  });
+  }, { onOpen: load });
   return { projects, error, live };
 }
 

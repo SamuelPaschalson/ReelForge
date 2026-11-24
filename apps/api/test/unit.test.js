@@ -12,7 +12,7 @@ process.env.REELFORGE_DATA_DIR = TMP;
 const { isPrivateIp, validatePublicUrl, isValidProjectId } = await import("../src/security.js");
 const { parseLine, overallPct, friendly } = await import("../src/progress.js");
 const { IdempotencyStore, IdempotencyConflict } = await import("../src/idempotency.js");
-const { encrypt, decrypt } = await import("../src/publish/accounts.js");
+const { encrypt, decrypt } = await import("../src/crypto.js");
 const { chunkPlan } = await import("../src/publish/tiktok.js");
 const { composeText } = await import("../src/publish/service.js");
 

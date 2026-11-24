@@ -1,5 +1,4 @@
 import { useState } from "react";
-import Logo from "../components/Logo.jsx";
 import Uploader from "../components/Uploader.jsx";
 import RecentProjects from "../components/RecentProjects.jsx";
 import Reveal from "../components/Reveal.jsx";
@@ -8,19 +7,17 @@ import FAQ from "../components/FAQ.jsx";
 import HeroDemo from "../components/landing/HeroDemo.jsx";
 import FeatureBento from "../components/landing/FeatureBento.jsx";
 import Industries from "../components/landing/Industries.jsx";
+import BentoFooter from "../components/landing/BentoFooter.jsx";
+import PlatformIcon from "../components/PlatformIcon.jsx";
 import { ArrowRight, CheckIcon, XIcon, UploadIcon, SparkIcon, CropIcon, ShareIcon } from "../components/Icons.jsx";
 
 const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 const PLATFORMS = [
-  ["YouTube Shorts", "Auto-publish"],
-  ["TikTok", "Auto-publish"],
-  ["Instagram Reels", "Auto-publish"],
-  ["Facebook Reels", "Auto-publish"],
-  ["LinkedIn", "Export"],
-  ["X", "Export"],
-  ["Snapchat Spotlight", "Export"],
-  ["Pinterest", "Export"],
+  ["YouTube Shorts", "youtube", "Auto-publish"],
+  ["TikTok", "tiktok", "Auto-publish"],
+  ["Instagram Reels", "instagram", "Auto-publish"],
+  ["Facebook Reels", "facebook", "Auto-publish"],
 ];
 
 const STEPS = [
@@ -101,20 +98,23 @@ function Hero() {
 }
 
 function PlatformStrip() {
-  const row = [...PLATFORMS, ...PLATFORMS];
   return (
-    <section className="py-14">
-      <p className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-ink-400">Made for every short-form feed</p>
-      <div className="relative mt-6 overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]">
-        <div className="flex w-max animate-marquee gap-12 pr-12 hover:[animation-play-state:paused]">
-          {row.map(([name, kind], i) => (
-            <span key={i} className="flex items-center gap-2.5 whitespace-nowrap">
-              <span className="font-hero text-2xl font-bold tracking-tight text-ink-700">{name}</span>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${kind === "Export" ? "bg-cream-200 text-ink-500" : "bg-clay-100 text-clay-600"}`}>{kind}</span>
-            </span>
-          ))}
-        </div>
+    <section className="wrap py-14">
+      <p className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-ink-400">Publish directly to</p>
+      <div className="mx-auto mt-6 grid max-w-5xl grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {PLATFORMS.map(([name, platform, kind], i) => (
+          <Reveal key={name} delay={i * 60}>
+            <div className="group flex items-center gap-3 rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">
+              <PlatformIcon platform={platform} size={42} className="transition group-hover:scale-105" />
+              <div className="min-w-0">
+                <p className="truncate font-display text-[15px] font-bold leading-tight">{name}</p>
+                <p className="text-xs font-semibold text-clay-600">{kind}</p>
+              </div>
+            </div>
+          </Reveal>
+        ))}
       </div>
+      <p className="mt-5 text-center text-xs text-ink-400">Plus export for LinkedIn, X, Snapchat Spotlight and Pinterest.</p>
     </section>
   );
 }
@@ -225,50 +225,6 @@ function FinalCTA() {
   );
 }
 
-function Footer() {
-  const cols = [
-    ["Product", [["Features", () => scrollTo("features")], ["Industries", () => scrollTo("industries")], ["Pricing", () => scrollTo("pricing")], ["FAQ", () => scrollTo("faq")]]],
-    ["App", [["New project", () => scrollTo("start")], ["My projects", "#/projects"], ["Publishing queue", "#/publishing"], ["Connected accounts", "#/accounts"]]],
-    ["Publishes to", [["YouTube Shorts"], ["TikTok"], ["Instagram Reels"], ["Facebook Reels"]]],
-  ];
-  return (
-    <footer className="landing-dark">
-      <div className="wrap grid gap-10 py-16 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
-        <div>
-          <Logo light onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} />
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-cream-100/50">
-            The local AI clip studio: find the moments, frame the speaker, caption it, publish everywhere.
-          </p>
-        </div>
-        {cols.map(([title, links]) => (
-          <div key={title}>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cream-100/40">{title}</p>
-            <ul className="mt-4 space-y-2.5 text-sm">
-              {links.map(([label, target]) => (
-                <li key={label}>
-                  {typeof target === "function" ? (
-                    <button onClick={target} className="text-cream-100/70 transition hover:text-cream-50">{label}</button>
-                  ) : target ? (
-                    <a href={target} className="text-cream-100/70 transition hover:text-cream-50">{label}</a>
-                  ) : (
-                    <span className="text-cream-100/50">{label}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-      <div className="border-t border-white/10">
-        <div className="wrap flex flex-col items-center justify-between gap-2 py-6 text-xs text-cream-100/40 sm:flex-row">
-          <p>© {new Date().getFullYear()} ReelForge. Only publish content you have the rights to.</p>
-          <p>Runs locally · Your footage, your accounts</p>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
 export default function LandingView({ onCreated }) {
   const [preset, setPreset] = useState(null);
 
@@ -307,7 +263,7 @@ export default function LandingView({ onCreated }) {
       <Pricing onStart={() => scrollTo("start")} />
       <FAQ />
       <FinalCTA />
-      <Footer />
+      <BentoFooter />
     </div>
   );
 }

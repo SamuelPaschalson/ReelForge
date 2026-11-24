@@ -56,9 +56,10 @@ cd engine
 ## Configuration
 
 - `engine/.env.example`: Whisper model, clip lengths, effects, download limits, `ANTHROPIC_API_KEY`.
-- `apps/api/.env.example`: host/port, `API_TOKEN`, concurrency, upload limit, publishing credentials.
+- `apps/api/.env.example`: MySQL connection, `TOKEN_ENCRYPTION_KEY`, `SUPERADMIN_EMAIL`, host/port, concurrency, upload limit.
+- **Platform keys and the AI key** are best set in the app under **Admin portal → Platforms & keys** (encrypted in MySQL).
 
-Setting `ANTHROPIC_API_KEY` enables Claude (`claude-haiku-5-5`) clip scoring. Without it, the local heuristic runs alone and nothing is sent anywhere.
+Adding an Anthropic key enables Claude (`claude-haiku-5-5`) clip scoring. Without it, the local heuristic runs alone and nothing is sent anywhere.
 
 ## Publishing setup
 
@@ -77,22 +78,27 @@ How publishing stays safe:
 - **Scheduled.** YouTube uses its native `publishAt`. Other platforms are posted by the built-in scheduler (the API must be running at that time).
 - **Secrets.** OAuth tokens are AES-256-GCM encrypted at rest (`data/accounts.json` + `data/.token.key`) and never sent to the browser.
 
-## Security model
+## Accounts & security
 
-- Binds to **127.0.0.1** by default. To expose it, set `HOST=0.0.0.0` **and** `API_TOKEN`; the server warns if you do one without the other.
-- Pasted links are checked against private/internal address ranges (SSRF guard), and project/clip ids are strictly validated (no path traversal).
-- Uploads are type-checked and size-limited; jobs run through a bounded queue (`MAX_CONCURRENT_JOBS`, `MAX_QUEUED_JOBS`).
-- Transcripts are fenced as untrusted data in the LLM prompt (prompt-injection guard).
+ReelForge is multi-user. **MySQL is required** (`MYSQL_*` in `apps/api/.env`); tables are created and upgraded automatically.
+
+- **Sign-up / login** by email + password or **Continue with Google**. The first account (or `SUPERADMIN_EMAIL`) becomes the **super admin**.
+- **Roles:** super admin (everything, including platform keys) · staff (manage users) · member. **Plans** (Free / Creator / Pro) gate the transcription models.
+- **Admin portal** (`#/admin`): live stats, user search, change plan / role / credits, suspend (signs the user out instantly), and **Platforms & keys**, where you paste each developer app's keys once. Users never see keys; they just click **Connect**.
+- **Isolation:** every project, clip file, live update, channel and post is checked against its owner (other users' ids return 404).
+- **Passwords:** scrypt with per-user salt. **Sessions:** random token in an HttpOnly, SameSite cookie; only its SHA-256 is stored, and logout, password change and suspension revoke it immediately.
+- **Secrets at rest:** OAuth tokens and platform keys are AES-256-GCM encrypted. Set `TOKEN_ENCRYPTION_KEY` in production and keep it out of database backups.
+- **Abuse protection:** login/signup rate limits, cross-site request (Origin) checks, SSRF guard on pasted links, upload type/size limits, per-user limit on simultaneous jobs.
 
 ## Persistence
 
-All state lives in `data/` (git-ignored): `projects/<id>/` (source, transcript, candidates, clips, `job.json`), `accounts.json`, `publish.json`, `idempotency.json`. A server restart restores history; jobs interrupted mid-run show **Retry**, which resumes from the cached transcript. MySQL (`MYSQL_*`) is an optional mirror.
+Users, sessions, settings, connected channels and publish jobs live in MySQL. Media lives in `data/` (git-ignored): `projects/<id>/` (source, transcript, candidates, clips, `job.json`), `accounts.json`, `publish.json`, `idempotency.json`. A server restart restores history; jobs interrupted mid-run show **Retry**, which resumes from the cached transcript. MySQL (`MYSQL_*`) is an optional mirror.
 
 ## Tests
 
 ```bash
 cd engine && .venv/Scripts/python -m pytest      # selection, LLM parsing, camera path, captions, filtergraphs
-cd apps/api && npm test                          # SSRF, idempotency, progress parsing, token crypto, publish resume/dedupe
+cd apps/api && npm test                          # auth, CSRF, rate limits, SSRF, idempotency, token crypto, publish resume/dedupe/isolation
 ```
 
 ## Docs
