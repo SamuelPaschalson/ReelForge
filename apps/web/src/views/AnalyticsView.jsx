@@ -87,7 +87,7 @@ export default function AnalyticsView() {
             <Stat label="Projects" value={data.totals.projects} hint={`${data.totals.completed} completed`} />
             <Stat label="Clips made" value={data.totals.clips} hint={`${data.totals.clipMinutes} min of clips`} />
             <Stat label="Video processed" value={`${data.totals.sourceMinutes}m`} hint="Long-form minutes" />
-            <Stat label="Avg. clip score" value={data.totals.avgScore ?? "–"} hint="Out of 100" />
+            <Stat label="Avg. clip score" value={data.totals.avgScore ?? "–"} hint="How well clips stand alone, not a view forecast" />
             <Stat label="Posts" value={data.totals.posts} hint={`${data.publishing.published} published · ${data.publishing.scheduled} scheduled`} />
           </div>
 

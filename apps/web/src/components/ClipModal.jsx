@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  XIcon, DownloadIcon, TargetIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
+  XIcon, DownloadIcon, TargetIcon, InfoIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
 } from "./Icons.jsx";
 import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
 import { gatedDownload, requireAccount, useAuth } from "../auth.js";
@@ -108,6 +108,10 @@ function Details({ clip, projectId }) {
           </div>
         ))}
       </div>
+      <p className="-mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-ink-400">
+        <InfoIcon width="13" height="13" className="mt-0.5 shrink-0" />
+        <span>Score rates how well a clip stands on its own (a strong opening, a complete thought, a clean cut). It doesn't predict views: any clip can be the one that takes off.</span>
+      </p>
       {(clip.description || clip.hashtags?.length > 0) && (
         <div>
           <p className="label">Suggested caption</p>
@@ -126,7 +130,7 @@ function Details({ clip, projectId }) {
       {clip.warnings?.length > 0 && <p className="rounded-xl bg-honey/20 p-3 text-xs text-ink-600">Note: {clip.warnings.join("; ")}</p>}
       {clip.filler && (
         <p className="rounded-xl border border-honey/40 bg-honey/10 p-3 text-xs font-medium text-ink-600">
-          <b className="text-ink">Extra pick.</b> Added because you asked for the full count. It may not stand alone as well as the others.
+          <b className="text-ink">Extra pick.</b> Added because you asked for the full count, so it was chosen by timing rather than story. A lower score isn't a verdict: post it and let your audience decide.
         </p>
       )}
       <button type="button" onClick={() => gatedDownload(withToken(clip.downloadUrl))} className="btn-primary w-full px-5 py-3 text-sm"><DownloadIcon width="16" height="16" /> Download MP4</button>

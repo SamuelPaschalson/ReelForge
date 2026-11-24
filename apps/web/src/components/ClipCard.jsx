@@ -36,7 +36,7 @@ export default function ClipCard({ clip, index, onOpen }) {
             <span className="rounded-full bg-gradient-to-r from-clay to-magenta px-2.5 py-1 text-[11px] font-extrabold text-white shadow">Part {clip.partIndex}/{clip.partTotal}</span>
           )}
           {!clip.partIndex && score != null && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
+            <span title="Score rates how well a clip stands on its own (a strong opening, a complete thought, a clean cut). It doesn't predict views: any clip can be the one that takes off." className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
               <GaugeIcon width="13" height="13" className="text-clay-300" />
               {score}
             </span>
