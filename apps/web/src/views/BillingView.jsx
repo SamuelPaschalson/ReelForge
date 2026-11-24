@@ -9,7 +9,7 @@ const FEATURES = {
   creator: ["Everything in Free", "Pro transcription (sharper)", "Brand kits & caption designer", "Scheduling to every platform"],
   pro: ["Everything in Creator", "Max transcription (best accuracy)", "Highest credit allowance", "Priority support"],
 };
-const PRICE = { free: "$0", creator: "$19", pro: "$39" };
+const PRICE = { free: "$0", creator: "$6", pro: "$12" };
 
 export default function BillingView({ params }) {
   const [data, setData] = useState(null);

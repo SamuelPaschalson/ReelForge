@@ -10,12 +10,12 @@ const PLANS = [
     cta: "Start free",
   },
   {
-    id: "creator", name: "Creator", price: "$19", per: "/ month", blurb: "For creators posting every day.", featured: true,
+    id: "creator", name: "Creator", price: "$6", per: "/ month", blurb: "For creators posting every day.", featured: true,
     features: ["Everything in Free", "Pro transcription (sharper)", "Brand kits and caption designer", "Scheduling to every platform", "Captions and subtitles in 25+ languages"],
     cta: "Start with Creator",
   },
   {
-    id: "pro", name: "Pro", price: "$39", per: "/ month", blurb: "For teams and high-volume channels.",
+    id: "pro", name: "Pro", price: "$12", per: "/ month", blurb: "For teams and high-volume channels.",
     features: ["Everything in Creator", "Max transcription (best accuracy)", "Highest monthly allowance", "Priority processing and support"],
     cta: "Go Pro",
   },
