@@ -1,7 +1,9 @@
-# Core Clip Engine — dependencies needed for the current build (ingest + transcribe).
-# Later stages add: silero-vad, scenedetect, opencv-python (and optionally mediapipe).
+# Core Clip Engine dependencies.
 
 faster-whisper>=1.1.0     # local CPU transcription (CTranslate2, no Torch)
 yt-dlp>=2024.8.0          # URL ingestion
 pydantic>=2.6             # typed stage contracts
 typer>=0.12               # CLI
+opencv-python>=4.10       # reframe crop + face detection (OpenCV 5 uses YuNet)
+scenedetect>=0.6.4        # scene-change detection (video sources)
+anthropic>=0.40           # optional: LLM clip scoring (only used when a key is set)

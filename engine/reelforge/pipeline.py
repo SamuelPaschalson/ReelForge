@@ -26,7 +26,8 @@ from .stages.plan import build_plan
 from .stages.qa import qa_clip
 from .stages.reframe import reframe
 from .stages.render import render_clip
-from .stages.select import generate_candidates, select_clips
+from .stages.select import apply_llm_scores, generate_candidates, select_clips
+from .llm import score_candidates_llm
 from .stages.transcribe import transcribe
 from .styles import get_style
 from .text import write_srt
@@ -95,10 +96,15 @@ def run_pipeline(
         analysis.scene_cuts = cuts
         analysis_path.write_text(analysis.model_dump_json(indent=2), encoding="utf-8")
 
-    # --- Stage 4: select (candidate generation + heuristic scoring) ---
+    # --- Stage 4: select (candidate generation + heuristic + optional LLM) ---
     candidates = generate_candidates(
         analysis.sentences, analysis.speech_segments, analysis.scene_cuts, cfg
     )
+    if cfg.llm_enabled and candidates:
+        scores_map = score_candidates_llm(candidates, cfg, progress=lambda m: log(f"[select:llm] {m}"))
+        apply_llm_scores(candidates, scores_map, cfg)
+    else:
+        log("[select] heuristic-only (no LLM key configured)")
     selected = select_clips(candidates, cfg)
     log(f"[select] {len(candidates)} candidates -> {len(selected)} selected")
 
