@@ -33,7 +33,7 @@ export function dbEnabled() {
 export async function initDb() {
   const cfg = readConfig();
   if (!cfg) {
-    console.log("[db] MySQL not configured — persistence disabled (in-memory only)");
+    console.log("[db] MySQL not configured, persistence disabled (in-memory only)");
     return;
   }
   try {
@@ -52,7 +52,7 @@ export async function initDb() {
     enabled = true;
     console.log("[db] MySQL persistence enabled");
   } catch (e) {
-    console.warn(`[db] MySQL unavailable — using in-memory only: ${e.message}`);
+    console.warn(`[db] MySQL unavailable, using in-memory only: ${e.message}`);
     pool = null;
     enabled = false;
   }

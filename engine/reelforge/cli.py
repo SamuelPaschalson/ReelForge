@@ -1,14 +1,20 @@
 """Command-line interface.
 
-    reelforge run <input> [--model small] [--work-dir out] [--no-resume]
+    reelforge run <input> [--model small] [--aspect 9:16] [--n 8] ...
+    reelforge rerender <project_dir> [--aspect 1:1] [--caption-style karaoke]
     reelforge probe <input>
     reelforge doctor
 
 <input> is a local media file or a video URL.
+
+Errors are printed as a single "ERROR: <message>" line on stderr with exit code
+2, so callers (the API) can show a clean message instead of a traceback.
 """
 
 from __future__ import annotations
 
+import sys
+import traceback
 from pathlib import Path
 
 import typer
@@ -23,6 +29,29 @@ def _echo(msg: str) -> None:
     typer.echo(msg)
 
 
+def _fail(exc: BaseException) -> None:
+    if "--debug" in sys.argv or __import__("os").environ.get("REELFORGE_DEBUG"):
+        traceback.print_exc()
+    typer.echo(f"ERROR: {exc}", err=True)
+    raise typer.Exit(code=2)
+
+
+def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_title,
+                       progress_bar, watermark) -> None:
+    if aspect:
+        cfg.aspect = aspect
+    if caption_style:
+        cfg.caption_style_id = caption_style
+    if reframe_mode:
+        cfg.reframe_mode = reframe_mode
+    if hook_title is not None:
+        cfg.hook_title = hook_title
+    if progress_bar is not None:
+        cfg.progress_bar = progress_bar
+    if watermark is not None:
+        cfg.watermark = watermark or None
+
+
 @app.command()
 def run(
     input: str = typer.Argument(..., help="Local media file or video URL"),
@@ -33,10 +62,16 @@ def run(
     min_s: float = typer.Option(None, "--min", help="Min clip length (seconds)"),
     max_s: float = typer.Option(None, "--max", help="Max clip length (seconds)"),
     aspect: str = typer.Option(None, "--aspect", help="Output aspect (9:16|4:5|1:1|16:9)"),
-    caption_style: str = typer.Option(None, "--caption-style", help="bold_center|clean_lower"),
+    caption_style: str = typer.Option(None, "--caption-style", help="bold_center|karaoke|clean_lower|boxed"),
+    reframe_mode: str = typer.Option(None, "--reframe", help="auto|crop|fit"),
+    instruction: str = typer.Option(None, "--instruction", help="What the clips should be about (needs LLM key)"),
+    hook_title: bool = typer.Option(None, "--hook-title/--no-hook-title", help="Title card over the opening"),
+    progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar", help="Retention progress bar"),
+    watermark: str = typer.Option(None, "--watermark", help="Small corner text mark (e.g. @handle)"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
     project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
+    debug: bool = typer.Option(False, "--debug", help="Print tracebacks on error"),
 ):
     """Full pipeline: ingest -> transcribe -> analyze -> select -> render clips."""
     cfg = Config.from_env(work_dir=work_dir)
@@ -50,49 +85,67 @@ def run(
         cfg.min_clip_s = min_s
     if max_s:
         cfg.max_clip_s = max_s
-    if aspect:
-        cfg.aspect = aspect
-    if caption_style:
-        cfg.caption_style_id = caption_style
+    if instruction:
+        cfg.instruction = instruction
+    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark)
 
     from .pipeline import run_pipeline
 
-    manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
+    try:
+        manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
+    except typer.Exit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - top-level error surface
+        _fail(exc)
+        return
 
+    _summary(manifest, render)
+
+
+@app.command()
+def rerender(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory"),
+    aspect: str = typer.Option(None, "--aspect"),
+    caption_style: str = typer.Option(None, "--caption-style"),
+    reframe_mode: str = typer.Option(None, "--reframe"),
+    hook_title: bool = typer.Option(None, "--hook-title/--no-hook-title"),
+    progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar"),
+    watermark: str = typer.Option(None, "--watermark"),
+    clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
+    debug: bool = typer.Option(False, "--debug"),
+):
+    """Re-render selected clips with new options, no re-transcription."""
+    cfg = Config.from_env()
+    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark)
+    from .pipeline import rerender_project
+
+    try:
+        manifest = rerender_project(project_dir, cfg, progress=_echo, clip_ids=clip or None)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _summary(manifest, True)
+
+
+def _summary(manifest, render: bool) -> None:
     _echo("")
     _echo("=" * 64)
     _echo(f"  Project    : {manifest.project}")
     _echo(f"  Output     : {manifest.project_dir}")
     _echo(f"  Language   : {manifest.language}")
     _echo(f"  Words      : {manifest.n_words}   Sentences: {manifest.n_sentences}")
-    _echo(f"  Candidates : {manifest.n_candidates}   Selected: {manifest.n_selected}")
+    _echo(f"  Candidates : {manifest.n_candidates}   Selected: {manifest.n_selected}"
+          f"   LLM: {'yes' if manifest.llm_used else 'no'}")
     _echo("-" * 64)
-    if render:
-        for clip in manifest.clips:
-            mark = "OK " if (clip.qa and clip.qa.passed) else "XX "
-            reasons = ""
-            if clip.qa and not clip.qa.passed:
-                reasons = "  <- " + "; ".join(clip.qa.reasons)
-            _echo(f"  [{mark}] {clip.id}  {clip.status:<9} {clip.path or ''}{reasons}")
-    else:
-        _print_selected(manifest.candidates_json)
+    for clip in manifest.clips:
+        mark = "OK " if (clip.qa and clip.qa.passed) else ("-- " if not render else "XX ")
+        reasons = ""
+        if clip.qa and not clip.qa.passed:
+            reasons = "  <- " + "; ".join(clip.qa.reasons)
+        elif clip.error:
+            reasons = f"  <- {clip.error[:80]}"
+        _echo(f"  [{mark}] {clip.id}  {clip.status:<9} {clip.layout or '':<5} {clip.title or ''}{reasons}")
     _echo("=" * 64)
-
-
-def _print_selected(candidates_json: str | None) -> None:
-    if not candidates_json:
-        return
-    import json
-
-    data = json.loads(Path(candidates_json).read_text(encoding="utf-8"))
-    selected = [c for c in data if c.get("selected")]
-    selected.sort(key=lambda c: c["scores"]["final"], reverse=True)
-    for c in selected:
-        start, end = c["start"], c["end"]
-        score = c["scores"]["final"]
-        text = c["transcript"]
-        preview = (text[:60] + "...") if len(text) > 60 else text
-        _echo(f"  {c['id']}  {start:7.1f}-{end:7.1f}s  score={score:.3f}  {preview}")
 
 
 @app.command()
@@ -100,31 +153,47 @@ def probe(input: str = typer.Argument(..., help="Local media file")):
     """Print media metadata (ffprobe) for a local file."""
     from .media import probe as probe_media
 
-    source = probe_media(input)
-    _echo(source.model_dump_json(indent=2))
+    _echo(probe_media(input).model_dump_json(indent=2))
 
 
 @app.command()
 def doctor():
-    """Check the environment: ffmpeg/ffprobe, faster-whisper, yt-dlp, LLM key."""
-    _echo(f"reelforge {__version__}")
+    """Check the environment: ffmpeg/ffprobe, Python deps, face detector, LLM key."""
+    _echo(f"reelforge {__version__}  (python {sys.version.split()[0]})")
+    failed = False
 
-    def check(label: str, fn) -> None:
+    def check(label: str, fn, required: bool = True) -> None:
+        nonlocal failed
         try:
             _echo(f"  [ok]   {label}: {fn()}")
         except Exception as exc:  # noqa: BLE001 - diagnostic surface
-            _echo(f"  [FAIL] {label}: {exc}")
+            failed = failed or required
+            _echo(f"  [{'FAIL' if required else 'warn'}] {label}: {exc}")
 
     from .media import ffmpeg_bin, ffprobe_bin
 
     check("ffmpeg", ffmpeg_bin)
     check("ffprobe", ffprobe_bin)
-    check("faster-whisper", lambda: __import__("faster_whisper").__name__ + " importable")
-    check("yt-dlp", lambda: __import__("yt_dlp").version.__version__)
+    check("faster-whisper", lambda: __import__("faster_whisper").__version__)
+    check("opencv", lambda: __import__("cv2").__version__)
+    check("scenedetect", lambda: __import__("scenedetect").__version__, required=False)
+    check("yt-dlp", lambda: __import__("yt_dlp").version.__version__, required=False)
+    check("anthropic", lambda: __import__("anthropic").__version__, required=False)
 
+    def detector():
+        import cv2
+        from .stages.reframe import make_detector
+        kind, _ = make_detector(cv2)
+        if not kind:
+            raise RuntimeError("none (centred crops only). Add engine/models/*yunet*.onnx")
+        return kind
+
+    check("face detector", detector, required=False)
     cfg = Config.from_env()
-    _echo(f"  llm provider: {cfg.llm_provider} ({cfg.llm_model}) — "
+    _echo(f"  llm: {cfg.llm_provider} ({cfg.llm_model}), "
           f"{'enabled' if cfg.llm_enabled else 'no key, heuristic-only'}")
+    if failed:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,70 @@
+// Central configuration. Everything is optional; defaults are safe for a local,
+// single-user install (bound to 127.0.0.1, one engine job at a time).
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const API_ROOT = path.resolve(__dirname, "..");
+
+// Load apps/api/.env if present (Node >= 20.12 has a built-in loader).
+const envFile = path.join(API_ROOT, ".env");
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === "function") {
+  try { process.loadEnvFile(envFile); } catch (e) { console.warn(`[config] .env not loaded: ${e.message}`); }
+}
+
+const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : d);
+const bool = (v, d = false) => (v == null || v === "" ? d : /^(1|true|yes|on)$/i.test(String(v)));
+const list = (v, d) => (v ? String(v).split(",").map((s) => s.trim()).filter(Boolean) : d);
+
+const port = int(process.env.PORT, 3001);
+
+export const config = {
+  port,
+  host: process.env.HOST || "127.0.0.1",
+  // Where browsers / OAuth providers reach this API (used for OAuth redirect URIs).
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, ""),
+  // Where to send the user back after an OAuth flow.
+  webBaseUrl: (process.env.WEB_BASE_URL || "http://localhost:5173").replace(/\/$/, ""),
+  corsOrigins: list(process.env.CORS_ORIGINS, ["http://localhost:5173", "http://127.0.0.1:5173"]),
+  // When set, every /api request needs "Authorization: Bearer <token>" (or ?token=
+  // for <video>/EventSource/OAuth links that can't send headers).
+  apiToken: process.env.API_TOKEN || null,
+
+  maxConcurrentJobs: Math.max(1, int(process.env.MAX_CONCURRENT_JOBS, 1)),
+  maxQueuedJobs: Math.max(1, int(process.env.MAX_QUEUED_JOBS, 20)),
+  maxUploadMb: Math.max(1, int(process.env.MAX_UPLOAD_MB, 2048)),
+  allowPrivateUrls: bool(process.env.ALLOW_PRIVATE_URLS),
+  debugErrors: bool(process.env.DEBUG_ERRORS),
+
+  publish: {
+    tokenKey: process.env.TOKEN_ENCRYPTION_KEY || null,
+    maxAttempts: Math.max(1, int(process.env.PUBLISH_MAX_ATTEMPTS, 5)),
+    tickMs: Math.max(1000, int(process.env.PUBLISH_TICK_MS, 10000)),
+  },
+  youtube: {
+    clientId: process.env.YOUTUBE_CLIENT_ID || null,
+    clientSecret: process.env.YOUTUBE_CLIENT_SECRET || null,
+  },
+  tiktok: {
+    clientKey: process.env.TIKTOK_CLIENT_KEY || null,
+    clientSecret: process.env.TIKTOK_CLIENT_SECRET || null,
+  },
+  meta: {
+    appId: process.env.META_APP_ID || null,
+    appSecret: process.env.META_APP_SECRET || null,
+    graphVersion: process.env.META_GRAPH_VERSION || "v23.0",
+  },
+};
+
+export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
+export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed"]);
+export const MODELS = new Set(["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "large-v3"]);
+export const REFRAME_MODES = new Set(["auto", "crop", "fit"]);
+export const MEDIA_EXTS = new Set([
+  ".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg",
+]);
+
+export function isLocalHost(host) {
+  return ["127.0.0.1", "localhost", "::1"].includes(host);
+}

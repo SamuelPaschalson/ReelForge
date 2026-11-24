@@ -1,0 +1,113 @@
+// Publishing idempotency tests with a mocked fetch (no real platform calls).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "reelforge-pub-"));
+process.env.REELFORGE_DATA_DIR = TMP;
+process.env.YOUTUBE_CLIENT_ID = "id";
+process.env.YOUTUBE_CLIENT_SECRET = "secret";
+
+const { default: youtube } = await import("../src/publish/youtube.js");
+const { default: tiktok } = await import("../src/publish/tiktok.js");
+const { accounts } = await import("../src/publish/accounts.js");
+const { publisher } = await import("../src/publish/service.js");
+
+const FILE = path.join(TMP, "clip.mp4");
+fs.writeFileSync(FILE, Buffer.alloc(3000, 7));
+
+function mockFetch(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {}, body: init.body });
+    return handler(String(url), init, calls.length);
+  };
+  return calls;
+}
+const res = (status, body, headers = {}) =>
+  new Response(body == null ? null : typeof body === "string" ? body : JSON.stringify(body), { status, headers });
+
+function ctxFor(job) {
+  return {
+    job,
+    account: { handle: "@me" },
+    file: FILE,
+    size: 3000,
+    text: { title: "T #Shorts", description: "D", caption: "T D" },
+    accessToken: async () => "tok",
+    save: async (patch) => { job.remote = { ...job.remote, ...patch }; },
+  };
+}
+
+test("YouTube: interrupted upload resumes from the server's offset, one video, one session", async () => {
+  const job = { remote: {}, privacy: "private", hashtags: [] };
+  // Attempt 1: session created, then the byte upload dies (network error).
+  let calls = mockFetch(async (url, init) => {
+    if (init.method === "POST") return res(200, {}, { location: "https://upload.example/session-1" });
+    throw new Error("socket hang up");
+  });
+  await assert.rejects(youtube.publish(ctxFor(job)), (e) => e.transient === true);
+  assert.equal(job.remote.uploadUrl, "https://upload.example/session-1");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+
+  // Attempt 2: status query says 1000 bytes arrived; we send only the rest.
+  calls = mockFetch(async (url, init) => {
+    if (init.headers["Content-Range"] === "bytes */3000") return res(308, null, { range: "bytes=0-999" });
+    if (init.method === "PUT") return res(200, { id: "vid123" });
+    return res(500, {});
+  });
+  const out = await youtube.publish(ctxFor(job));
+  assert.equal(out.status, "published");
+  assert.equal(out.url, "https://youtube.com/shorts/vid123");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0, "no second upload session");
+  const put = calls.find((c) => c.headers["Content-Range"] === "bytes 1000-2999/3000");
+  assert.ok(put, "resumed at byte 1000");
+  assert.equal(put.body.length, 2000);
+
+  // Attempt 3 (e.g. crash after success, before recording): no network at all.
+  calls = mockFetch(async () => { throw new Error("should not be called"); });
+  assert.equal((await youtube.publish(ctxFor(job))).remoteId, "vid123");
+});
+
+test("TikTok: retry after a crash reconciles the existing publish_id instead of re-posting", async () => {
+  const job = { remote: { publishId: "p_1", uploadUrl: "https://up.example", uploaded: true }, tiktokMode: "direct" };
+  const calls = mockFetch(async (url) => {
+    if (url.endsWith("/post/publish/status/fetch/")) {
+      return res(200, { data: { status: "PUBLISH_COMPLETE", publicaly_available_post_id: [777] }, error: { code: "ok" } });
+    }
+    return res(500, {});
+  });
+  const out = await tiktok.publish(ctxFor(job));
+  assert.equal(out.status, "published");
+  assert.equal(out.url, "https://www.tiktok.com/@me/video/777");
+  assert.equal(calls.some((c) => c.url.includes("/video/init/")), false, "never re-initialised");
+});
+
+test("TikTok: unaudited app gets a clear message instead of a silent private post", async () => {
+  const job = { remote: {}, tiktokMode: "direct", privacy: "PUBLIC_TO_EVERYONE" };
+  mockFetch(async (url) => {
+    if (url.endsWith("/creator_info/query/")) return res(200, { data: { privacy_level_options: ["SELF_ONLY"] }, error: { code: "ok" } });
+    return res(500, {});
+  });
+  await assert.rejects(tiktok.publish(ctxFor(job)), /Draft mode/);
+});
+
+test("service: the same clip to the same account is de-duplicated", () => {
+  const acct = accounts.upsert({ platform: "youtube", externalId: "ch1", name: "Chan", tokens: { access_token: "x" } });
+  // Re-connecting the same channel updates in place (idempotent connect).
+  const again = accounts.upsert({ platform: "youtube", externalId: "ch1", name: "Chan 2", tokens: { access_token: "y" } });
+  assert.equal(acct.id, again.id);
+  assert.equal(accounts.list().length, 1);
+
+  publisher.tick = async () => {}; // don't actually run uploads in this test
+  const clip = { id: "clip_01", title: "Hello", aspect: "9:16", duration: 30 };
+  const [first] = publisher.create({ projectId: "abcdefghijkl", clip, targets: [{ accountId: acct.id }] });
+  const [second] = publisher.create({ projectId: "abcdefghijkl", clip, targets: [{ accountId: acct.id }] });
+  assert.equal(second.id, first.id);
+  assert.equal(second.deduplicated, true);
+  const [forced] = publisher.create({ projectId: "abcdefghijkl", clip, targets: [{ accountId: acct.id }], allowDuplicate: true });
+  assert.notEqual(forced.id, first.id);
+  assert.equal(first.privacy, "private", "YouTube defaults to private");
+});

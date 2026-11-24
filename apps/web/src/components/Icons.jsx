@@ -113,3 +113,53 @@ export const ChevronDown = (p) => (
   </svg>
 );
 
+export const ShareIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 3v12m0-12 4 4m-4-4L8 7" />
+    <path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+  </svg>
+);
+export const TrashIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </svg>
+);
+export const RefreshIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4" />
+  </svg>
+);
+export const StopIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </svg>
+);
+export const CalendarIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="4" y="5" width="16" height="15" rx="2" />
+    <path d="M4 10h16M9 3v4M15 3v4" />
+  </svg>
+);
+export const ExternalIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+  </svg>
+);
+export const LayersIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+    <path d="m3 13 9 5 9-5" />
+  </svg>
+);
+export const UserIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </svg>
+);
+export const CopyIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </svg>
+);

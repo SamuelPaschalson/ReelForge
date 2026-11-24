@@ -1,23 +1,54 @@
-"""Stage 7 — caption.
+"""Stage 7: caption (+ title card / watermark overlays).
 
 Build an ASS subtitle file for a clip from the word-level transcript. Words are
 shifted to clip-local time and grouped into short cues (by word count, duration,
-or sentence end). ASS + libass gives styling, outline and safe-area positioning;
-FFmpeg burns it in the render stage.
+sentence end or a pause). ASS + libass gives styling, outline, animation and
+safe-area positioning; FFmpeg burns it in the render stage.
 
-Resolution-independent: font size and margins are fractions of the output
+Resolution-independent: font sizes and margins are fractions of the output
 height (see styles.py), converted to px here against the plan's out_h.
+
+Caption fit is *checked*, not assumed: each cue's rendered width is estimated
+from the font size; cues that would exceed the style's line budget are scaled
+down (per-cue \\fs override) and the result is reported to QA.
 """
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..schemas import EditPlan, Word
 from ..styles import CaptionStyle
+from ..text import ends_sentence
+
+_PAUSE_BREAK_S = 0.6      # a pause this long always starts a new cue
+_BRIDGE_GAP_S = 0.4       # shorter gaps are bridged so captions don't flicker
+_MIN_CUE_S = 0.25
+_SAFE_X = 0.07            # horizontal safe margin (fraction of width) each side
 
 
-def _ass_ts(seconds: float) -> str:
+@dataclass
+class CaptionStats:
+    n_cues: int = 0
+    max_lines: int = 0
+    fits: bool = True
+    shrunk_cues: int = 0
+
+
+@dataclass
+class Cue:
+    start: float
+    end: float
+    words: list[Word]
+
+    @property
+    def text(self) -> str:
+        return " ".join(w.text.strip() for w in self.words).strip()
+
+
+def ass_ts(seconds: float) -> str:
     if seconds < 0:
         seconds = 0.0
     cs = int(round(seconds * 100))
@@ -27,28 +58,76 @@ def _ass_ts(seconds: float) -> str:
     return f"{h:d}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def _escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
+def escape(text: str) -> str:
+    """Neutralise ASS override syntax in transcript text."""
+    return text.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def _group_cues(words: list[Word], style: CaptionStyle) -> list[tuple[float, float, str]]:
-    cues: list[tuple[float, float, str]] = []
+def group_cues(words: list[Word], style: CaptionStyle) -> list[Cue]:
+    cues: list[Cue] = []
     buf: list[Word] = []
-    start = 0.0
-    for w in words:
-        if not buf:
-            start = w.start
+    for i, w in enumerate(words):
+        if buf and (w.start - buf[-1].end) >= _PAUSE_BREAK_S:
+            cues.append(Cue(buf[0].start, buf[-1].end, buf))
+            buf = []
         buf.append(w)
-        dur = w.end - start
-        ends_sentence = w.text.strip().endswith((".", "?", "!", "…"))
-        if len(buf) >= style.max_words_per_cue or dur >= style.max_cue_seconds or ends_sentence:
-            text = " ".join(x.text.strip() for x in buf).strip()
-            cues.append((start, w.end, text))
+        dur = w.end - buf[0].start
+        if (
+            len(buf) >= style.max_words_per_cue
+            or dur >= style.max_cue_seconds
+            or ends_sentence(w.text)
+        ):
+            cues.append(Cue(buf[0].start, w.end, buf))
             buf = []
     if buf:
-        text = " ".join(x.text.strip() for x in buf).strip()
-        cues.append((start, buf[-1].end, text))
+        cues.append(Cue(buf[0].start, buf[-1].end, buf))
+
+    # Bridge small gaps; enforce a minimum on-screen time.
+    for a, b in zip(cues, cues[1:]):
+        if 0 <= b.start - a.end < _BRIDGE_GAP_S:
+            a.end = b.start
+    for c in cues:
+        if c.end - c.start < _MIN_CUE_S:
+            c.end = c.start + _MIN_CUE_S
+    for a, b in zip(cues, cues[1:]):  # never overlap after the min-duration bump
+        if a.end > b.start:
+            a.end = b.start
     return cues
+
+
+def _char_w(style: CaptionStyle) -> float:
+    """Average glyph advance as a fraction of font size (bold sans, rough)."""
+    return 0.62 if style.uppercase else 0.53
+
+
+def estimate_lines(text: str, font_px: float, avail_px: float, style: CaptionStyle) -> int:
+    if not text:
+        return 0
+    width = len(text) * font_px * _char_w(style)
+    return max(1, math.ceil(width / max(avail_px, 1.0)))
+
+
+def _anim_prefix(style: CaptionStyle, first: bool = True) -> str:
+    if style.animation == "pop":
+        return r"{\fad(60,40)\fscx80\fscy80\t(0,90,\fscx108\fscy108)\t(90,170,\fscx100\fscy100)}"
+    if style.animation == "fade":
+        return r"{\fad(120,100)}"
+    if style.animation == "karaoke" and first:
+        return r"{\fad(80,0)}"
+    return ""
+
+
+def localise_words(words: list[Word], t_in: float, t_out: float) -> list[Word]:
+    local: list[Word] = []
+    for w in words:
+        if w.end <= t_in or w.start >= t_out:
+            continue
+        local.append(Word(
+            start=max(0.0, w.start - t_in),
+            end=max(0.0, min(w.end, t_out) - t_in),
+            text=w.text,
+        ))
+    return local
 
 
 def build_ass(
@@ -56,59 +135,107 @@ def build_ass(
     plan: EditPlan,
     style: CaptionStyle,
     out_path: Path,
-) -> int:
-    """Write an ASS file for the clip. Returns the number of cues written."""
-    # Words within the clip, shifted to clip-local time.
-    local: list[Word] = []
-    for w in words:
-        if w.end <= plan.in_ or w.start >= plan.out:
-            continue
-        local.append(
-            Word(
-                start=max(0.0, w.start - plan.in_),
-                end=max(0.0, min(w.end, plan.out) - plan.in_),
-                text=w.text,
-            )
-        )
+) -> CaptionStats:
+    """Write an ASS file for the clip (captions + overlays). Returns fit stats."""
+    W, H = plan.out_w, plan.out_h
+    local = localise_words(words, plan.in_, plan.out)
 
-    font_px = max(12, int(round(style.size_frac * plan.out_h)))
-    margin_v = int(round(style.margin_v_frac * plan.out_h))
-    # Horizontal safe-area margins so long cues wrap inside the frame instead of
-    # clipping at the edges (WrapStyle 0 = libass smart wrapping).
-    margin_h = int(round(0.06 * plan.out_w))
-    outline = style.outline
-    shadow = style.shadow
+    font_px = max(12, int(round(style.size_frac * H)))
+    margin_v = int(round(style.margin_v_frac * H))
+    margin_h = int(round(_SAFE_X * W))
+    avail = W - 2 * margin_h
+
+    title_px = max(14, int(round(0.042 * H if H >= W else 0.055 * H)))
+    title_margin = int(round(0.10 * H if H > W else 0.06 * H))
+    mark_px = max(10, int(round(0.022 * H)))
 
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
-        f"PlayResX: {plan.out_w}\n"
-        f"PlayResY: {plan.out_h}\n"
+        f"PlayResX: {W}\n"
+        f"PlayResY: {H}\n"
         "WrapStyle: 0\n"
-        "ScaledBorderAndShadow: yes\n\n"
+        "ScaledBorderAndShadow: yes\n"
+        "YCbCr Matrix: TV.709\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, "
         "ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
         "MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Default,{style.font},{font_px},{style.primary},&H000000FF,"
-        f"{style.outline_colour},&H64000000,{style.bold},0,0,0,100,100,0,0,1,"
-        f"{outline},{shadow},{style.alignment},{margin_h},{margin_h},{margin_v},1\n\n"
+        f"{style.outline_colour},{style.back_colour},{style.bold},0,0,0,100,100,0,0,"
+        f"{style.border_style},{style.outline},{style.shadow},{style.alignment},"
+        f"{margin_h},{margin_h},{margin_v},1\n"
+        f"Style: Hook,{style.font},{title_px},&H00FFFFFF,&H000000FF,&H00141414,"
+        f"&H00141414,-1,0,0,0,100,100,0,0,3,{max(8, title_px // 3)},0,8,"
+        f"{margin_h},{margin_h},{title_margin},1\n"
+        f"Style: Mark,{style.font},{mark_px},&H60FFFFFF,&H000000FF,&H80000000,"
+        f"&H00000000,-1,0,0,0,100,100,0,0,1,1.5,0,9,{margin_h},{margin_h},"
+        f"{int(0.03 * H)},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, "
         "Effect, Text\n"
     )
 
+    def dialogue(start: float, end: float, text: str, layer: int = 0, style_name: str = "Default") -> str:
+        return f"Dialogue: {layer},{ass_ts(start)},{ass_ts(end)},{style_name},,0,0,0,,{text}\n"
+
+    stats = CaptionStats()
     lines = [header]
-    for start, end, text in _group_cues(local, style):
-        if not text:
+
+    for cue in group_cues(local, style):
+        raw = cue.text
+        if not raw:
             continue
-        if style.uppercase:
-            text = text.upper()
-        lines.append(
-            f"Dialogue: 0,{_ass_ts(start)},{_ass_ts(end)},Default,,0,0,0,,{_escape(text)}\n"
-        )
+        shown = raw.upper() if style.uppercase else raw
+        n_lines = estimate_lines(shown, font_px, avail, style)
+        fs_tag = ""
+        cue_px = font_px
+        if n_lines > style.max_lines:
+            cue_px = max(int(font_px * 0.6), int(font_px * style.max_lines / n_lines * 0.98))
+            fs_tag = rf"{{\fs{cue_px}}}"
+            stats.shrunk_cues += 1
+            n_lines = estimate_lines(shown, cue_px, avail, style)
+        longest = max((len(w.text) for w in cue.words), default=0)
+        if longest * cue_px * _char_w(style) > avail:
+            stats.fits = False
+        stats.max_lines = max(stats.max_lines, n_lines)
+        if n_lines > style.max_lines + 1:
+            stats.fits = False
+        stats.n_cues += 1
+
+        if style.animation == "karaoke":
+            ws = cue.words
+            for i, w in enumerate(ws):
+                seg_start = cue.start if i == 0 else w.start
+                seg_end = ws[i + 1].start if i + 1 < len(ws) else cue.end
+                if seg_end <= seg_start:
+                    continue
+                parts = []
+                for k, other in enumerate(ws):
+                    token = escape(other.text.strip().upper() if style.uppercase else other.text.strip())
+                    if k == i:
+                        token = rf"{{\c{style.highlight}\fscx112\fscy112}}{token}{{\r}}"
+                    parts.append(token)
+                prefix = _anim_prefix(style, first=(i == 0))
+                lines.append(dialogue(seg_start, seg_end, fs_tag + prefix + " ".join(parts)))
+        else:
+            lines.append(dialogue(cue.start, cue.end, fs_tag + _anim_prefix(style) + escape(shown)))
+
+    fx = plan.effects
+    duration = plan.duration
+    if fx.hook_title:
+        end = min(fx.hook_title_s, max(0.5, duration - 0.2))
+        title = escape(fx.hook_title.strip())[:90]
+        lines.append(dialogue(
+            0.0, end,
+            r"{\fad(120,260)\fscx85\fscy85\t(0,140,\fscx104\fscy104)\t(140,240,\fscx100\fscy100)}"
+            + title,
+            layer=2, style_name="Hook",
+        ))
+    if fx.watermark:
+        lines.append(dialogue(0.0, duration, escape(fx.watermark.strip())[:40], layer=1, style_name="Mark"))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("".join(lines), encoding="utf-8")
-    return len(lines) - 1  # minus the header block
+    return stats

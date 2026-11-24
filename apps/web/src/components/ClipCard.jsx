@@ -1,23 +1,26 @@
 import { PlayIcon, DownloadIcon, SparkIcon, ClockIcon } from "./Icons.jsx";
+import { withToken } from "../api.js";
 
-function fmtDuration(s) {
+export function fmtDuration(s) {
   if (s == null) return "";
   const m = Math.floor(s / 60);
   const sec = Math.round(s % 60);
-  return m > 0 ? `${m}:${String(sec).padStart(2, "0")}` : `0:${String(sec).padStart(2, "0")}`;
+  return `${m}:${String(sec).padStart(2, "0")}`;
 }
+
+const ASPECT_CLASS = { "9:16": "aspect-[9/16]", "4:5": "aspect-[4/5]", "1:1": "aspect-square", "16:9": "aspect-video" };
 
 export default function ClipCard({ clip, index, onOpen }) {
   const score = clip.score != null ? Math.round(clip.score * 100) : null;
   return (
     <div
-      className="group relative animate-fade-up overflow-hidden rounded-xl2 border border-line bg-cream-100 shadow-soft transition hover:-translate-y-1 hover:shadow-lift"
-      style={{ animationDelay: `${index * 60}ms` }}
+      className="group relative animate-pop-in self-start overflow-hidden rounded-xl2 border border-line bg-cream-100 shadow-soft transition hover:-translate-y-1 hover:shadow-lift"
+      style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
     >
-      <button onClick={() => onOpen(clip)} className="block aspect-[9/16] w-full">
+      <button onClick={() => onOpen(clip)} className={`block w-full ${ASPECT_CLASS[clip.aspect] || "aspect-[9/16]"}`}>
         {clip.thumbUrl ? (
           <img
-            src={clip.thumbUrl}
+            src={withToken(clip.thumbUrl)}
             alt={clip.title || clip.id}
             loading="lazy"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
@@ -27,15 +30,20 @@ export default function ClipCard({ clip, index, onOpen }) {
         )}
 
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 to-transparent" />
-        {score != null && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
-            <SparkIcon width="13" height="13" className="text-clay-300" />
-            {score}
-          </span>
-        )}
+        <div className="absolute left-3 top-3 flex gap-1.5">
+          {score != null && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
+              <SparkIcon width="13" height="13" className="text-clay-300" />
+              {score}
+            </span>
+          )}
+          {index === 0 && (
+            <span className="rounded-full bg-clay px-2.5 py-1 text-[11px] font-semibold text-white">Top pick</span>
+          )}
+        </div>
 
         <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
-          <span className="grid h-14 w-14 place-items-center rounded-full bg-clay text-white shadow-clay">
+          <span className="grid h-14 w-14 scale-90 place-items-center rounded-full bg-clay text-white shadow-clay transition group-hover:scale-100">
             <PlayIcon width="24" height="24" />
           </span>
         </span>
@@ -47,12 +55,13 @@ export default function ClipCard({ clip, index, onOpen }) {
           <div className="mt-1 flex items-center gap-1 text-[11px] text-white/70">
             <ClockIcon width="12" height="12" />
             {fmtDuration(clip.duration)}
+            {clip.warnings?.length > 0 && <span className="ml-1 rounded bg-honey/80 px-1 text-[10px] text-ink" title={clip.warnings.join("; ")}>check</span>}
           </div>
         </div>
       </button>
 
       <a
-        href={clip.downloadUrl}
+        href={withToken(clip.downloadUrl)}
         className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur transition hover:bg-clay group-hover:opacity-100"
         title="Download"
         onClick={(e) => e.stopPropagation()}

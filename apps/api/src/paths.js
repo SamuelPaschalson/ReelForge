@@ -6,7 +6,8 @@ import fs from "node:fs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
 export const ENGINE_DIR = path.join(REPO_ROOT, "engine");
-export const DATA_DIR = process.env.REELFORGE_DATA_DIR || path.join(REPO_ROOT, "data");
+export const WEB_DIST = path.join(REPO_ROOT, "apps", "web", "dist");
+export const DATA_DIR = path.resolve(process.env.REELFORGE_DATA_DIR || path.join(REPO_ROOT, "data"));
 export const PROJECTS_DIR = path.join(DATA_DIR, "projects");
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
@@ -18,7 +19,7 @@ function resolvePython() {
     path.join(ENGINE_DIR, ".venv", "bin", "python"), // POSIX
   ];
   for (const c of candidates) if (fs.existsSync(c)) return c;
-  return "python";
+  return process.platform === "win32" ? "python" : "python3";
 }
 export const PYTHON_BIN = resolvePython();
 

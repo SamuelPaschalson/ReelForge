@@ -1,127 +1,452 @@
-import { useEffect, useRef, useState } from "react";
-import { getProject } from "../api.js";
+import { useCallback, useEffect, useState } from "react";
+import { api, useEventStream, withToken } from "../api.js";
+import { navigate } from "../router.js";
 import StageTimeline from "../components/StageTimeline.jsx";
 import ClipCard from "../components/ClipCard.jsx";
 import ClipModal from "../components/ClipModal.jsx";
-import { PlusIcon, Spinner, FilmIcon } from "../components/Icons.jsx";
+import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
+import {
+  PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, SparkIcon, DownloadIcon, LinkIcon, ClockIcon,
+} from "../components/Icons.jsx";
 
-function StatusPill({ status }) {
-  const map = {
-    queued: ["Queued", "text-ink-500 border-line bg-cream-100"],
-    running: ["Processing", "text-clay-600 border-clay/30 bg-clay-100"],
-    done: ["Ready", "text-pine border-pine/25 bg-pine-100"],
-    error: ["Failed", "text-clay-600 border-clay/30 bg-clay-100"],
-  };
-  const [label, cls] = map[status] || map.queued;
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${cls}`}>
-      {status === "running" && <Spinner width="12" height="12" />}
-      {label}
-    </span>
-  );
+const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
+const STYLES = [["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"]];
+const FRAMING = [["auto", "Auto"], ["crop", "Face crop"], ["fit", "Fit + blur"]];
+const STYLE_NAME = Object.fromEntries(STYLES);
+const QUALITY = { base: "Faster", small: "Sharper", medium: "Best" };
+
+function useNow(active) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
 }
 
-function Shell({ children, onNew, title, status }) {
+function fmtSecs(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function eta(p, now) {
+  if (!p.startedAt || !p.progress || p.progress < 4 || p.progress >= 100) return null;
+  const elapsed = (now - p.startedAt) / 1000;
+  const left = (elapsed * (100 - p.progress)) / p.progress;
+  if (left < 45) return "less than a minute left";
+  return `about ${Math.round(left / 60)} min left`;
+}
+
+function sourceTitle(p) {
+  if (p.source?.title) return p.source.title;
+  // Jobs started before title capture: recover it from the activity log.
+  const dl = (p.log || []).find((e) => /^Downloading “.+”$/.test(e.msg));
+  if (dl) return dl.msg.slice("Downloading “".length, -1);
+  const n = p.source?.name || "Untitled";
+  try {
+    if (/^https?:/i.test(n)) {
+      const u = new URL(n);
+      return `${u.hostname.replace(/^www\./, "")} video`;
+    }
+  } catch { /* fall through */ }
+  return n.replace(/\.[a-z0-9]+$/i, "");
+}
+
+function Ring({ pct }) {
+  const r = 42;
+  const c = 2 * Math.PI * r;
   return (
-    <div className="wrap max-w-5xl pb-24 pt-10">
-      <div className="mb-8 flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="truncate text-sm text-ink-500">{title}</p>
-          {status && <div className="mt-1.5"><StatusPill status={status} /></div>}
-        </div>
-        <button onClick={onNew} className="btn-ghost shrink-0">
-          <PlusIcon width="16" height="16" /> New project
-        </button>
-      </div>
-      {children}
+    <div className="relative h-28 w-28 shrink-0 sm:h-32 sm:w-32">
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+        <defs>
+          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#6C47FF" />
+            <stop offset="0.6" stopColor="#B04BFF" />
+            <stop offset="1" stopColor="#FF2D7A" />
+          </linearGradient>
+        </defs>
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#E2DEF0" strokeWidth="8" />
+        <circle cx="50" cy="50" r={r} fill="none" stroke="url(#ringGrad)" strokeWidth="8" strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.02, pct / 100))} className="transition-[stroke-dashoffset] duration-700 ease-out" />
+      </svg>
+      <span className="absolute inset-0 grid place-items-center font-display text-2xl font-bold tabular-nums sm:text-3xl">{pct}%</span>
     </div>
   );
 }
 
-export default function ProjectView({ projectId, onNew }) {
-  const [project, setProject] = useState(null);
-  const [clip, setClip] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const timer = useRef(null);
+function ActivityFeed({ log, live }) {
+  const items = [...(log || [])].reverse();
+  return (
+    <div className="card flex min-h-0 flex-col">
+      <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+        <h3 className="text-sm font-bold">Live activity</h3>
+        <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${live ? "text-pine" : "text-ink-400"}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-pine" : "bg-ink-400"}`} />
+          {live ? "Streaming" : "Reconnecting"}
+        </span>
+      </div>
+      {items.length === 0 ? (
+        <p className="px-5 py-6 text-sm text-ink-400">Waiting for the first update…</p>
+      ) : (
+        <ol className="max-h-[26rem] overflow-y-auto px-5 py-3">
+          {items.map((e, i) => (
+            <li key={`${e.t}-${i}`} className="relative grid animate-slide-in grid-cols-[auto_1fr] gap-x-3 py-2">
+              <span className="relative mt-1.5 flex flex-col items-center">
+                <span className={`h-2 w-2 rounded-full ${i === 0 ? "bg-clay ring-4 ring-clay-100" : "bg-cream-200"}`} />
+              </span>
+              <div className="min-w-0">
+                <p className={`text-sm ${i === 0 ? "font-semibold text-ink" : "text-ink-600"}`}>{e.msg}</p>
+                <p className="whitespace-nowrap text-[11px] tabular-nums text-ink-400">
+                  {new Date(e.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 
-  useEffect(() => {
-    let alive = true;
-    async function poll() {
-      try {
-        const p = await getProject(projectId);
-        if (!alive) return;
-        setProject(p);
-        if (p.status === "done" || p.status === "error") return;
-      } catch {
-        if (alive) setFailed(true);
-        return;
-      }
-      timer.current = setTimeout(poll, 1500);
+function Details({ project }) {
+  const o = project.options || {};
+  const rows = [
+    ["Format", o.aspect],
+    ["Captions", STYLE_NAME[o.captionStyle] || o.captionStyle],
+    ["Framing", { auto: "Auto", crop: "Face crop", fit: "Fit + blur" }[o.reframe || "auto"]],
+    ["Clips requested", o.n],
+    ["Transcription", QUALITY[o.model] || o.model],
+    ["Effects", [o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.watermark && `Watermark ${o.watermark}`].filter(Boolean).join(" · ") || "None"],
+  ];
+  if (o.instruction) rows.push(["AI brief", `“${o.instruction}”`]);
+  return (
+    <div className="card p-5">
+      <h3 className="text-sm font-bold">Job settings</h3>
+      <dl className="mt-3 space-y-2.5 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-4">
+            <dt className="shrink-0 text-ink-400">{k}</dt>
+            <dd className="text-right font-medium text-ink-700">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function RestylePanel({ project, onDone }) {
+  const o = project.options || {};
+  const [aspect, setAspect] = useState(o.aspect || "9:16");
+  const [captionStyle, setCaptionStyle] = useState(o.captionStyle || "bold_center");
+  const [reframe, setReframe] = useState(o.reframe || "auto");
+  const [progressBar, setProgressBar] = useState(!!o.progressBar);
+  const [hookTitle, setHookTitle] = useState(o.hookTitle !== false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
+    || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false);
+
+  async function go() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
-    poll();
-    return () => { alive = false; clearTimeout(timer.current); };
-  }, [projectId]);
-
-  if (failed) {
-    return <Shell onNew={onNew} title="Project"><div className="card p-8 text-center text-ink-500">Could not load this project.</div></Shell>;
-  }
-  if (!project) {
-    return <Shell onNew={onNew} title="Loading"><div className="grid place-items-center py-24 text-clay"><Spinner width="28" height="28" /></div></Shell>;
   }
 
-  const working = project.status === "queued" || project.status === "running";
+  const chips = (items, value, set) => items.map(([id, label]) => (
+    <button key={id} onClick={() => set(id)} className={`chip ${value === id ? "chip-on" : "chip-off"}`}>{label}</button>
+  ));
 
   return (
-    <Shell onNew={onNew} title={project.source?.name} status={project.status}>
-      {working && (
-        <div className="card animate-fade-up p-7 sm:p-10">
-          <div className="mb-8 text-center">
-            <h2 className="text-2xl font-semibold">Forging your clips…</h2>
-            <p className="mt-2 text-sm text-ink-500">
-              This runs locally on CPU — a long video takes a few minutes. You can keep this tab open.
-            </p>
+    <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <LayersIcon width="18" height="18" className="text-clay" />
+        <h3 className="font-bold">Restyle every clip</h3>
+        <span className="text-xs text-ink-400">Re-renders in seconds. No re-transcribing.</span>
+      </div>
+      <div className="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+        <div><p className="label">Aspect</p><div className="flex flex-wrap gap-2">{chips(ASPECTS.map((a) => [a, a]), aspect, setAspect)}</div></div>
+        <div><p className="label">Captions</p><div className="flex flex-wrap gap-2">{chips(STYLES, captionStyle, setCaptionStyle)}</div></div>
+        <div><p className="label">Framing</p><div className="flex flex-wrap gap-2">{chips(FRAMING, reframe, setReframe)}</div></div>
+        <div>
+          <p className="label">Effects</p>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => setHookTitle((v) => !v)} className={`chip ${hookTitle ? "chip-on" : "chip-off"}`}>Hook title</button>
+            <button onClick={() => setProgressBar((v) => !v)} className={`chip ${progressBar ? "chip-on" : "chip-off"}`}>Progress bar</button>
           </div>
-          <StageTimeline stages={project.stages} message={project.message} />
         </div>
-      )}
+      </div>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+        {error && <p className="mr-auto text-sm text-magenta">{error}</p>}
+        <button onClick={onDone} className="btn-ghost">Close</button>
+        <button onClick={go} disabled={!changed || busy} className="btn-primary px-5 py-2.5 text-sm">
+          {busy ? <Spinner width="16" height="16" /> : <RefreshIcon width="16" height="16" />} Re-render clips
+        </button>
+      </div>
+    </div>
+  );
+}
 
-      {project.status === "error" && (
-        <div className="card p-7">
-          <h2 className="text-xl font-semibold text-clay-600">Something went wrong</h2>
-          <pre className="mt-3 overflow-auto rounded-xl border border-line bg-cream-50 p-4 text-xs text-ink-500">{project.error}</pre>
-          <button onClick={onNew} className="btn-ghost mt-5">Start over</button>
+function ClipGrid({ clips, onOpen }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+      {clips.map((c, i) => <ClipCard key={c.id} clip={c} index={i} onOpen={onOpen} />)}
+    </div>
+  );
+}
+
+export default function ProjectView({ projectId }) {
+  const [project, setProject] = useState(null);
+  const [missing, setMissing] = useState(false);
+  const [openClip, setOpenClip] = useState(null);
+  const [restyle, setRestyle] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [actionError, setActionError] = useState(null);
+
+  const load = useCallback(() => {
+    api.project(projectId).then(setProject).catch((e) => e.status === 404 && setMissing(true));
+  }, [projectId]);
+  useEffect(load, [load]);
+
+  const live = useEventStream(`/api/projects/${projectId}/events`, {
+    project: setProject,
+    removed: () => navigate("/projects"),
+  });
+
+  const working = project && (project.status === "queued" || project.status === "running");
+  const now = useNow(working);
+
+  // Fallback polling only when the live stream is down and work is in progress.
+  useEffect(() => {
+    if (live || !working) return undefined;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [live, working, load]);
+
+  async function act(name, fn) {
+    setBusy(name);
+    setActionError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (missing) {
+    return (
+      <div className="wrap py-20">
+        <div className="card mx-auto max-w-lg p-10 text-center">
+          <h2 className="text-xl font-bold">Project not found</h2>
+          <p className="mt-2 text-sm text-ink-500">It may have been deleted.</p>
+          <a href="#/" className="btn-primary mt-6"><PlusIcon width="18" height="18" /> New project</a>
         </div>
-      )}
+      </div>
+    );
+  }
+  if (!project) {
+    return <div className="grid place-items-center py-40 text-clay"><Spinner width="30" height="30" /></div>;
+  }
 
-      {project.status === "done" && project.clips.length === 0 && (
-        <div className="card flex flex-col items-center p-12 text-center">
-          <span className="grid h-14 w-14 place-items-center rounded-full bg-cream-100 text-ink-400">
-            <FilmIcon width="26" height="26" />
+  const clips = project.clips || [];
+  const currentClip = openClip ? clips.find((c) => c.id === openClip.id) || openClip : null;
+  const clipIndex = currentClip ? clips.findIndex((c) => c.id === currentClip.id) : -1;
+  const elapsed = project.startedAt ? ((project.finishedAt || now) - project.startedAt) / 1000 : null;
+  const isUrl = project.source?.kind === "url";
+  const downloadAll = () => clips.forEach((c, i) => setTimeout(() => {
+    const a = document.createElement("a");
+    a.href = withToken(c.downloadUrl);
+    a.click();
+  }, i * 400));
+
+  return (
+    <div className="wrap pb-20 pt-6 sm:pt-8">
+      {/* ------------------------------------------------ header */}
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
+          <span className="hidden h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-clay to-magenta text-white shadow-clay sm:grid">
+            <FilmIcon width="24" height="24" />
           </span>
-          <h2 className="mt-5 text-xl font-semibold">No clips found</h2>
+          <div className="min-w-0">
+            <h1 className="line-clamp-2 font-display text-xl font-bold leading-snug tracking-tight sm:text-2xl" title={project.source?.name}>
+              {sourceTitle(project)}
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-500">
+              <StatusPill status={project.status} />
+              {working && (
+                <span className={`inline-flex items-center gap-1.5 font-semibold ${live ? "text-pine" : "text-ink-400"}`}>
+                  <span className="relative flex h-2 w-2">
+                    {live && <span className="absolute inline-flex h-full w-full animate-ping-soft rounded-full bg-pine" />}
+                    <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
+                  </span>
+                  {live ? "Live" : "Reconnecting…"}
+                </span>
+              )}
+              {isUrl && (
+                <a href={project.source.name} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1 truncate hover:text-clay sm:max-w-sm">
+                  <LinkIcon width="13" height="13" className="shrink-0" /> <span className="truncate">{project.source.name.replace(/^https?:\/\/(www\.)?/, "")}</span>
+                </a>
+              )}
+              <span>{project.options?.aspect}</span>
+              <span>Created {timeAgo(project.createdAt)}</span>
+              {elapsed != null && <span className="inline-flex items-center gap-1"><ClockIcon width="12" height="12" /> {working ? "Running" : "Took"} {fmtSecs(elapsed)}</span>}
+              {project.llmUsed && <span className="badge border-clay/30 bg-clay-100 text-clay-600"><SparkIcon width="11" height="11" /> AI-ranked</span>}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {working && (
+            <button onClick={() => act("cancel", () => api.cancel(project.id))} disabled={!!busy} className="btn-ghost">
+              {busy === "cancel" ? <Spinner width="16" height="16" /> : <StopIcon width="16" height="16" />} Cancel
+            </button>
+          )}
+          {["error", "canceled"].includes(project.status) && (
+            <button onClick={() => act("retry", () => api.retry(project.id))} disabled={!!busy} className="btn-primary px-5 py-2.5 text-sm">
+              {busy === "retry" ? <Spinner width="16" height="16" /> : <RefreshIcon width="16" height="16" />} Retry
+            </button>
+          )}
+          {project.status === "done" && clips.length > 0 && (
+            <>
+              <button onClick={() => setRestyle((v) => !v)} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
+                <LayersIcon width="16" height="16" /> Restyle
+              </button>
+              <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
+            </>
+          )}
+          {!working && (
+            <button
+              onClick={() => window.confirm("Delete this project and all its clips?") && act("delete", async () => { await api.remove(project.id); navigate("/projects"); })}
+              disabled={!!busy}
+              className="btn-ghost hover:border-magenta/40 hover:text-magenta"
+              title="Delete project"
+              aria-label="Delete project"
+            >
+              <TrashIcon width="16" height="16" />
+            </button>
+          )}
+        </div>
+      </div>
+      {actionError && <p className="mb-5 rounded-xl border border-magenta/30 bg-magenta-100 px-4 py-3 text-sm text-magenta">{actionError}</p>}
+
+      {/* ------------------------------------------------ processing */}
+      {working && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="min-w-0 space-y-6">
+            <div className="card animate-fade-up overflow-hidden">
+              <div className="flex flex-col gap-6 p-6 sm:flex-row sm:items-center sm:p-8">
+                <Ring pct={project.progress || 0} />
+                <div className="min-w-0 flex-1">
+                  <p className="kicker">{project.job === "rerender" ? "Restyling" : project.status === "queued" ? "Queued" : "Processing"}</p>
+                  <h2 className="mt-1.5 font-display text-2xl font-bold tracking-tight sm:text-3xl">
+                    {project.job === "rerender" ? "Restyling your clips" : project.status === "queued" ? "Waiting for a free worker" : "Forging your clips"}
+                  </h2>
+                  <p className="mt-2 flex items-center gap-2 text-[15px] text-ink-600">
+                    <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-clay" />
+                    <span className="truncate">{project.message || "Starting…"}</span>
+                  </p>
+                  <p className="mt-1 text-sm text-ink-400">
+                    {project.queuePosition
+                      ? `Position ${project.queuePosition} in the queue`
+                      : [eta(project, now), "you can close this tab, it keeps going"].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+              </div>
+              <div className="px-6 sm:px-8"><div className="progress-track"><div className="progress-fill animate-stripes" style={{ width: `${Math.max(2, project.progress || 0)}%` }} /></div></div>
+              <div className="p-6 sm:p-8"><StageTimeline stages={project.stages} /></div>
+            </div>
+
+            {clips.length > 0 && (
+              <section className="animate-fade-up">
+                <h2 className="mb-4 font-display text-lg font-bold">
+                  {clips.length} {clips.length === 1 ? "clip" : "clips"} ready so far
+                  {project.totalClips ? <span className="ml-2 text-sm font-medium text-ink-400">of {project.totalClips}</span> : null}
+                </h2>
+                <ClipGrid clips={clips} onOpen={setOpenClip} />
+              </section>
+            )}
+          </div>
+          <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+            <ActivityFeed log={project.log} live={live} />
+            <Details project={project} />
+          </aside>
+        </div>
+      )}
+
+      {/* ------------------------------------------------ error / canceled */}
+      {(project.status === "error" || (project.status === "canceled" && !clips.length)) && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="card animate-fade-up p-6 sm:p-8">
+            {project.status === "error" ? (
+              <>
+                <p className="kicker text-magenta">{project.interrupted ? "Interrupted" : "Failed"}</p>
+                <h2 className="mt-1.5 font-display text-2xl font-bold">{project.interrupted ? "The server restarted mid-job" : "Something went wrong"}</h2>
+                <p className="mt-3 text-[15px] text-ink-600">{project.error}</p>
+                <p className="mt-2 text-sm text-ink-400">Retry resumes from where it stopped. Finished steps like transcription are reused.</p>
+                {project.errorDetail && (
+                  <details className="mt-5">
+                    <summary className="cursor-pointer text-xs font-semibold text-ink-400 hover:text-ink">Technical details</summary>
+                    <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-line bg-cream-50 p-4 text-xs text-ink-500">{project.errorDetail}</pre>
+                  </details>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 className="font-display text-2xl font-bold">Canceled</h2>
+                <p className="mt-2 text-ink-500">Retry picks up where it left off.</p>
+              </>
+            )}
+          </div>
+          <aside className="space-y-6"><ActivityFeed log={project.log} live={live} /><Details project={project} /></aside>
+        </div>
+      )}
+
+      {/* ------------------------------------------------ results */}
+      {!working && restyle && project.status === "done" && <RestylePanel project={project} onDone={() => setRestyle(false)} />}
+
+      {project.status === "done" && clips.length === 0 && (
+        <div className="card mx-auto flex max-w-xl flex-col items-center p-12 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-cream-100 text-ink-400"><FilmIcon width="26" height="26" /></span>
+          <h2 className="mt-5 text-xl font-bold">No clips found</h2>
           <p className="mt-2 max-w-sm text-sm text-ink-500">
-            We couldn't find any clippable speech in this video. ReelForge works from spoken
-            content — try a video with clear narration or dialogue.
+            We couldn't find clippable speech in this video{project.nFailed ? ` (${project.nFailed} clip${project.nFailed > 1 ? "s" : ""} failed quality checks)` : ""}.
+            ReelForge works from spoken content. Try a video with clear narration or dialogue.
           </p>
-          <button onClick={onNew} className="btn-primary mt-6"><PlusIcon width="18" height="18" /> New project</button>
+          <a href="#/" className="btn-primary mt-6"><PlusIcon width="18" height="18" /> New project</a>
         </div>
       )}
 
-      {project.status === "done" && project.clips.length > 0 && (
-        <div className="animate-fade-up">
-          <div className="mb-5 flex items-end justify-between">
-            <h2 className="text-xl font-semibold">
-              {project.clips.length} {project.clips.length === 1 ? "clip" : "clips"} ready
+      {!working && clips.length > 0 && (
+        <section className="animate-fade-up">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+            <h2 className="font-display text-xl font-bold">
+              {clips.length} {clips.length === 1 ? "clip" : "clips"} ready
+              {project.nFailed > 0 && <span className="ml-2 text-sm font-medium text-ink-400">({project.nFailed} didn't pass QA)</span>}
             </h2>
-            <span className="text-sm text-ink-400">Ranked by score</span>
+            <span className="text-sm text-ink-400">Ranked by score · click a clip to preview, download or publish</span>
           </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {project.clips.map((c, i) => <ClipCard key={c.id} clip={c} index={i} onOpen={setClip} />)}
-          </div>
-        </div>
+          <ClipGrid clips={clips} onOpen={setOpenClip} />
+        </section>
       )}
 
-      <ClipModal clip={clip} onClose={() => setClip(null)} />
-    </Shell>
+      <ClipModal
+        clip={currentClip}
+        projectId={project.id}
+        onClose={() => setOpenClip(null)}
+        onPrev={clipIndex > 0 ? () => setOpenClip(clips[clipIndex - 1]) : null}
+        onNext={clipIndex >= 0 && clipIndex < clips.length - 1 ? () => setOpenClip(clips[clipIndex + 1]) : null}
+      />
+    </div>
   );
 }
