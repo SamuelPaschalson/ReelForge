@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon } from "./Icons.jsx";
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
+import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [4, 6, 8, 10, 12];  // presets may use any of these
@@ -140,7 +141,10 @@ export default function Uploader({ onCreated, preset = null }) {
   const [duration, setDuration] = useState(null);
   const [minLen, setMinLen] = useState(20);
   const [maxLen, setMaxLen] = useState(45);
-  const [watermark, setWatermark] = useState("");
+  const [wm, setWm] = useState(DEFAULT_WATERMARK);
+  const [sfx, setSfx] = useState("off");
+  const [burnCaptions, setBurnCaptions] = useState(true);
+  const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [instruction, setInstruction] = useState("");
   const [more, setMore] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -261,7 +265,7 @@ export default function Uploader({ onCreated, preset = null }) {
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : { mode: "clips", ...lengthBand }),
           brandKitId: brandKitId !== "none" ? brandKitId : undefined,
-          watermark: watermark.trim() || null,
+          ...watermarkPayload(wm), sfx, burnCaptions, normalizeAudio,
           instruction: instruction.trim() || null,
         },
         idempotencyKey: keyRef.current,
@@ -520,17 +524,17 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date and tag info from every export" />
+              <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
+              <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />
             </div>
+            <SoundPicker value={sfx} onChange={setSfx} />
+            <WatermarkPicker value={wm} onChange={setWm} />
             <div>
               <label className="label">Caption language {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}</label>
               <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={health?.languages} disabled={health && !health.llm} className="sm:max-w-xs" />
               <p className="mt-1.5 text-xs text-ink-400">Burn captions in another language, translated by AI. Subtitle files in any language are also available per clip.</p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="label">Watermark</label>
-                <input className="input" maxLength={40} value={watermark} onChange={(e) => setWatermark(e.target.value)} placeholder="@yourhandle" />
-              </div>
+            <div>
               <div>
                 <label className="label flex items-center gap-1.5">
                   <CpuIcon width="12" height="12" className="text-clay" /> AI brief {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}

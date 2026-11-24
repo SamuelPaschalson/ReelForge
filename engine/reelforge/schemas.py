@@ -143,7 +143,15 @@ class EffectsPlan(BaseModel):
     progress_bar: bool = False            # retention bar along the bottom edge
     progress_color: str = "0xFF2D7A"      # bar / waveform colour (FFmpeg 0xRRGGBB)
     fade_out: bool = True                 # soft video + audio fade at the end (no abrupt cut)
-    watermark: Optional[str] = None       # small text mark in a corner
+    watermark: Optional[str] = None       # text mark, e.g. "@handle"
+    watermark_image: Optional[str] = None # logo image path (ReelForge's or the user's)
+    watermark_position: str = "smart"     # smart | tl | tr | bl | br
+    watermark_motion: str = "static"      # static | hop (moves corner every N s: hard to crop)
+    watermark_every: float = 6.0
+    watermark_opacity: float = 0.8
+    captions: bool = True                 # burn captions in (off: clean video + .srt)
+    sfx: str = "off"                      # off | subtle | punchy (synthesised sound effects)
+    sfx_events: list[tuple[float, str]] = Field(default_factory=list)  # filled after captions
 
 
 class EditPlan(BaseModel):

@@ -510,3 +510,64 @@ def test_metadata_is_stripped_by_default():
     cand = ClipCandidate(id="clip_01", start=0, end=10, duration=10)
     assert build_plan(cand, "s.mp4").strip_metadata is True
     assert build_plan(cand, "s.mp4", strip_metadata=False).strip_metadata is False
+
+
+# ------------------------------------------------------- watermark placement
+def test_smart_watermark_avoids_captions_and_waits_for_the_hook():
+    from reelforge.stages.watermark import corner_plan
+
+    assert corner_plan("smart", "static", 6, 30, caption_alignment=2, start=2.8) == [(2.8, 30.0, "tr")]
+    assert corner_plan("smart", "static", 6, 30, caption_alignment=8)[0][2] == "br"   # captions on top
+    assert corner_plan("bl", "static", 6, 30) == [(0.0, 30.0, "bl")]
+
+
+def test_hopping_watermark_changes_corner_every_interval():
+    from reelforge.stages.watermark import corner_plan
+
+    segs = corner_plan("tl", "hop", 5, 22)
+    assert [s[2] for s in segs] == ["tl", "tr", "bl", "br", "tl"]
+    assert segs[0][:2] == (0.0, 5.0) and segs[-1][1] == 22.0
+    for a, b in zip(segs, segs[1:]):
+        assert a[1] == b[0] and a[2] != b[2]
+
+
+def test_text_watermark_is_positioned_per_segment(tmp_path):
+    plan = EditPlan(source_asset="s.mp4", in_=0, out=12,
+                    effects=EffectsPlan(watermark="@me", watermark_motion="hop", watermark_every=4))
+    build_ass([], plan, get_style("clean_lower"), tmp_path / "c.ass")
+    text = (tmp_path / "c.ass").read_text(encoding="utf-8")
+    # smart + hop with bottom captions: alternates the top corners
+    assert text.count("@me") == 3 and r"\an9" in text and r"\an7" in text
+
+
+def test_image_watermark_overlay_and_captions_off(tmp_path):
+    plan = _plan(watermark_image="logo.png", watermark_position="tr")
+    graph, _ = build_filtergraph(plan, True, "c.ass", wm_input=1)
+    assert "[1:v]scale=" in graph and "overlay=x='W-w-" in graph and "colorchannelmixer=aa=0.80" in graph
+    assert graph.index("[wmo]") < graph.index("ass=c.ass")        # captions draw over the logo
+    plan2 = EditPlan(source_asset="s.mp4", in_=0, out=5, effects=EffectsPlan(captions=False))
+    stats = build_ass(words_from("hello there friend"), plan2, get_style("clean_lower"), tmp_path / "n.ass")
+    assert stats.n_cues == 0 and "Dialogue" not in (tmp_path / "n.ass").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------- sound effects
+def test_sfx_events_are_spaced_and_whooshes_win():
+    from reelforge.stages.sfx import plan_events
+
+    assert plan_events("off", 30, True, [1, 2], [5]) == []
+    subtle = plan_events("subtle", 30, True, [1.0, 2.0], [5.0, 5.5, 12.0])
+    assert [k for _, k in subtle] == ["whoosh", "whoosh", "whoosh"]   # no pops in subtle; 5.5 too close
+    punchy = plan_events("punchy", 30, False, [1.0, 1.3, 3.0, 4.8], [5.0])
+    kinds = [k for _, k in punchy]
+    assert "pop" in kinds and (4.8, "pop") not in punchy               # collides with the 4.82s whoosh
+    times = [t for t, k in punchy if k == "pop"]
+    assert all(b - a >= 0.9 for a, b in zip(times, times[1:]))
+
+
+def test_sfx_are_mixed_under_the_voice():
+    plan = _plan(sfx="punchy")
+    plan.effects.sfx_events = [(0.05, "whoosh"), (2.0, "pop")]
+    graph, _ = build_filtergraph(plan, True, None)
+    assert "anoisesrc" in graph and "sine=f=" in graph and "adelay=2000:all=1" in graph
+    assert "amix=inputs=3:duration=first:normalize=0" in graph
+    assert graph.index("loudnorm") < graph.index("amix")

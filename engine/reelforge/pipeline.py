@@ -50,6 +50,7 @@ from .stages.select import (
     shortlist_for_llm,
 )
 from .stages.transcribe import transcribe
+from .stages.watermark import resolve_image
 from .styles import get_style, hex_to_ass, style_from_brand
 from .text import write_srt
 
@@ -148,6 +149,13 @@ def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> 
         progress_color=_progress_color(cfg),
         fade_out=cfg.fade_out,
         watermark=cfg.watermark,
+        watermark_image=resolve_image(cfg.watermark_image),
+        watermark_position=cfg.watermark_position,
+        watermark_motion=cfg.watermark_motion,
+        watermark_every=cfg.watermark_every,
+        watermark_opacity=cfg.watermark_opacity,
+        captions=cfg.burn_captions,
+        sfx=cfg.sfx,
     )
 
 
@@ -449,6 +457,12 @@ def _render_clips(
                 words = synth_words(clip_sents, lang)
             ass_path = clips_dir / f"{cand.id}.ass"
             cap = build_ass(words, plan, cap_style, ass_path, joiner="" if lang in NO_SPACE else " ")
+            if cfg.sfx in ("subtle", "punchy") and analysis.source.has_audio:
+                from .stages.sfx import plan_events
+
+                cuts = [c - plan.in_ for c in analysis.scene_cuts if plan.in_ < c < plan.out]
+                plan.effects.sfx_events = plan_events(cfg.sfx, plan.duration, bool(plan.effects.hook_title),
+                                                      cap.cue_starts or [], cuts)
 
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=analysis.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"))

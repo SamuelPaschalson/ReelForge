@@ -137,9 +137,11 @@ function Details({ project, languages }) {
       ? [["Made", "Sequential parts"], ["Part length", `about ${Math.floor(o.partLen / 60)}:${String(o.partLen % 60).padStart(2, "0")}`], ["Part numbers", o.partLabel === false ? "Off" : "On"]]
       : [["Clips requested", o.n], ["Clip length", o.minLen ? `${o.minLen} to ${o.maxLen} seconds` : "Auto"]]),
     ["Metadata", o.cleanMetadata === false ? "Kept" : "Cleaned"],
+    ["Watermark", { reelforge: "ReelForge", text: o.watermark ? `“${o.watermark}”` : "Text", logo: "Your logo" }[o.watermarkMode || (o.watermark ? "text" : "")] || "None"],
+    ["Sound effects", { subtle: "Subtle", punchy: "Punchy" }[o.sfx] || "Off"],
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
-    ["Effects", [o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.watermark && `Watermark ${o.watermark}`].filter(Boolean).join(" · ") || "None"],
+    ["Effects", [o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.burnCaptions === false && "No captions"].filter(Boolean).join(" · ") || "None"],
   ];
   if (o.captionLang) rows.push(["Captions in", languages?.[o.captionLang] || o.captionLang]);
   if (o.instruction) rows.push(["AI brief", `“${o.instruction}”`]);
@@ -169,17 +171,20 @@ function RestylePanel({ project, onDone, workspace }) {
   const [trimSilence, setTrimSilence] = useState(o.trimSilence !== false);
   const [denoise, setDenoise] = useState(!!o.denoise);
   const [captionLang, setCaptionLang] = useState(o.captionLang || "");
+  const [sfx, setSfx] = useState(o.sfx || "off");
+  const [burnCaptions, setBurnCaptions] = useState(o.burnCaptions !== false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
     || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false)
-    || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || captionLang !== (o.captionLang || "");
+    || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || captionLang !== (o.captionLang || "")
+    || sfx !== (o.sfx || "off") || burnCaptions !== (o.burnCaptions !== false);
 
   async function go() {
     setBusy(true);
     setError(null);
     try {
-      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null });
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null, sfx, burnCaptions });
       onDone();
     } catch (e) {
       setError(e.message);
@@ -211,8 +216,13 @@ function RestylePanel({ project, onDone, workspace }) {
             <button onClick={() => setFadeOut((v) => !v)} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`}>Fade out</button>
             <button onClick={() => setTrimSilence((v) => !v)} className={`chip ${trimSilence ? "chip-on" : "chip-off"}`}>Trim dead air</button>
             <button onClick={() => setDenoise((v) => !v)} className={`chip ${denoise ? "chip-on" : "chip-off"}`}>Reduce noise</button>
+            <button onClick={() => setBurnCaptions((v) => !v)} className={`chip ${burnCaptions ? "chip-on" : "chip-off"}`}>Captions</button>
           </div>
         </div>
+      </div>
+      <div className="mt-5">
+        <p className="label">Sound effects</p>
+        <div className="flex flex-wrap gap-2">{chips([["off", "Off"], ["subtle", "Subtle"], ["punchy", "Punchy"]], sfx, setSfx)}</div>
       </div>
       <div className="mt-5 max-w-sm">
         <p className="label">Caption language {workspace && !workspace.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}</p>

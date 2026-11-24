@@ -52,7 +52,10 @@ def _apply_brand(cfg: Config, brand_kit: str | None) -> None:
 
 def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_title,
                        progress_bar, watermark, fade=None, denoise=None, trim=None,
-                       caption_lang=None, part_label=None, clean_meta=None) -> None:
+                       caption_lang=None, part_label=None, clean_meta=None, wm=None) -> None:
+    for key, value in (wm or {}).items():  # watermark / captions / loudness options
+        if value is not None:
+            setattr(cfg, key, value)
     if part_label is not None:
         cfg.part_label = part_label
     if clean_meta is not None:
@@ -77,6 +80,26 @@ def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_ti
         cfg.progress_bar = progress_bar
     if watermark is not None:
         cfg.watermark = watermark or None
+
+
+def _wm(image, position, motion, every, opacity, captions, normalize, sfx=None) -> dict:
+    if sfx is not None and sfx not in {"off", "subtle", "punchy"}:
+        raise typer.BadParameter("--sfx must be off|subtle|punchy")
+    if position is not None and position not in {"smart", "tl", "tr", "bl", "br"}:
+        raise typer.BadParameter("--wm-position must be smart|tl|tr|bl|br")
+    if motion is not None and motion not in {"static", "hop"}:
+        raise typer.BadParameter("--wm-motion must be static|hop")
+    return {
+        # None = not given (keep); "" or "none" = remove the image mark
+        "watermark_image": None if image is None else ("" if image in ("", "none") else image),
+        "watermark_position": position,
+        "watermark_motion": motion,
+        "watermark_every": None if every is None else max(2.0, min(60.0, every)),
+        "watermark_opacity": None if opacity is None else max(0.1, min(1.0, opacity)),
+        "burn_captions": captions,
+        "normalize_audio": normalize,
+        "sfx": sfx,
+    }
 
 
 @app.command()
@@ -106,6 +129,14 @@ def run(
     part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
     part_label: bool = typer.Option(None, "--part-label/--no-part-label", help="'Part 1 of 4' card on each part"),
     clean_meta: bool = typer.Option(None, "--clean-meta/--keep-meta", help="Strip source metadata (default on)"),
+    watermark_image: str = typer.Option(None, "--watermark-image", help="'reelforge' or a logo image path"),
+    wm_position: str = typer.Option(None, "--wm-position", help="smart|tl|tr|bl|br"),
+    wm_motion: str = typer.Option(None, "--wm-motion", help="static|hop"),
+    wm_every: float = typer.Option(None, "--wm-every", help="Seconds between hops"),
+    wm_opacity: float = typer.Option(None, "--wm-opacity", help="0.1-1.0"),
+    captions: bool = typer.Option(None, "--captions/--no-captions", help="Burn captions in (default on)"),
+    normalize: bool = typer.Option(None, "--normalize/--no-normalize", help="Loudness normalisation (default on)"),
+    sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
     project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
@@ -134,7 +165,8 @@ def run(
     if part_max:
         cfg.part_max_s = part_max
     _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
-                       denoise, trim, caption_lang, part_label, clean_meta)
+                       denoise, trim, caption_lang, part_label, clean_meta,
+                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
     _apply_brand(cfg, brand_kit)
 
     from .pipeline import run_pipeline
@@ -166,13 +198,22 @@ def rerender(
     caption_lang: str = typer.Option(None, "--caption-lang", help="Language code, or 'original'"),
     part_label: bool = typer.Option(None, "--part-label/--no-part-label"),
     clean_meta: bool = typer.Option(None, "--clean-meta/--keep-meta"),
+    watermark_image: str = typer.Option(None, "--watermark-image"),
+    wm_position: str = typer.Option(None, "--wm-position"),
+    wm_motion: str = typer.Option(None, "--wm-motion"),
+    wm_every: float = typer.Option(None, "--wm-every"),
+    wm_opacity: float = typer.Option(None, "--wm-opacity"),
+    captions: bool = typer.Option(None, "--captions/--no-captions"),
+    normalize: bool = typer.Option(None, "--normalize/--no-normalize"),
+    sfx: str = typer.Option(None, "--sfx"),
     clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
     debug: bool = typer.Option(False, "--debug"),
 ):
     """Re-render selected clips with new options, no re-transcription."""
     cfg = Config.from_env()
     _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
-                       denoise, trim, caption_lang, part_label, clean_meta)
+                       denoise, trim, caption_lang, part_label, clean_meta,
+                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
     _apply_brand(cfg, brand_kit)
     from .pipeline import rerender_project
 

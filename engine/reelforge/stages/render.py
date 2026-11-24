@@ -84,6 +84,7 @@ def build_filtergraph(
     plan: EditPlan,
     has_audio: bool,
     ass_name: str | None,
+    wm_input: int | None = None,
 ) -> tuple[str, bool]:
     """Return (filter_complex, has_audio_out). Video ends at [v], audio at [a]."""
     W, H = plan.out_w, plan.out_h
@@ -102,13 +103,19 @@ def build_filtergraph(
         if plan.effects.fade_out:
             fo = fade_out_s(dur)
             afade = f",afade=t=in:st=0:d={FADE_IN_S},afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
-        if plan.audio.normalize_lufs is not None:
-            parts.append(
-                f"{chain}loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11,"
-                f"aresample=48000{afade}[a]"
-            )
+        body = (f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11,aresample=48000"
+                if plan.audio.normalize_lufs is not None else "aresample=48000")
+        fx_events = plan.effects.sfx_events if plan.effects.sfx in ("subtle", "punchy") else []
+        if fx_events:
+            from .sfx import LEVELS, filter_parts
+
+            parts.append(f"{chain}{body},aformat=sample_rates=48000:channel_layouts=stereo[am]")
+            sfx_parts, labels = filter_parts(fx_events, LEVELS[plan.effects.sfx])
+            parts.extend(sfx_parts)
+            parts.append(f"[am]{''.join(labels)}amix=inputs={len(labels) + 1}:duration=first:normalize=0"
+                         f"{afade}[a]")
         else:
-            parts.append(f"{chain}aresample=48000{afade}[a]")
+            parts.append(f"{chain}{body}{afade}[a]")
         audio_label = "[a]"
 
     if plan.layout == "audio":
@@ -171,6 +178,23 @@ def build_filtergraph(
         parts.append(f"color=c={plan.effects.progress_color}:s={W}x{bar_h}:r=30:d={dur:.3f}[bar]")
         parts.append(f"{current}[bar]overlay=x='-w+W*t/{dur:.3f}':y=H-h:eof_action=pass[pb]")
         current = "[pb]"
+    fx = plan.effects
+    if wm_input is not None and fx.watermark_image:
+        from .watermark import corner_plan, margins, piecewise
+
+        portrait = H > W
+        mw, mh = round((0.26 if portrait else 0.14) * W), round((0.06 if portrait else 0.09) * H)
+        side, top, bottom = margins(W, H)
+        start = min(fx.hook_title_s, dur) if (fx.hook_title and fx.watermark_position == "smart") else 0.0
+        segs = corner_plan(fx.watermark_position, fx.watermark_motion, fx.watermark_every, dur, 2, start)
+        if segs:
+            op = max(0.1, min(1.0, fx.watermark_opacity))
+            xe = piecewise(segs, lambda c: side if c in ("tl", "bl") else f"W-w-{side}")
+            ye = piecewise(segs, lambda c: top if c in ("tl", "tr") else f"H-h-{bottom}")
+            parts.append(f"[{wm_input}:v]scale=w={mw}:h={mh}:force_original_aspect_ratio=decrease,"
+                         f"format=rgba,colorchannelmixer=aa={op:.2f}[wm]")
+            parts.append(f"{current}[wm]overlay=x='{xe}':y='{ye}':enable='gte(t,{segs[0][0]:.3f})':eof_action=repeat[wmo]")
+            current = "[wmo]"
     # Fade AFTER captions so text fades with the picture (no floating captions).
     tail = f"ass={ass_name}" if ass_name else "null"
     if plan.effects.fade_out:
@@ -193,13 +217,15 @@ def render_clip(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     duration = max(0.05, plan.duration)
-    graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None)
+    wm = plan.effects.watermark_image if plan.effects.watermark_image and Path(plan.effects.watermark_image).exists() else None
+    graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None)
 
     tmp = out_path.with_name(out_path.stem + ".part.mp4")
     cmd = [
         ffmpeg_bin(), "-y", "-v", "error",
         "-ss", f"{plan.in_:.3f}",
         "-i", plan.source_asset,
+        *(["-i", str(Path(wm).resolve())] if wm else []),
         "-t", f"{duration:.3f}",
         "-filter_complex", graph,
         "-map", "[v]",

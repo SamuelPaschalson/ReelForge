@@ -35,6 +35,7 @@ class CaptionStats:
     max_lines: int = 0
     fits: bool = True
     shrunk_cues: int = 0
+    cue_starts: list = None  # clip-local start time of each caption line (sound effects)
 
 
 @dataclass
@@ -151,7 +152,7 @@ def build_ass(
 
     title_px = max(14, int(round(0.042 * H if H >= W else 0.055 * H)))
     title_margin = int(round(0.10 * H if H > W else 0.06 * H))
-    mark_px = max(10, int(round(0.022 * H)))
+    mark_px = max(12, int(round((0.026 if H > W else 0.032) * H)))
 
     header = (
         "[Script Info]\n"
@@ -184,10 +185,10 @@ def build_ass(
     def dialogue(start: float, end: float, text: str, layer: int = 0, style_name: str = "Default") -> str:
         return f"Dialogue: {layer},{ass_ts(start)},{ass_ts(end)},{style_name},,0,0,0,,{text}\n"
 
-    stats = CaptionStats()
+    stats = CaptionStats(cue_starts=[])
     lines = [header]
 
-    for cue in group_cues(local, style):
+    for cue in (group_cues(local, style) if plan.effects.captions else []):
         raw = joiner.join(w.text.strip() for w in cue.words).strip()
         if not raw:
             continue
@@ -207,6 +208,7 @@ def build_ass(
         if n_lines > style.max_lines + 1:
             stats.fits = False
         stats.n_cues += 1
+        stats.cue_starts.append(round(cue.start, 3))
 
         if style.animation == "karaoke":
             ws = cue.words
@@ -238,7 +240,19 @@ def build_ass(
             layer=2, style_name="Hook",
         ))
     if fx.watermark:
-        lines.append(dialogue(0.0, duration, escape(fx.watermark.strip())[:40], layer=1, style_name="Mark"))
+        from .watermark import ass_anchor, corner_plan
+
+        # Smart placement waits for the hook title to clear the top of the frame.
+        start = min(fx.hook_title_s, duration) if (fx.hook_title and fx.watermark_position == "smart") else 0.0
+        segs = corner_plan(fx.watermark_position, fx.watermark_motion, fx.watermark_every,
+                           duration, style.alignment, start)
+        alpha = f"{round((1 - max(0.1, min(1.0, fx.watermark_opacity))) * 255):02X}"
+        text = escape(fx.watermark.strip())[:40]
+        for t0, t1, corner in segs:
+            an, x, y = ass_anchor(corner, W, H)
+            fad = r"\fad(250,250)" if fx.watermark_motion == "hop" or t0 > 0 else ""
+            lines.append(dialogue(t0, t1, rf"{{\an{an}\pos({x},{y})\alpha&H{alpha}&{fad}}}" + text,
+                                  layer=1, style_name="Mark"))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("".join(lines), encoding="utf-8")

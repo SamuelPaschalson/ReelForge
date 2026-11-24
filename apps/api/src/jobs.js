@@ -13,7 +13,7 @@ import path from "node:path";
 import readline from "node:readline";
 
 import { config } from "./config.js";
-import { ENGINE_DIR, PROJECTS_DIR, PYTHON_BIN } from "./paths.js";
+import { DATA_DIR, ENGINE_DIR, PROJECTS_DIR, PYTHON_BIN } from "./paths.js";
 import { friendly, overallPct, parseLine } from "./progress.js";
 import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
@@ -27,7 +27,7 @@ function engineArgs(project) {
   const { id, source, options: o } = project;
   if (project.job === "rerender") {
     const args = ["-m", "reelforge", "rerender", path.join(PROJECTS_DIR, id)];
-    pushRenderOpts(args, o);
+    pushRenderOpts(args, o, project.ownerId);
     return args;
   }
   const args = [
@@ -45,11 +45,21 @@ function engineArgs(project) {
     args.push("--mode", "parts", "--part-len", String(o.partLen || 300));
     if (o.partMax) args.push("--part-max", String(o.partMax));
   }
-  pushRenderOpts(args, o);
+  pushRenderOpts(args, o, project.ownerId);
   return args;
 }
 
-function pushRenderOpts(args, o) {
+function pushRenderOpts(args, o, ownerId) {
+  // Watermark: our logo, the owner's uploaded logo, or text (else none).
+  const mode = o.watermarkMode || (o.watermark ? "text" : "none");
+  const logoPath = mode === "logo" && o.watermarkLogo && /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp)$/.test(o.watermarkLogo)
+    ? path.join(DATA_DIR, "logos", String(ownerId), o.watermarkLogo) : null;
+  args.push("--watermark-image", mode === "reelforge" ? "reelforge" : logoPath && fs.existsSync(logoPath) ? logoPath : "none");
+  args.push("--wm-position", o.watermarkPosition || "smart", "--wm-motion", o.watermarkMotion || "static");
+  args.push("--wm-every", String(o.watermarkEvery || 6), "--wm-opacity", String(o.watermarkOpacity || 0.8));
+  args.push(o.burnCaptions === false ? "--no-captions" : "--captions");
+  args.push(o.normalizeAudio === false ? "--no-normalize" : "--normalize");
+  args.push("--sfx", o.sfx || "off");
   args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
   args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");
@@ -59,7 +69,7 @@ function pushRenderOpts(args, o) {
   args.push("--caption-lang", o.captionLang || "original");
   args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
   args.push(o.partLabel === false ? "--no-part-label" : "--part-label");
-  if (o.watermark) args.push("--watermark", o.watermark);
+  args.push("--watermark", mode === "text" && o.watermark ? o.watermark : "");
   if (o.brandKit && typeof o.brandKit === "object") args.push("--brand-kit", JSON.stringify(o.brandKit));
 }
 

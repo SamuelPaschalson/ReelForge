@@ -82,6 +82,13 @@ class Config:
     hook_title: bool = True               # title card over the opening seconds
     progress_bar: bool = False
     watermark: str | None = None
+    watermark_image: str | None = None     # "reelforge" (our logo) or a path to the user's logo
+    watermark_position: str = "smart"
+    watermark_motion: str = "static"
+    watermark_every: float = 6.0
+    watermark_opacity: float = 0.8
+    burn_captions: bool = True
+    sfx: str = "off"                       # off | subtle | punchy
     brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)
     fade_out: bool = True                  # end every clip with a short fade instead of a hard cut
     denoise: bool = False                  # background-noise reduction (FFmpeg afftdn)

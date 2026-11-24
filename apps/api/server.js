@@ -75,6 +75,10 @@ function parseOptions(body, plan) {
     trimSilence: boolOf(b.trimSilence, true),
     captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
     cleanMetadata: boolOf(b.cleanMetadata, true),
+    burnCaptions: boolOf(b.burnCaptions, true),
+    normalizeAudio: boolOf(b.normalizeAudio, true),
+    sfx: ["off", "subtle", "punchy"].includes(b.sfx) ? b.sfx : "off",
+    ...watermarkOptions(b),
     ...clipLength(b),
     ...partsOptions(b, boolOf),
     watermark: typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) || null : null,
@@ -94,6 +98,27 @@ function clipLength(b) {
   min = Math.round(Math.min(175, Math.max(5, min)));
   max = Math.round(Math.min(180, Math.max(min + 3, max)));
   return { minLen: min, maxLen: max };
+}
+
+// Watermark: none | reelforge (our logo) | text (e.g. @handle) | logo (the
+// user's uploaded image), placed smart or in a corner, static or hopping.
+const LOGO_ID_RE = /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp)$/;
+function watermarkOptions(b) {
+  const text = typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) : "";
+  let mode = ["none", "reelforge", "text", "logo"].includes(b.watermarkMode) ? b.watermarkMode : text ? "text" : "none";
+  const logo = typeof b.watermarkLogo === "string" && LOGO_ID_RE.test(b.watermarkLogo) ? b.watermarkLogo : null;
+  if (mode === "text" && !text) mode = "none";
+  if (mode === "logo" && !logo) mode = "none";
+  const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Math.min(hi, Math.max(lo, Number(v))) : d);
+  return {
+    watermarkMode: mode,
+    watermark: mode === "text" ? text : null,
+    watermarkLogo: mode === "logo" ? logo : null,
+    watermarkPosition: ["smart", "tl", "tr", "bl", "br"].includes(b.watermarkPosition) ? b.watermarkPosition : "smart",
+    watermarkMotion: b.watermarkMotion === "hop" ? "hop" : "static",
+    watermarkEvery: Math.round(num(b.watermarkEvery, 2, 60, 6)),
+    watermarkOpacity: Math.round(num(b.watermarkOpacity, 0.1, 1, 0.8) * 100) / 100,
+  };
 }
 
 // "Split into parts": the whole video as Part 1..N of about partLen seconds,
@@ -123,7 +148,7 @@ async function applyBrandKit(options, ownerId, kitId) {
   options.brandKitId = kit.id;
   options.brandKitName = kit.name;
   if (c.preset) options.captionStyle = c.preset;
-  if (c.watermark) options.watermark = c.watermark;
+  if (c.watermark) Object.assign(options, { watermark: c.watermark, watermarkMode: "text" });
   if (typeof c.progressBar === "boolean") options.progressBar = c.progressBar;
   if (typeof c.hookTitle === "boolean") options.hookTitle = c.hookTitle;
   return options;
@@ -454,6 +479,38 @@ app.delete("/api/projects/:id", wrap(async (req, res) => {
   jobs.cancel(p.id);
   deleteProjectFiles(p);
   res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------- watermark logos
+// Users upload their own logo (PNG/JPEG/WebP, max 2 MB). The file type is
+// checked from its bytes, never trusted from the name, and stored per owner.
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+const LOGO_DIR = path.join(DATA_DIR, "logos");
+function sniffImage(buf) {
+  if (buf.length > 8 && buf[0] === 0x89 && buf.toString("ascii", 1, 4) === "PNG") return "png";
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
+  if (buf.length > 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return "webp";
+  return null;
+}
+app.post("/api/watermark/logo", (req, res, next) => logoUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Logos can be up to 2 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  if (!req.file) throw new HttpError(400, "Choose an image.");
+  const ext = sniffImage(req.file.buffer);
+  if (!ext) throw new HttpError(400, "Use a PNG, JPG or WebP image. PNG with transparency looks best.");
+  const dir = path.join(LOGO_DIR, req.user.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const id = `${nanoid(16)}.${ext}`;
+  fs.writeFileSync(path.join(dir, id), req.file.buffer);
+  res.status(201).json({ id, url: `/api/watermark/logo/${id}` });
+}));
+app.get("/api/watermark/logo/:id", wrap(async (req, res) => {
+  if (!LOGO_ID_RE.test(req.params.id)) throw new HttpError(404, "Not found");
+  const file = path.join(LOGO_DIR, req.user.id, req.params.id);
+  if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
+  res.set("Cache-Control", "private, max-age=86400");
+  res.sendFile(file);
 }));
 
 // ---------------------------------------------------------------- clip files
