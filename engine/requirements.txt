@@ -1,0 +1,7 @@
+# Core Clip Engine — dependencies needed for the current build (ingest + transcribe).
+# Later stages add: silero-vad, scenedetect, opencv-python (and optionally mediapipe).
+
+faster-whisper>=1.1.0     # local CPU transcription (CTranslate2, no Torch)
+yt-dlp>=2024.8.0          # URL ingestion
+pydantic>=2.6             # typed stage contracts
+typer>=0.12               # CLI

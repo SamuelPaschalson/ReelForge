@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node (later)
+node_modules/
+dist/
+.next/
+
+# Engine outputs & models
+out/
+/models/
+*.wav
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.m4v
+*.srt
+*.ass
+!docs/**
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+tool.txt
