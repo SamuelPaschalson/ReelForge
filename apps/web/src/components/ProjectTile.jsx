@@ -69,7 +69,7 @@ export default function ProjectTile({ p, index = 0, onDeleted }) {
     >
       <a
         href={`#/p/${p.id}`}
-        className={`block overflow-hidden rounded-[20px] border bg-white shadow-soft ring-1 ring-transparent transition duration-300 hover:-translate-y-1 hover:shadow-lift hover:ring-clay/20 ${failed ? "border-magenta/25" : "border-line"}`}
+        className={`block overflow-hidden rounded-[20px] border bg-white shadow-soft ring-1 ring-transparent transition duration-300 hover:shadow-lift hover:ring-clay/20 ${failed ? "border-magenta/25" : "border-line"}`}
       >
         <div className="relative aspect-video overflow-hidden bg-night">
           {p.thumbUrl ? (

@@ -64,7 +64,7 @@ export default function AuthModal() {
           {google && (
             <>
               <a href={`/api/auth/google?next=${encodeURIComponent(here)}`}
-                className="flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 font-semibold text-ink shadow-soft transition hover:-translate-y-0.5">
+                className="flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 font-semibold text-ink shadow-soft transition">
                 <GoogleG size={20} /> Continue with Google
               </a>
               <div className="my-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-ink-400">

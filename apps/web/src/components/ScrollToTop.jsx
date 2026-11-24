@@ -49,7 +49,7 @@ export default function ScrollToTop() {
       onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
       aria-label="Scroll to top"
       title="Back to top"
-      className={`group fixed bottom-5 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-night text-cream-50 shadow-lift ring-1 ring-white/10 transition-all duration-300 hover:-translate-y-1 sm:bottom-8 sm:right-8 ${
+      className={`group fixed bottom-5 right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-night text-cream-50 shadow-lift ring-1 ring-white/10 transition-all duration-300 sm:bottom-8 sm:right-8 ${
         visible && !covered ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
       }`}
     >

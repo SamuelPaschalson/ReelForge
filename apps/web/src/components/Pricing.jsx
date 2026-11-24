@@ -36,7 +36,7 @@ export default function Pricing({ onStart }) {
       <div className="mx-auto mt-12 grid max-w-6xl items-stretch gap-5 lg:grid-cols-3">
         {PLANS.map((p, i) => (
           <Reveal key={p.id} delay={i * 80}>
-            <div className={`relative flex h-full flex-col rounded-xl3 p-8 transition duration-300 hover:-translate-y-1 ${p.featured ? "bg-night text-cream-50 shadow-lift ring-1 ring-clay/40" : "border border-line bg-paper shadow-soft"}`}>
+            <div className={`relative flex h-full flex-col rounded-xl3 p-8 transition duration-300 ${p.featured ? "bg-night text-cream-50 shadow-lift ring-1 ring-clay/40" : "border border-line bg-paper shadow-soft"}`}>
               {p.featured && <span className="absolute -top-3 left-8 rounded-full bg-gradient-to-r from-magenta to-honey px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">Most popular</span>}
               <h3 className="font-hero text-2xl font-bold">{p.name}</h3>
               <p className={`mt-1 text-sm ${p.featured ? "text-cream-100/60" : "text-ink-500"}`}>{p.blurb}</p>

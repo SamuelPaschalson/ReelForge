@@ -132,7 +132,7 @@ export default function AnalyticsView() {
             ) : (
               <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
                 {data.topClips.map((c) => (
-                  <a key={`${c.projectId}-${c.clipId}`} href={`#/p/${c.projectId}`} className="group block overflow-hidden rounded-xl2 border border-line bg-cream-100 transition hover:-translate-y-1 hover:shadow-lift">
+                  <a key={`${c.projectId}-${c.clipId}`} href={`#/p/${c.projectId}`} className="group block overflow-hidden rounded-xl2 border border-line bg-cream-100 transition hover:shadow-lift">
                     <div className="relative aspect-[9/16]">
                       {c.thumbUrl ? <img src={withToken(c.thumbUrl)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-ink-400"><FilmIcon width="22" height="22" /></div>}
                       <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-bold text-white">Score {c.score}</span>

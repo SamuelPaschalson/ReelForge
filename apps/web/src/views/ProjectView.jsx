@@ -13,7 +13,7 @@ import ConfirmAction from "../components/ConfirmAction.jsx";
 function RetryButton({ onClick, busy, disabled, big = false }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-clay via-[#8b4dff] to-magenta font-bold text-white shadow-clay transition hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-14px_rgba(255,45,122,0.7)] active:scale-95 disabled:opacity-70 ${big ? "px-6 py-3 text-[15px]" : "px-5 py-2.5 text-sm"}`}>
+      className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-clay via-[#8b4dff] to-magenta font-bold text-white shadow-clay transition hover:shadow-[0_18px_40px_-14px_rgba(255,45,122,0.7)] active:scale-95 disabled:opacity-70 ${big ? "px-6 py-3 text-[15px]" : "px-5 py-2.5 text-sm"}`}>
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-white/25 opacity-0 transition-all duration-700 group-hover:left-[110%] group-hover:opacity-100" />
       <RefreshIcon width={big ? 18 : 16} height={big ? 18 : 16} className={`transition-transform duration-500 ${busy ? "animate-spin" : "group-hover:-rotate-180"}`} />
       {busy ? "Restarting…" : "Try again"}
@@ -400,7 +400,7 @@ export default function ProjectView({ projectId }) {
             onConfirm={() => act("delete", async () => { await api.remove(project.id); navigate("/projects"); })}
             busy={busy === "delete"}
             ariaLabel="Delete project"
-            buttonClass="grid h-11 w-11 place-items-center rounded-full border border-line bg-white text-ink-500 shadow-soft transition hover:-translate-y-0.5 hover:border-magenta/40 hover:bg-magenta-100/60 hover:text-magenta active:scale-95"
+            buttonClass="grid h-11 w-11 place-items-center rounded-full border border-line bg-white text-ink-500 shadow-soft transition hover:border-magenta/40 hover:bg-magenta-100/60 hover:text-magenta active:scale-95"
           >
             {busy !== "delete" && <TrashIcon width="17" height="17" />}
           </ConfirmAction>

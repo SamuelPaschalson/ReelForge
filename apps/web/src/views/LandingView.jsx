@@ -104,7 +104,7 @@ function PlatformStrip() {
       <div className="mx-auto mt-6 grid max-w-5xl grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {PLATFORMS.map(([name, platform, kind], i) => (
           <Reveal key={name} delay={i * 60}>
-            <div className="group flex items-center gap-3 rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">
+            <div className="group flex items-center gap-3 rounded-2xl border border-line bg-paper px-4 py-3.5 shadow-soft transition hover:shadow-lift">
               <PlatformIcon platform={platform} size={42} className="transition group-hover:scale-105" />
               <div className="min-w-0">
                 <p className="truncate font-display text-[15px] font-bold leading-tight">{name}</p>

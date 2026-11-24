@@ -133,7 +133,7 @@ export default function NotFoundView({ path = "" }) {
 
       <div className="wrap mt-8 grid gap-4 sm:grid-cols-3">
         {links.map(({ to, Icon, title, body, key }) => (
-          <a key={to} href={`#${to}`} className="card group flex items-start gap-4 p-5 transition hover:-translate-y-1 hover:shadow-lift">
+          <a key={to} href={`#${to}`} className="card group flex items-start gap-4 p-5 transition hover:shadow-lift">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-clay-100 text-clay transition group-hover:bg-clay group-hover:text-white">
               <Icon width="20" height="20" />
             </span>

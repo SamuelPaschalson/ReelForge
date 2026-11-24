@@ -112,7 +112,7 @@ export default function AuthView({ mode = "login", params }) {
           {google && (
             <>
               <a href={`/api/auth/google?next=${encodeURIComponent(next)}`}
-                className="mt-8 flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 font-semibold text-ink shadow-soft transition hover:-translate-y-0.5 hover:border-ink-400/40">
+                className="mt-8 flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 font-semibold text-ink shadow-soft transition hover:border-ink-400/40">
                 <GoogleG size={20} /> Continue with Google
               </a>
               <div className="my-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-ink-400">

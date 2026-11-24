@@ -15,7 +15,7 @@ export default function ClipCard({ clip, index, onOpen }) {
   const score = clip.score != null ? Math.round(clip.score * 100) : null;
   return (
     <div
-      className="group relative animate-pop-in self-start overflow-hidden rounded-xl2 border border-line bg-cream-100 shadow-soft transition hover:-translate-y-1 hover:shadow-lift"
+      className="group relative animate-pop-in self-start overflow-hidden rounded-xl2 border border-line bg-cream-100 shadow-soft transition hover:shadow-lift"
       style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
     >
       <button onClick={() => onOpen(clip)} className={`block w-full ${ASPECT_CLASS[clip.aspect] || "aspect-[9/16]"}`}>

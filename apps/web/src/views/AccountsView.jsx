@@ -14,7 +14,7 @@ const PROVIDER_INFO = {
 function ProviderCard({ p, count, isAdmin, adminPath, index }) {
   const info = PROVIDER_INFO[p.id] || { platforms: [p.id], title: p.label, blurb: "" };
   return (
-    <div className="card flex animate-fade-up flex-col p-6 transition hover:-translate-y-0.5 hover:shadow-lift" style={{ animationDelay: `${index * 70}ms` }}>
+    <div className="card flex animate-fade-up flex-col p-6 transition hover:shadow-lift" style={{ animationDelay: `${index * 70}ms` }}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex -space-x-2">
           {info.platforms.map((pl) => <PlatformIcon key={pl} platform={pl} size={48} className="ring-4 ring-paper" />)}
