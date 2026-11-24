@@ -109,7 +109,7 @@ export default function AccountsView({ params }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{a.name} {a.handle && <span className="font-normal text-ink-400">{a.handle}</span>}</p>
                     {a.status === "ok" ? (
-                      <p className="flex items-center gap-1.5 text-xs text-ink-400"><span className="h-1.5 w-1.5 rounded-full bg-pine" /> Healthy · connected {timeAgo(a.createdAt)}</p>
+                      <p className="flex items-center gap-1.5 text-xs text-ink-400"><CheckIcon width="13" height="13" className="text-pine" /> Healthy · connected {timeAgo(a.createdAt)}</p>
                     ) : (
                       <p className="text-xs text-magenta">Needs attention: {a.statusMessage || "reconnect to fix"}</p>
                     )}

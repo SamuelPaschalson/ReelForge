@@ -28,7 +28,8 @@ export function sanitizeKit(input = {}) {
   const out = {};
   const color = (key) => {
     if (k[key] === undefined || k[key] === null || k[key] === "") return;
-    if (!HEX.test(String(k[key]))) throw new ProductError(400, `${key} must be a colour like #FF2D7A.`);
+    if (String(k[key]).toLowerCase() === "none") { out[key] = "none"; return; } // transparent swatch
+    if (!HEX.test(String(k[key]))) throw new ProductError(400, `${key} must be a colour like #FF2D7A, or none.`);
     out[key] = String(k[key]).toUpperCase();
   };
   if (k.preset !== undefined) {
@@ -58,6 +59,24 @@ export function sanitizeKit(input = {}) {
   if (k.watermark !== undefined && k.watermark !== null) {
     out.watermark = String(k.watermark).trim().slice(0, 40) || undefined;
   }
+  // Watermark (same options as a project: none | reelforge | text | logo).
+  if (k.watermarkMode !== undefined) {
+    if (!["none", "reelforge", "text", "logo"].includes(k.watermarkMode)) throw new ProductError(400, "Unknown watermark type.");
+    out.watermarkMode = k.watermarkMode;
+  }
+  if (k.watermarkLogo !== undefined && k.watermarkLogo !== null) {
+    if (!/^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp)$/.test(String(k.watermarkLogo))) throw new ProductError(400, "Upload the logo again.");
+    out.watermarkLogo = String(k.watermarkLogo);
+  }
+  if (k.watermarkPosition !== undefined) {
+    if (!["smart", "tl", "tr", "bl", "br"].includes(k.watermarkPosition)) throw new ProductError(400, "Unknown watermark position.");
+    out.watermarkPosition = k.watermarkPosition;
+  }
+  if (k.watermarkMotion !== undefined) out.watermarkMotion = k.watermarkMotion === "hop" ? "hop" : "static";
+  if (k.watermarkEvery !== undefined) out.watermarkEvery = Math.round(Math.min(60, Math.max(2, Number(k.watermarkEvery) || 6)));
+  if (k.watermarkOpacity !== undefined) out.watermarkOpacity = Math.round(Math.min(1, Math.max(0.1, Number(k.watermarkOpacity) || 0.8)) * 100) / 100;
+  if (out.watermarkMode === "text" && !out.watermark) out.watermarkMode = "none";
+  if (out.watermarkMode === "logo" && !out.watermarkLogo) out.watermarkMode = "none";
   return out;
 }
 

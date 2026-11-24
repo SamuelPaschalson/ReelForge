@@ -53,3 +53,20 @@ test("analytics: totals, per-platform publishing and daily series", () => {
   assert.equal(a.series.at(-1).clips, 2);
   assert.equal(a.topClips[0].score, 90);
 });
+
+test("brand kits accept a transparent (none) colour and a full watermark", async () => {
+  const { sanitizeKit } = await import("../src/product.js");
+  const k = sanitizeKit({
+    outlineColor: "none", textColor: "#ffffff", progressColor: "NONE",
+    watermarkMode: "logo", watermarkLogo: "AbCdEfGhIjKl1234.png", watermarkPosition: "br",
+    watermarkMotion: "hop", watermarkEvery: 99, watermarkOpacity: 0.05,
+  });
+  assert.equal(k.outlineColor, "none");
+  assert.equal(k.progressColor, "none");
+  assert.equal(k.textColor, "#FFFFFF");
+  assert.equal(k.watermarkMode, "logo");
+  assert.equal(k.watermarkEvery, 60);
+  assert.equal(k.watermarkOpacity, 0.1);
+  assert.throws(() => sanitizeKit({ watermarkLogo: "../../etc/passwd" }));
+  assert.equal(sanitizeKit({ watermarkMode: "logo" }).watermarkMode, "none"); // no logo uploaded
+});

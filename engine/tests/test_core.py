@@ -571,3 +571,27 @@ def test_sfx_are_mixed_under_the_voice():
     assert "anoisesrc" in graph and "sine=f=" in graph and "adelay=2000:all=1" in graph
     assert "amix=inputs=3:duration=first:normalize=0" in graph
     assert graph.index("loudnorm") < graph.index("amix")
+
+
+# ------------------------------------------------------- brand kit "none" colours
+def test_brand_kit_none_colours():
+    from reelforge.styles import style_from_brand
+
+    s = style_from_brand({"outlineColor": "none"}, "bold_center")
+    assert s.outline == 0 and s.shadow == 0
+    hollow = style_from_brand({"textColor": "none", "outlineColor": "#FFFFFF"}, "bold_center")
+    assert hollow.primary == "&HFF000000" and hollow.outline >= 4
+    both = style_from_brand({"textColor": "none", "outlineColor": "none"}, "bold_center")
+    assert both.primary != "&HFF000000"                         # never invisible captions
+    k = style_from_brand({"highlightColor": "none", "textColor": "#00E5FF"}, "karaoke")
+    assert k.highlight == k.primary
+    boxed = style_from_brand({"boxed": True, "boxColor": "none"}, "boxed")
+    assert boxed.border_style == 1
+
+
+def test_brand_kit_none_progress_colour_turns_bar_off():
+    from reelforge.pipeline import _effects_for
+
+    cand = ClipCandidate(id="clip_01", start=0, end=10, duration=10)
+    assert _effects_for(cand, Config(progress_bar=True, brand_kit={"progressColor": "none"})).progress_bar is False
+    assert _effects_for(cand, Config(progress_bar=True, brand_kit={"progressColor": "#FF2D7A"})).progress_bar is True

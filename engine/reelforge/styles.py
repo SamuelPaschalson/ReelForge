@@ -110,10 +110,23 @@ def style_from_brand(kit: dict | None, base_id: str | None = None) -> CaptionSty
         changes["font"] = font
     if str(kit.get("size", "")).lower() in _SIZE:
         changes["size_frac"] = _SIZE[str(kit["size"]).lower()]
-    changes["primary"] = hex_to_ass(kit.get("textColor"), base.primary)
-    changes["outline_colour"] = hex_to_ass(kit.get("outlineColor"), base.outline_colour)
-    changes["highlight"] = hex_to_ass(kit.get("highlightColor"), base.highlight)
-    if kit.get("boxed") is True:
+    none = lambda key: str(kit.get(key, "")).lower() == "none"  # noqa: E731 - "transparent" swatch
+    text_none, outline_none = none("textColor"), none("outlineColor")
+    if text_none and outline_none:  # both invisible would hide the captions: keep readable text
+        text_none = False
+    changes["primary"] = "&HFF000000" if text_none else hex_to_ass(kit.get("textColor"), base.primary)
+    if outline_none:
+        changes["outline"], changes["shadow"] = 0.0, 0.0
+        changes["outline_colour"] = "&HFF000000"
+    else:
+        changes["outline_colour"] = hex_to_ass(kit.get("outlineColor"), base.outline_colour)
+        if text_none:  # hollow text needs a visible stroke
+            changes["outline"] = max(base.outline, 4.0)
+    # "none" highlight: the active karaoke word keeps the text colour (it still pops in size)
+    changes["highlight"] = changes["primary"] if none("highlightColor") else hex_to_ass(kit.get("highlightColor"), base.highlight)
+    if kit.get("boxed") is True and none("boxColor"):
+        changes["border_style"] = 1
+    elif kit.get("boxed") is True:
         changes["border_style"] = 3
         changes["outline"] = 14.0
         changes["outline_colour"] = hex_to_ass(kit.get("boxColor") or "#000000", "&H40000000", alpha="40")

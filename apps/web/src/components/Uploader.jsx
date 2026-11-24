@@ -5,7 +5,7 @@ import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
-const COUNTS = [4, 6, 8, 10, 12];  // presets may use any of these
+const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
 const STYLES = [
   ["bold_center", "Bold pop"],
   ["karaoke", "Karaoke"],
@@ -124,6 +124,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [captionStyle, setCaptionStyle] = useState("bold_center");
   const [model, setModel] = useState("base");
   const [n, setN] = useState(8);
+  const [customN, setCustomN] = useState(false);
   const [reframe, setReframe] = useState("auto");
   const [hookTitle, setHookTitle] = useState(true);
   const [progressBar, setProgressBar] = useState(false);
@@ -160,7 +161,7 @@ export default function Uploader({ onCreated, preset = null }) {
     if (!preset) return;
     if (preset.aspect) setAspect(preset.aspect);
     if (preset.captionStyle) setCaptionStyle(preset.captionStyle);
-    if (preset.n) setN(preset.n);
+    if (preset.n) { setN(preset.n); setCustomN(!COUNTS.includes(preset.n)); }
     if (preset.reframe) setReframe(preset.reframe);
     if (preset.lengthMode) setLengthMode(preset.lengthMode);
     if (preset.progressBar != null) setProgressBar(preset.progressBar);
@@ -439,9 +440,19 @@ export default function Uploader({ onCreated, preset = null }) {
             {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}>{a}</Chip>)}
           </Field>
           {projectMode === "clips" && (
-            <Field label="Clips">
-              {COUNTS.map((c) => <Chip key={c} active={n === c} onClick={() => setN(c)}>{c}</Chip>)}
-            </Field>
+            <div>
+              <Field label="Clips">
+                {COUNTS.map((c) => <Chip key={c} active={n === c && !customN} onClick={() => { setN(c); setCustomN(false); }}>{c}</Chip>)}
+                <Chip active={customN} onClick={() => setCustomN(true)}>Custom</Chip>
+              </Field>
+              {customN && (
+                <div className="mt-2.5 flex animate-fade-up items-center gap-2">
+                  <input type="number" min={1} max={50} value={n} onChange={(e) => setN(Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)))}
+                    className="input w-24 tabular-nums" aria-label="Number of clips" />
+                  <span className="text-xs text-ink-400">up to 50{n > 20 ? " · more clips take longer, and some may be extra picks" : ""}</span>
+                </div>
+              )}
+            </div>
           )}
         </div>
         {projectMode === "clips" && <div>

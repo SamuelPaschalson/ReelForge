@@ -108,8 +108,7 @@ export default function PublishingView() {
         <div>
           <h1 className="page-title">Publishing</h1>
           <p className="mt-1 flex items-center gap-2 text-sm text-ink-500">
-            <span className={`h-2 w-2 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
-            {live ? "Live queue" : "Connecting…"} · uploads retry automatically and never double-post
+            {!live && <><Spinner width="12" height="12" /> Reconnecting… ·</>} Uploads retry automatically and never double-post
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FilmIcon, LinkIcon, Spinner, TrashIcon, UploadIcon } from "./Icons.jsx";
+import { CheckIcon, FilmIcon, LinkIcon, Spinner, TrashIcon, UploadIcon } from "./Icons.jsx";
 import { api, withToken } from "../api.js";
 import ConfirmAction from "./ConfirmAction.jsx";
 
@@ -16,8 +16,8 @@ export function StatusPill({ status }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${cls}`}>
       {status === "running" && <Spinner width="12" height="12" />}
-      {status === "done" && <span className="h-1.5 w-1.5 rounded-full bg-pine" />}
-      {status === "error" && <span className="h-1.5 w-1.5 rounded-full bg-magenta" />}
+      {status === "done" && <CheckIcon width="12" height="12" />}
+      {status === "error" && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 7v6M12 17h.01" /></svg>}
       {label}
     </span>
   );

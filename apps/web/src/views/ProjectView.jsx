@@ -98,11 +98,8 @@ function ActivityFeed({ log, live }) {
   return (
     <div className="card flex min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h3 className="text-sm font-bold">Live activity</h3>
-        <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${live ? "text-pine" : "text-ink-400"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
-          {live ? "Streaming" : "Reconnecting"}
-        </span>
+        <h3 className="text-sm font-bold">Activity</h3>
+        {!live && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-400"><Spinner width="12" height="12" /> Reconnecting…</span>}
       </div>
       {items.length === 0 ? (
         <p className="px-5 py-6 text-sm text-ink-400">Waiting for the first update…</p>
@@ -352,15 +349,7 @@ export default function ProjectView({ projectId }) {
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-500">
               <StatusPill status={project.status} />
-              {working && (
-                <span className={`inline-flex items-center gap-1.5 font-semibold ${live ? "text-pine" : "text-ink-400"}`}>
-                  <span className="relative flex h-2 w-2">
-                    
-                    <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
-                  </span>
-                  {live ? "Live" : "Reconnecting…"}
-                </span>
-              )}
+              {working && !live && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-400"><Spinner width="12" height="12" /> Reconnecting…</span>}
               {isUrl && (
                 <a href={project.source.name} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1 truncate hover:text-clay sm:max-w-sm">
                   <LinkIcon width="13" height="13" className="shrink-0" /> <span className="truncate">{project.source.name.replace(/^https?:\/\/(www\.)?/, "")}</span>

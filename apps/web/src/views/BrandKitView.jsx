@@ -2,6 +2,22 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { useTick } from "../components/landing/HeroDemo.jsx";
 import { CheckIcon, PlusIcon, Spinner, TrashIcon, EyeIcon } from "../components/Icons.jsx";
+import WatermarkPicker, { DEFAULT_WATERMARK, watermarkPayload } from "../components/WatermarkPicker.jsx";
+
+const isNone = (v) => String(v || "").toLowerCase() === "none";
+// Watermark settings stored on a kit -> picker state.
+const wmFromKit = (c = {}) => ({
+  ...DEFAULT_WATERMARK,
+  mode: c.watermarkMode || (c.watermark ? "text" : "none"),
+  text: c.watermark || "",
+  logoId: c.watermarkLogo || null,
+  logoUrl: c.watermarkLogo ? `/api/watermark/logo/${c.watermarkLogo}` : null,
+  position: c.watermarkPosition || "smart",
+  motion: c.watermarkMotion || "static",
+  every: c.watermarkEvery || 6,
+  opacity: c.watermarkOpacity || 0.8,
+});
+const WM_SPOT = { smart: "right-3 top-[12%]", tr: "right-3 top-[12%]", tl: "left-3 top-[12%]", br: "right-3 bottom-[18%]", bl: "left-3 bottom-[18%]" };
 
 const PRESETS = [
   ["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"],
@@ -21,20 +37,25 @@ const SIZE_PX = { s: 15, m: 18, l: 22, xl: 27 };
 const SWATCHES = ["#FFFFFF", "#FFA41B", "#FFE14D", "#00E5FF", "#7CFF6B", "#FF2D7A", "#8466FF", "#000000"];
 
 // ------------------------------------------------------------------ preview
-function CaptionPreview({ c }) {
+function CaptionPreview({ c, wm }) {
   const t = useTick(420);
   const words = ["THIS", "CHANGED", "EVERYTHING", "FOR", "ME"];
   const shown = c.uppercase ? words : words.map((w) => w[0] + w.slice(1).toLowerCase());
   const active = t % shown.length;
   const pos = c.position === "top" ? "top-[18%]" : c.position === "middle" ? "top-1/2 -translate-y-1/2" : "bottom-[16%]";
-  const outline = `-2px -2px 0 ${c.outlineColor}, 2px -2px 0 ${c.outlineColor}, -2px 2px 0 ${c.outlineColor}, 2px 2px 0 ${c.outlineColor}, 0 3px 6px rgba(0,0,0,.45)`;
+  const textNone = isNone(c.textColor) && !isNone(c.outlineColor);
+  const stroke = isNone(c.outlineColor) ? null : c.outlineColor;
+  const outline = stroke
+    ? `-2px -2px 0 ${stroke}, 2px -2px 0 ${stroke}, -2px 2px 0 ${stroke}, 2px 2px 0 ${stroke}, 0 3px 6px rgba(0,0,0,.45)`
+    : "none";
   const style = {
     fontFamily: `"${c.font}", Arial, sans-serif`,
     fontSize: SIZE_PX[c.size] || 22,
     fontWeight: 800,
-    color: c.textColor,
-    textShadow: c.boxed ? "none" : outline,
-    background: c.boxed ? `${c.boxColor}cc` : "transparent",
+    color: textNone ? "transparent" : isNone(c.textColor) ? "#FFFFFF" : c.textColor,
+    WebkitTextStroke: textNone ? `2px ${stroke}` : undefined,
+    textShadow: c.boxed || textNone ? "none" : outline,
+    background: c.boxed && !isNone(c.boxColor) ? `${c.boxColor}cc` : "transparent",
     padding: c.boxed ? "4px 10px" : 0,
     borderRadius: c.boxed ? 8 : 0,
     lineHeight: 1.15,
@@ -57,17 +78,23 @@ function CaptionPreview({ c }) {
           </span>
         </div>
       )}
-      {c.watermark && <span className="absolute right-3 top-3 text-[10px] font-bold text-white/60">{c.watermark}</span>}
+      {wm && wm.mode !== "none" && (
+        <span className={`absolute ${WM_SPOT[wm.position] || WM_SPOT.smart}`} style={{ opacity: wm.opacity }}>
+          {wm.mode === "reelforge" && <img src="/brand/logo-light.png" alt="" className="h-4 w-auto" />}
+          {wm.mode === "logo" && wm.logoUrl && <img src={wm.logoUrl} alt="" className="h-6 w-auto max-w-[70px] object-contain" />}
+          {wm.mode === "text" && <span className="text-[10px] font-bold text-white">{wm.text || "@yourhandle"}</span>}
+        </span>
+      )}
       <div className={`absolute inset-x-3 text-center ${pos}`}>
         <span key={animKey} className={`inline-block ${c.animation === "pop" ? "animate-pop-in" : c.animation === "fade" ? "animate-fade-up" : ""}`} style={style}>
           {(c.animation === "karaoke" ? shown.slice(0, 3) : shown.slice(0, 3)).map((w, i) => (
-            <span key={i} style={c.animation === "karaoke" && i === active % 3 ? { color: c.highlightColor, display: "inline-block", transform: "scale(1.12)" } : undefined}>
+            <span key={i} style={c.animation === "karaoke" && i === active % 3 ? { color: isNone(c.highlightColor) ? undefined : c.highlightColor, display: "inline-block", transform: "scale(1.12)" } : undefined}>
               {w}{i < 2 ? " " : ""}
             </span>
           ))}
         </span>
       </div>
-      {c.progressBar && (
+      {c.progressBar && !isNone(c.progressColor) && (
         <div className="absolute inset-x-0 bottom-0 h-1.5 bg-white/15">
           <div className="h-full transition-all duration-300" style={{ width: `${progress}%`, background: c.progressColor }} />
         </div>
@@ -97,8 +124,14 @@ function Seg({ value, options, onChange }) {
 }
 
 function ColorPick({ value, onChange }) {
+  const none = isNone(value);
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <button type="button" onClick={() => onChange("none")} aria-label="None (transparent)" title="None (transparent)"
+        className={`relative h-7 w-7 overflow-hidden rounded-full border transition hover:scale-110 ${none ? "ring-2 ring-clay ring-offset-2" : "border-line"}`}
+        style={{ backgroundImage: "conic-gradient(#e2deef 25%, #fff 0 50%, #e2deef 0 75%, #fff 0)", backgroundSize: "10px 10px" }}>
+        <span className="absolute left-1/2 top-1/2 h-[2px] w-[130%] -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-magenta" />
+      </button>
       {SWATCHES.map((s) => (
         <button key={s} type="button" onClick={() => onChange(s)} aria-label={s}
           className={`h-7 w-7 rounded-full border transition hover:scale-110 ${value?.toUpperCase() === s ? "ring-2 ring-clay ring-offset-2" : "border-line"}`}
@@ -106,9 +139,9 @@ function ColorPick({ value, onChange }) {
       ))}
       <label className="relative h-7 w-7 cursor-pointer overflow-hidden rounded-full border border-line" title="Custom colour"
         style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}>
-        <input type="color" value={value || "#FFFFFF"} onChange={(e) => onChange(e.target.value.toUpperCase())} className="absolute inset-0 cursor-pointer opacity-0" />
+        <input type="color" value={none || !value ? "#FFFFFF" : value} onChange={(e) => onChange(e.target.value.toUpperCase())} className="absolute inset-0 cursor-pointer opacity-0" />
       </label>
-      <code className="text-xs text-ink-400">{value}</code>
+      <code className="text-xs text-ink-400">{none ? "None" : value}</code>
     </div>
   );
 }
@@ -131,6 +164,7 @@ export default function BrandKitView() {
   const [activeId, setActiveId] = useState(null); // null = new kit
   const [name, setName] = useState("My brand");
   const [cfg, setCfg] = useState(EMPTY);
+  const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
 
@@ -147,6 +181,7 @@ export default function BrandKitView() {
     setActiveId(k.id);
     setName(k.name);
     setCfg({ ...EMPTY, ...k.config, watermark: k.config.watermark || "" });
+    setWm(wmFromKit(k.config));
     setMsg(null);
   }
 
@@ -154,6 +189,7 @@ export default function BrandKitView() {
     setActiveId(null);
     setName(`Brand ${((kits || []).length || 0) + 1}`);
     setCfg(EMPTY);
+    setWm(DEFAULT_WATERMARK);
     setMsg(null);
   }
 
@@ -165,7 +201,7 @@ export default function BrandKitView() {
     setBusy(true);
     setMsg(null);
     try {
-      const payload = { ...cfg, watermark: cfg.watermark || null };
+      const payload = { ...cfg, ...watermarkPayload(wm) };
       const { kit } = activeId ? await api.updateKit(activeId, { name, config: payload }) : await api.createKit(name, payload);
       await load(kit.id);
       setMsg({ ok: true, text: "Saved. Pick this kit when you generate or restyle clips." });
@@ -257,6 +293,11 @@ export default function BrandKitView() {
             <Group label="Progress bar colour"><ColorPick value={cfg.progressColor} onChange={set("progressColor")} /></Group>
           </div>
 
+          {isNone(cfg.textColor) && isNone(cfg.outlineColor) && (
+            <p className="rounded-xl border border-honey/40 bg-honey/10 px-4 py-2.5 text-sm text-ink-600">
+              Text and outline can't both be None, or the captions would be invisible. We'll use white text.
+            </p>
+          )}
           <div className="flex flex-wrap gap-x-6 gap-y-3">
             <Toggle on={cfg.uppercase} onChange={set("uppercase")} label="UPPERCASE" />
             <Toggle on={cfg.boxed} onChange={set("boxed")} label="Boxed captions" />
@@ -264,9 +305,7 @@ export default function BrandKitView() {
             <Toggle on={cfg.hookTitle} onChange={set("hookTitle")} label="Hook title card" />
           </div>
 
-          <Group label="Watermark">
-            <input className="input max-w-xs py-2.5" maxLength={40} placeholder="@yourhandle" value={cfg.watermark} onChange={(e) => set("watermark")(e.target.value)} />
-          </Group>
+          <WatermarkPicker value={wm} onChange={setWm} />
 
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
             <button onClick={save} disabled={busy} className="btn-primary px-6 py-3 text-sm">
@@ -281,7 +320,7 @@ export default function BrandKitView() {
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <div className="card p-5">
             <p className="label flex items-center gap-1.5"><EyeIcon width="12" height="12" className="text-clay" /> Live preview</p>
-            <CaptionPreview c={cfg} />
+            <CaptionPreview c={cfg} wm={wm} />
             <p className="mt-4 text-center text-xs text-ink-400">Preview is approximate; the exported clip is rendered by the engine with these exact settings.</p>
           </div>
         </aside>

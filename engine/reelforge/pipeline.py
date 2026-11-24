@@ -145,7 +145,8 @@ def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> 
     show = cfg.part_label if cand.part_index else cfg.hook_title
     return EffectsPlan(
         hook_title=(title if show else None),
-        progress_bar=cfg.progress_bar,
+        # a "none" progress colour in the brand kit means no bar
+        progress_bar=cfg.progress_bar and str((cfg.brand_kit or {}).get("progressColor", "")).lower() != "none",
         progress_color=_progress_color(cfg),
         fade_out=cfg.fade_out,
         watermark=cfg.watermark,

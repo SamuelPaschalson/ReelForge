@@ -48,13 +48,7 @@ export default function ProjectsView() {
         <div>
           <h1 className="page-title">Projects</h1>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-500">
-            <span className="inline-flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                
-                <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? "bg-pine" : "bg-ink-400"}`} />
-              </span>
-              {live ? "Live updates" : "Connecting…"}
-            </span>
+            {!live && projects && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-400"><Spinner width="12" height="12" /> Reconnecting…</span>}
             <span>{counts.all} project{counts.all === 1 ? "" : "s"}</span>
             {madeCount > 0 && <span>{madeCount} video{madeCount === 1 ? "" : "s"} made</span>}
             {counts.active > 0 && <span className="font-semibold text-clay-600">{counts.active} processing now</span>}

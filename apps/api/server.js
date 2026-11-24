@@ -67,7 +67,7 @@ function parseOptions(body, plan) {
     captionStyle: CAPTION_STYLES.has(b.captionStyle) ? b.captionStyle : "bold_center",
     model: plan ? clampModel(model, plan) : model,
     reframe: REFRAME_MODES.has(b.reframe) ? b.reframe : "auto",
-    n: Math.min(20, Math.max(1, parseInt(b.n, 10) || 8)),
+    n: Math.min(50, Math.max(1, parseInt(b.n, 10) || 8)),  // up to 50: more clips, longer render
     hookTitle: boolOf(b.hookTitle, true),
     progressBar: boolOf(b.progressBar, false),
     fadeOut: boolOf(b.fadeOut, true),
@@ -148,8 +148,11 @@ async function applyBrandKit(options, ownerId, kitId) {
   options.brandKitId = kit.id;
   options.brandKitName = kit.name;
   if (c.preset) options.captionStyle = c.preset;
-  if (c.watermark) Object.assign(options, { watermark: c.watermark, watermarkMode: "text" });
+  // The kit's watermark (text, ReelForge or the owner's logo) wins when it has one.
+  if (c.watermarkMode && c.watermarkMode !== "none") Object.assign(options, watermarkOptions(c));
+  else if (c.watermark && !c.watermarkMode) Object.assign(options, { watermark: c.watermark, watermarkMode: "text" });
   if (typeof c.progressBar === "boolean") options.progressBar = c.progressBar;
+  if (c.progressColor === "none") options.progressBar = false;
   if (typeof c.hookTitle === "boolean") options.hookTitle = c.hookTitle;
   return options;
 }
@@ -399,7 +402,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
   if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
-  const n = req.body?.n != null ? Math.min(20, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n;
+  const n = req.body?.n != null ? Math.min(50, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n;
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
   store.update(p.id, { options: { ...p.options, n, fill: true } });
   store.resetForRun(p.id, "run");
