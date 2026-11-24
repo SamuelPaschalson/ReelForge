@@ -6,10 +6,14 @@ venv/
 *.egg-info/
 .pytest_cache/
 
-# Node (later)
+# Node
 node_modules/
 dist/
 .next/
+
+# API runtime data (uploads + rendered projects)
+/data/
+/engine/models/
 
 # Engine outputs & models
 out/
@@ -37,4 +41,5 @@ Thumbs.db
 !.vscode/extensions.json
 
 tool.txt
+tool1.txt
 test1.mp4

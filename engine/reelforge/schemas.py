@@ -140,6 +140,11 @@ class ClipOutput(BaseModel):
     id: str
     path: Optional[str] = None
     srt_path: Optional[str] = None
+    thumb: Optional[str] = None
+    title: Optional[str] = None
+    start: Optional[float] = None
+    end: Optional[float] = None
+    score: Optional[float] = None
     aspect: str = "9:16"
     status: Literal["planned", "rendering", "qa", "ready", "failed"] = "planned"
     qa: Optional[QAReport] = None
