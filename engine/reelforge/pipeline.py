@@ -468,7 +468,7 @@ def _render_clips(
 
             # Split screen: captions sit on the seam between speakers, never over a face.
             cap_style = style
-            if plan.layout == "split" and style.alignment != 5:
+            if plan.layout == "split" and style.alignment != 5 and cfg.caption_y is None:  # your chosen position wins
                 cap_style = dataclasses.replace(style, alignment=5, margin_v_frac=0.0)
 
             words = analysis.words
