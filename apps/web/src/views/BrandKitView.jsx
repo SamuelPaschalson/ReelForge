@@ -285,7 +285,7 @@ export default function BrandKitView() {
             </Group>
             <Group label="Size"><Seg value={cfg.size} options={[["s", "S"], ["m", "M"], ["l", "L"], ["xl", "XL"]]} onChange={set("size")} /></Group>
             <Group label="Position"><Seg value={cfg.position} options={[["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]} onChange={set("position")} /></Group>
-            <Group label="Animation"><Seg value={cfg.animation} options={[["pop", "Pop"], ["karaoke", "Karaoke"], ["fade", "Fade"], ["none", "None"]]} onChange={set("animation")} /></Group>
+            <Group label="Animation"><Seg value={cfg.animation} options={[["pop", "Pop"], ["bounce", "Bounce"], ["flip", "Flip"], ["karaoke", "Karaoke"], ["typewriter", "Typewriter"], ["fade", "Fade"], ["none", "None"]]} onChange={set("animation")} /></Group>
           </div>
 
           <div className="grid gap-6 md:grid-cols-2">

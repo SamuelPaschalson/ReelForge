@@ -8,6 +8,7 @@ import ClipModal from "../components/ClipModal.jsx";
 import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
 import { LanguageSelect } from "../components/Uploader.jsx";
 import ConfirmAction from "../components/ConfirmAction.jsx";
+import CaptionPlacement from "../components/CaptionPlacement.jsx";
 
 // Retry: gradient pill, the arrow turns on hover and spins while restarting.
 function RetryButton({ onClick, busy, disabled, big = false }) {
@@ -170,18 +171,20 @@ function RestylePanel({ project, onDone, workspace }) {
   const [captionLang, setCaptionLang] = useState(o.captionLang || "");
   const [sfx, setSfx] = useState(o.sfx || "off");
   const [burnCaptions, setBurnCaptions] = useState(o.burnCaptions !== false);
+  const [capPlace, setCapPlace] = useState({ y: o.captionY ?? null, animation: o.captionAnimation ?? null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
     || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false)
     || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || captionLang !== (o.captionLang || "")
-    || sfx !== (o.sfx || "off") || burnCaptions !== (o.burnCaptions !== false);
+    || sfx !== (o.sfx || "off") || burnCaptions !== (o.burnCaptions !== false)
+    || capPlace.y !== (o.captionY ?? null) || capPlace.animation !== (o.captionAnimation ?? null);
 
   async function go() {
     setBusy(true);
     setError(null);
     try {
-      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null, sfx, burnCaptions });
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
       onDone();
     } catch (e) {
       setError(e.message);
@@ -217,6 +220,7 @@ function RestylePanel({ project, onDone, workspace }) {
           </div>
         </div>
       </div>
+      <div className="mt-5"><CaptionPlacement value={capPlace} onChange={setCapPlace} /></div>
       <div className="mt-5">
         <p className="label">Sound effects</p>
         <div className="flex flex-wrap gap-2">{chips([["off", "Off"], ["subtle", "Subtle"], ["punchy", "Punchy"]], sfx, setSfx)}</div>

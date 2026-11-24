@@ -49,7 +49,7 @@ export function sanitizeKit(input = {}) {
     out.position = k.position;
   }
   if (k.animation !== undefined) {
-    if (!["pop", "fade", "karaoke", "none"].includes(k.animation)) throw new ProductError(400, "Unknown animation.");
+    if (!["pop", "bounce", "flip", "fade", "karaoke", "typewriter", "none"].includes(k.animation)) throw new ProductError(400, "Unknown animation.");
     out.animation = k.animation;
   }
   for (const b of ["uppercase", "boxed", "progressBar", "hookTitle"]) {

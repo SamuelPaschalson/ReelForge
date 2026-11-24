@@ -3,6 +3,7 @@ import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDo
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
+import CaptionPlacement from "./CaptionPlacement.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -148,6 +149,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [maxLen, setMaxLen] = useState(45);
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [sfx, setSfx] = useState("off");
+  const [capPlace, setCapPlace] = useState({ y: null, animation: null });
   const [burnCaptions, setBurnCaptions] = useState(true);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [instruction, setInstruction] = useState("");
@@ -271,6 +273,7 @@ export default function Uploader({ onCreated, preset = null }) {
             : { mode: "clips", ...lengthBand }),
           brandKitId: brandKitId !== "none" ? brandKitId : undefined,
           ...watermarkPayload(wm), sfx, burnCaptions, normalizeAudio,
+          captionY: capPlace.y, captionAnimation: capPlace.animation,
           instruction: instruction.trim() || null,
         },
         idempotencyKey: keyRef.current,
@@ -542,6 +545,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />
             </div>
+            <CaptionPlacement value={capPlace} onChange={setCapPlace} />
             <SoundPicker value={sfx} onChange={setSfx} />
             <WatermarkPicker value={wm} onChange={setWm} />
             <div>

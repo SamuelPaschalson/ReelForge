@@ -60,6 +60,8 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.burnCaptions === false ? "--no-captions" : "--captions");
   args.push(o.normalizeAudio === false ? "--no-normalize" : "--normalize");
   args.push("--sfx", o.sfx || "off");
+  args.push("--caption-y", o.captionY != null ? String(o.captionY) : "-1");
+  args.push("--caption-anim", o.captionAnimation || "style");
   args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
   args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");

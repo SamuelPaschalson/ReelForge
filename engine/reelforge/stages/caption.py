@@ -111,6 +111,10 @@ def estimate_lines(text: str, font_px: float, avail_px: float, style: CaptionSty
 def _anim_prefix(style: CaptionStyle, first: bool = True) -> str:
     if style.animation == "pop":
         return r"{\fad(60,40)\fscx80\fscy80\t(0,90,\fscx108\fscy108)\t(90,170,\fscx100\fscy100)}"
+    if style.animation == "bounce":
+        return r"{\fad(60,40)\fscx70\fscy70\t(0,120,\fscx116\fscy116)\t(120,200,\fscx94\fscy94)\t(200,260,\fscx100\fscy100)}"
+    if style.animation == "flip":
+        return r"{\fad(90,50)\frx70\t(0,220,\frx0)}"
     if style.animation == "fade":
         return r"{\fad(120,100)}"
     if style.animation == "karaoke" and first:
@@ -210,7 +214,20 @@ def build_ass(
         stats.n_cues += 1
         stats.cue_starts.append(round(cue.start, 3))
 
-        if style.animation == "karaoke":
+        if style.animation == "typewriter":
+            # Words appear one by one; hidden words keep their space so the line never jumps.
+            ws = cue.words
+            for i, w in enumerate(ws):
+                seg_start = cue.start if i == 0 else w.start
+                seg_end = ws[i + 1].start if i + 1 < len(ws) else cue.end
+                if seg_end <= seg_start:
+                    continue
+                parts = []
+                for k, other in enumerate(ws):
+                    token = escape(other.text.strip().upper() if style.uppercase else other.text.strip())
+                    parts.append(token if k <= i else rf"{{\alpha&HFF&}}{token}{{\r}}")
+                lines.append(dialogue(seg_start, seg_end, fs_tag + joiner.join(parts)))
+        elif style.animation == "karaoke":
             ws = cue.words
             for i, w in enumerate(ws):
                 seg_start = cue.start if i == 0 else w.start

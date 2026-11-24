@@ -595,3 +595,22 @@ def test_brand_kit_none_progress_colour_turns_bar_off():
     cand = ClipCandidate(id="clip_01", start=0, end=10, duration=10)
     assert _effects_for(cand, Config(progress_bar=True, brand_kit={"progressColor": "none"})).progress_bar is False
     assert _effects_for(cand, Config(progress_bar=True, brand_kit={"progressColor": "#FF2D7A"})).progress_bar is True
+
+
+# ------------------------------------------------------- caption position + animation overrides
+def test_caption_position_anywhere_and_any_animation(tmp_path):
+    from reelforge.styles import with_overrides
+
+    base = get_style("bold_center")
+    assert with_overrides(base, y=0.88).alignment == 2          # near the bottom
+    assert with_overrides(base, y=0.15).alignment == 8          # near the top
+    assert with_overrides(base, y=0.5).alignment == 5
+    assert with_overrides(base, animation="typewriter").animation == "typewriter"
+    assert with_overrides(base, animation="nonsense") is base
+    words = words_from("one two three")
+    plan = EditPlan(source_asset="s.mp4", in_=0, out=3)
+    for anim in ("bounce", "flip", "typewriter"):
+        build_ass(words, plan, with_overrides(get_style("clean_lower"), animation=anim), tmp_path / f"{anim}.ass")
+    tw = (tmp_path / "typewriter.ass").read_text(encoding="utf-8")
+    assert tw.count("Dialogue: 0") == 3 and r"\alpha&HFF&" in tw   # words appear one by one
+    assert r"\frx70" in (tmp_path / "flip.ass").read_text(encoding="utf-8")

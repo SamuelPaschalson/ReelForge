@@ -98,6 +98,29 @@ DEFAULT_STYLE_ID = "bold_center"
 STYLE_IDS = tuple(_STYLES)
 
 
+ANIMATIONS = ("pop", "bounce", "flip", "fade", "karaoke", "typewriter", "none")
+
+
+def with_overrides(style: CaptionStyle, y: float | None = None, animation: str | None = None) -> CaptionStyle:
+    """Caption position (0 = top .. 1 = bottom, the caption's centre) and
+    animation chosen per project, on top of any style or brand kit."""
+    changes: dict = {}
+    if animation in ANIMATIONS:
+        changes["animation"] = animation
+        if animation in ("karaoke", "typewriter"):
+            changes["max_words_per_cue"] = min(style.max_words_per_cue, 5)
+    if y is not None:
+        y = max(0.04, min(0.96, float(y)))
+        half = style.size_frac * 0.6  # about half a line, so the text centre lands on y
+        if abs(y - 0.5) < 0.03:
+            changes["alignment"], changes["margin_v_frac"] = 5, 0.0
+        elif y < 0.5:
+            changes["alignment"], changes["margin_v_frac"] = 8, max(0.0, y - half)
+        else:
+            changes["alignment"], changes["margin_v_frac"] = 2, max(0.0, 1 - y - half)
+    return replace(style, **changes) if changes else style
+
+
 def get_style(style_id: str | None) -> CaptionStyle:
     return _STYLES.get(style_id or DEFAULT_STYLE_ID, _STYLES[DEFAULT_STYLE_ID])
 
@@ -162,7 +185,7 @@ def style_from_brand(kit: dict | None, base_id: str | None = None) -> CaptionSty
         changes["alignment"], changes["margin_v_frac"] = _POSITION[pos]
     if isinstance(kit.get("uppercase"), bool):
         changes["uppercase"] = kit["uppercase"]
-    if kit.get("animation") in ("pop", "fade", "karaoke", "none"):
+    if kit.get("animation") in ANIMATIONS:
         changes["animation"] = kit["animation"]
         if kit["animation"] == "karaoke":
             changes["max_words_per_cue"] = min(base.max_words_per_cue, 4)

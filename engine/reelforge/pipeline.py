@@ -51,7 +51,7 @@ from .stages.select import (
 )
 from .stages.transcribe import transcribe
 from .stages.watermark import resolve_image
-from .styles import get_style, hex_to_ass, style_from_brand
+from .styles import get_style, hex_to_ass, style_from_brand, with_overrides
 from .text import write_srt
 
 ProgressFn = Callable[[str], None]
@@ -404,6 +404,7 @@ def _render_clips(
     clips_dir = project_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
     style = style_from_brand(cfg.brand_kit, cfg.caption_style_id) if cfg.brand_kit else get_style(cfg.caption_style_id)
+    style = with_overrides(style, cfg.caption_y, cfg.caption_animation)
     manifest_path = project_dir / "manifest.json"
     previous = previous or {}
     lang, mapping = _translation_for(selected, analysis, project_dir, cfg, log)

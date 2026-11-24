@@ -89,6 +89,8 @@ class Config:
     watermark_opacity: float = 0.8
     burn_captions: bool = True
     sfx: str = "off"                       # off | subtle | punchy
+    caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)
+    caption_animation: str | None = None   # pop|bounce|flip|fade|karaoke|typewriter|none (None: the style's)
     brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)
     fade_out: bool = True                  # end every clip with a short fade instead of a hard cut
     denoise: bool = False                  # background-noise reduction (FFmpeg afftdn)
