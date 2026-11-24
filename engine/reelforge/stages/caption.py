@@ -135,8 +135,12 @@ def build_ass(
     plan: EditPlan,
     style: CaptionStyle,
     out_path: Path,
+    joiner: str = " ",
 ) -> CaptionStats:
-    """Write an ASS file for the clip (captions + overlays). Returns fit stats."""
+    """Write an ASS file for the clip (captions + overlays). Returns fit stats.
+
+    `joiner` glues tokens into a line: " " normally, "" for scripts written
+    without spaces (Japanese, Chinese, Thai translations)."""
     W, H = plan.out_w, plan.out_h
     local = localise_words(words, plan.in_, plan.out)
 
@@ -184,7 +188,7 @@ def build_ass(
     lines = [header]
 
     for cue in group_cues(local, style):
-        raw = cue.text
+        raw = joiner.join(w.text.strip() for w in cue.words).strip()
         if not raw:
             continue
         shown = raw.upper() if style.uppercase else raw
@@ -218,7 +222,7 @@ def build_ass(
                         token = rf"{{\c{style.highlight}\fscx112\fscy112}}{token}{{\r}}"
                     parts.append(token)
                 prefix = _anim_prefix(style, first=(i == 0))
-                lines.append(dialogue(seg_start, seg_end, fs_tag + prefix + " ".join(parts)))
+                lines.append(dialogue(seg_start, seg_end, fs_tag + prefix + joiner.join(parts)))
         else:
             lines.append(dialogue(cue.start, cue.end, fs_tag + _anim_prefix(style) + escape(shown)))
 

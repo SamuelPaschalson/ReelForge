@@ -13,7 +13,8 @@ Animations are libass override tags, burned in by FFmpeg, no extra renderer:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
 
 @dataclass
@@ -75,3 +76,57 @@ STYLE_IDS = tuple(_STYLES)
 
 def get_style(style_id: str | None) -> CaptionStyle:
     return _STYLES.get(style_id or DEFAULT_STYLE_ID, _STYLES[DEFAULT_STYLE_ID])
+
+
+# ---- Brand Kit -> CaptionStyle ------------------------------------------------
+# Fonts safe to name in ASS: libass falls back to a default if one is missing.
+SAFE_FONTS = ("Arial", "Arial Black", "Impact", "Verdana", "Georgia", "Trebuchet MS", "Tahoma", "Segoe UI")
+_HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
+_SIZE = {"s": 0.044, "m": 0.054, "l": 0.064, "xl": 0.076}
+_POSITION = {"top": (8, 0.16), "middle": (5, 0.0), "bottom": (2, 0.16)}
+
+
+def hex_to_ass(value: str | None, default: str, alpha: str = "00") -> str:
+    """#RRGGBB -> &HAABBGGRR (ASS colour order is blue-green-red)."""
+    m = _HEX.match(str(value or "").strip())
+    if not m:
+        return default
+    rgb = m.group(1).upper()
+    return f"&H{alpha}{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}"
+
+
+def style_from_brand(kit: dict | None, base_id: str | None = None) -> CaptionStyle:
+    """Apply a Brand Kit (caption designer output) on top of a preset.
+
+    Every field is optional and validated; unknown or malformed values fall
+    back to the preset, so a bad kit can never break a render.
+    """
+    base = get_style((kit or {}).get("preset") or base_id)
+    if not kit:
+        return base
+    changes: dict = {"id": f"brand:{base.id}"}
+    font = kit.get("font")
+    if font in SAFE_FONTS:
+        changes["font"] = font
+    if str(kit.get("size", "")).lower() in _SIZE:
+        changes["size_frac"] = _SIZE[str(kit["size"]).lower()]
+    changes["primary"] = hex_to_ass(kit.get("textColor"), base.primary)
+    changes["outline_colour"] = hex_to_ass(kit.get("outlineColor"), base.outline_colour)
+    changes["highlight"] = hex_to_ass(kit.get("highlightColor"), base.highlight)
+    if kit.get("boxed") is True:
+        changes["border_style"] = 3
+        changes["outline"] = 14.0
+        changes["outline_colour"] = hex_to_ass(kit.get("boxColor") or "#000000", "&H40000000", alpha="40")
+        changes["back_colour"] = changes["outline_colour"]
+    elif kit.get("boxed") is False:
+        changes["border_style"] = 1
+    pos = str(kit.get("position", "")).lower()
+    if pos in _POSITION:
+        changes["alignment"], changes["margin_v_frac"] = _POSITION[pos]
+    if isinstance(kit.get("uppercase"), bool):
+        changes["uppercase"] = kit["uppercase"]
+    if kit.get("animation") in ("pop", "fade", "karaoke", "none"):
+        changes["animation"] = kit["animation"]
+        if kit["animation"] == "karaoke":
+            changes["max_words_per_cue"] = min(base.max_words_per_cue, 4)
+    return replace(base, **changes)

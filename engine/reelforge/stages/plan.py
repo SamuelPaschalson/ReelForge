@@ -60,6 +60,19 @@ def padded_bounds(
     return round(new_start, 3), round(max(new_end, new_start + 0.1), 3)
 
 
+def tighten_to_words(start: float, end: float, words: list[Word], min_len: float = 1.0) -> tuple[float, float]:
+    """Trim dead air at a clip's edges: snap to the first and last word spoken
+    inside [start, end]. Leaves the range alone if that would make it too short.
+    (Idea from the web_dashboard branch; word-level instead of VAD-level so the
+    cut lands on the actual first syllable.)"""
+    inside = [w for w in words if w.end > start and w.start < end]
+    if not inside:
+        return start, end
+    ns = max(start, inside[0].start)
+    ne = min(end, inside[-1].end)
+    return (ns, ne) if ne - ns >= min_len else (start, end)
+
+
 def build_plan(
     candidate: ClipCandidate,
     source_path: str,
@@ -71,10 +84,16 @@ def build_plan(
     lead_pad: float = 0.12,
     tail_pad: float = 0.35,
     effects: EffectsPlan | None = None,
+    denoise: bool = False,
+    trim_silence: bool = False,
+    strip_metadata: bool = True,
+    exact: bool = False,
 ) -> EditPlan:
     out_w, out_h = aspect_dims(aspect)
     t_in, t_out = candidate.start, candidate.end
-    if words:
+    if words and trim_silence:
+        t_in, t_out = tighten_to_words(t_in, t_out, words)
+    if words and not exact:  # exact: sequential parts keep their cut points
         t_in, t_out = padded_bounds(t_in, t_out, words, source_duration, lead_pad, tail_pad)
     return EditPlan(
         source_asset=source_path,
@@ -85,6 +104,7 @@ def build_plan(
         out_h=out_h,
         crop_keyframes=[],  # filled by reframe
         caption_style_id=caption_style_id,
-        audio=AudioPlan(normalize_lufs=-14.0 if normalize_audio else None),
+        strip_metadata=strip_metadata,
+        audio=AudioPlan(normalize_lufs=-14.0 if normalize_audio else None, denoise=denoise),
         effects=effects or EffectsPlan(),
     )

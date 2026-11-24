@@ -9,7 +9,7 @@ import FeatureBento from "../components/landing/FeatureBento.jsx";
 import Industries from "../components/landing/Industries.jsx";
 import BentoFooter from "../components/landing/BentoFooter.jsx";
 import PlatformIcon from "../components/PlatformIcon.jsx";
-import { ArrowRight, CheckIcon, XIcon, UploadIcon, SparkIcon, CropIcon, ShareIcon } from "../components/Icons.jsx";
+import { ArrowRight, CheckIcon, XIcon, UploadIcon, TargetIcon, CropIcon, ShareIcon } from "../components/Icons.jsx";
 
 const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -22,7 +22,7 @@ const PLATFORMS = [
 
 const STEPS = [
   { Icon: UploadIcon, title: "Drop in a long video", body: "Upload a podcast, webinar, sermon or class, or paste a link." },
-  { Icon: SparkIcon, title: "AI finds the moments", body: "Every full-sentence window is scored for hook, payoff and pacing. The best ones rise." },
+  { Icon: TargetIcon, title: "AI finds the moments", body: "Every full-sentence window is scored for hook, payoff and pacing. The best ones rise." },
   { Icon: CropIcon, title: "Framed, captioned, checked", body: "Faces tracked to vertical, animated captions burned in, every export quality-checked." },
   { Icon: ShareIcon, title: "Published everywhere", body: "Post or schedule to YouTube, TikTok, Instagram and Facebook in one click." },
 ];
@@ -244,7 +244,7 @@ export default function LandingView({ onCreated }) {
             <div className="rounded-[1.85rem] bg-cream-50 p-2">
               {preset && (
                 <p className="mx-3 mb-1 mt-2 flex items-center gap-2 text-xs font-medium text-clay-600">
-                  <SparkIcon width="13" height="13" /> Industry setup applied. Tweak anything below.
+                  <CheckIcon width="13" height="13" /> Industry setup applied. Tweak anything below.
                 </p>
               )}
               <Uploader onCreated={onCreated} preset={preset} />

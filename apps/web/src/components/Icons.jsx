@@ -42,9 +42,26 @@ export const ArrowRight = (p) => (
     <path d="M5 12h14m0 0-6-6m6 6-6 6" />
   </svg>
 );
-export const SparkIcon = (p) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" {...p}>
-    <path d="M12 2c.4 3.9 2.1 5.6 6 6-3.9.4-5.6 2.1-6 6-.4-3.9-2.1-5.6-6-6 3.9-.4 5.6-2.1 6-6Z" />
+// AI / smart features: a chip, never sparkles or stars.
+export const CpuIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="2.5" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+    <path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5" />
+  </svg>
+);
+export const InfoIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><circle cx="12" cy="7.6" r="0.6" fill="currentColor" />
+  </svg>
+);
+export const EyeIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" />
+  </svg>
+);
+export const GaugeIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M4.5 17a8.5 8.5 0 1 1 15 0" /><path d="m12 13 4-4.5" /><circle cx="12" cy="13" r="1.2" fill="currentColor" />
   </svg>
 );
 export const ClockIcon = (p) => (

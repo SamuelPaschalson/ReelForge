@@ -17,6 +17,14 @@ Turns the source frame into the target aspect while keeping the subject in view:
 Layout decision (reframe_mode="auto"): if faces are found in too few samples
 (screen recordings, slides, b-roll) a crop would chop off content, so the clip
 uses the "fit" layout (whole frame over a blurred fill) instead.
+
+Split screen (multi-speaker, portrait outputs): when two (or three) people are
+on screen together but too far apart for one crop (the classic two-person
+podcast wide shot), those shots become stacked speaker panels. It is decided
+per shot, so a multi-cam podcast that cuts to a close-up keeps the tracked
+camera there and returns to the split on the wide shot. reframe_mode="split"
+asks for it more eagerly; "crop" never splits. (Panel geometry adapted from
+the web_dashboard branch.)
 """
 
 from __future__ import annotations
@@ -28,7 +36,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from ..media import ffmpeg_bin
-from ..schemas import CropKeyframe, EditPlan, SourceMedia
+from ..schemas import CropKeyframe, EditPlan, Panel, SourceMedia
 
 ProgressFn = Callable[[str], None]
 
@@ -41,6 +49,13 @@ _CONFIRM = 2               # samples outside the deadzone before the camera move
 _PAN_S = 0.5               # pan duration
 _HOLD_GAP_S = 2.5          # keep following the last position through short dropouts
 _MAX_KEYFRAMES = 80
+# split screen
+_SPLIT_PRESENCE = {"auto": 0.6, "split": 0.3}  # share of a shot's samples with both speakers
+_CLUSTER_GAP = 0.12        # of source width: faces closer than this are one person
+_HEAD_SCALE = 3.4          # panel source height = face height x this
+_FACE_Y = 0.40             # face centre sits this far down its panel
+_TWO_SHOT_FIT = 0.85       # both faces fit one crop within this share of its width -> no split
+_MIN_SPLIT_SHOT_S = 1.0
 
 
 @dataclass
@@ -307,6 +322,134 @@ def crop_size(src_w: int, src_h: int, out_w: int, out_h: int) -> tuple[int, int]
 
 
 # ---------------------------------------------------------------------------
+# split screen (pure functions, unit tested)
+# ---------------------------------------------------------------------------
+def _even(n: float) -> int:
+    n = int(round(n))
+    return n - (n % 2)
+
+
+def cluster_people(samples: list[list[Face]], src_w: int) -> list[dict]:
+    """Group every detection by horizontal position into people, most present first."""
+    dets = sorted((f.cx, f.cy, f.h, f.w) for faces in samples for f in faces)
+    if not dets:
+        return []
+    gap = _CLUSTER_GAP * src_w
+    groups: list[list[tuple]] = [[dets[0]]]
+    for d in dets[1:]:
+        if d[0] - groups[-1][-1][0] > gap:
+            groups.append([d])
+        else:
+            groups[-1].append(d)
+    people = [{
+        "cx": _median([d[0] for d in g]), "cy": _median([d[1] for d in g]),
+        "h": _median([d[2] for d in g]), "w": _median([d[3] for d in g]), "n": len(g),
+    } for g in groups]
+    return sorted(people, key=lambda p: p["n"], reverse=True)
+
+
+def _present(person: dict, faces: list[Face], src_w: int) -> bool:
+    return any(abs(f.cx - person["cx"]) <= _CLUSTER_GAP * src_w for f in faces)
+
+
+def panel_for(person: dict, src_w: int, src_h: int, dx: int, dy: int, dw: int, dh: int) -> Panel:
+    """Source window around one person's head with the destination's aspect."""
+    par = dw / dh
+    ch = min(src_h, _even(person["h"] * _HEAD_SCALE))
+    cw = _even(ch * par)
+    if cw > src_w:
+        cw = _even(src_w)
+        ch = min(src_h, _even(cw / par))
+    cw, ch = max(2, cw), max(2, ch)
+    sx = max(0, min(_even(person["cx"] - cw / 2), src_w - cw))
+    sy = max(0, min(_even(person["cy"] - ch * _FACE_Y), src_h - ch))
+    return Panel(sx=sx, sy=sy, sw=cw, sh=ch, dx=dx, dy=dy, dw=dw, dh=dh)
+
+
+def split_layout(people: list[dict], src_w: int, src_h: int, out_w: int, out_h: int) -> list[Panel]:
+    """2 people: stacked halves (left speaker on top). 3: one on top, two below."""
+    if len(people) >= 3:
+        top, *bottom = sorted(people[:3], key=lambda p: p["n"], reverse=True)
+        bottom = sorted(bottom, key=lambda p: p["cx"])
+        top_h = _even(out_h / 2)
+        half = _even(out_w / 2)
+        return [
+            panel_for(top, src_w, src_h, 0, 0, out_w, top_h),
+            panel_for(bottom[0], src_w, src_h, 0, top_h, half, out_h - top_h),
+            panel_for(bottom[1], src_w, src_h, half, top_h, out_w - half, out_h - top_h),
+        ]
+    a, b = sorted(people[:2], key=lambda p: p["cx"])
+    h0 = _even(out_h / 2)
+    return [
+        panel_for(a, src_w, src_h, 0, 0, out_w, h0),
+        panel_for(b, src_w, src_h, 0, h0, out_w, out_h - h0),
+    ]
+
+
+def plan_split(
+    times: list[float],
+    samples: list[list[Face]],
+    cuts: list[float],
+    duration: float,
+    src_w: int,
+    src_h: int,
+    out_w: int,
+    out_h: int,
+    crop_w: float,
+    mode: str = "auto",
+) -> tuple[list[Panel], list[tuple[float, float]]]:
+    """Decide which shots become split screen. Returns (panels, clip-local ranges)."""
+    if mode not in _SPLIT_PRESENCE or out_h <= out_w or len(times) < 2:
+        return [], []
+    people = cluster_people(samples, src_w)
+    total = max(1, len(samples))
+    # A "person" must appear in a meaningful share of the clip (not a poster / passer-by).
+    people = [p for p in people if p["n"] >= max(2, 0.2 * total)][:4]
+    if len(people) < 2:
+        return [], []
+    # The speakers are the pair seen together most often, not just the most
+    # frequent faces: in a multi-cam edit the close-up is a different "person"
+    # position that never shares a frame with the wide shot.
+    def together(p: dict, q: dict) -> int:
+        return sum(1 for faces in samples if _present(p, faces, src_w) and _present(q, faces, src_w))
+
+    pairs = [(together(p, q), i, j) for i, p in enumerate(people) for j, q in enumerate(people) if i < j]
+    best, i, j = max(pairs)
+    if best < 2:
+        return [], []
+    a, b = sorted((people[i], people[j]), key=lambda p: p["cx"])
+    others = [p for k, p in enumerate(people) if k not in (i, j)]
+    people = [a, b, *others]
+    span = (b["cx"] + b["w"] / 2) - (a["cx"] - a["w"] / 2)
+    if mode == "auto" and span <= _TWO_SHOT_FIT * crop_w:
+        return [], []  # a normal two-shot crop already shows both
+    need = _SPLIT_PRESENCE[mode]
+
+    bounds = [0.0, *sorted(c for c in cuts if 0 < c < duration), duration]
+    ranges: list[tuple[float, float]] = []
+    third_hits = split_samples = 0
+    for s0, s1 in zip(bounds, bounds[1:]):
+        if s1 - s0 < _MIN_SPLIT_SHOT_S:
+            continue
+        shot = [faces for t, faces in zip(times, samples) if s0 <= t < s1]
+        if not shot:
+            continue
+        both = sum(1 for faces in shot if _present(a, faces, src_w) and _present(b, faces, src_w))
+        if both / len(shot) >= need:
+            if ranges and abs(ranges[-1][1] - s0) < 1e-6:
+                ranges[-1] = (ranges[-1][0], s1)
+            else:
+                ranges.append((s0, s1))
+            split_samples += both
+            if len(people) > 2:
+                third_hits += sum(1 for faces in shot if _present(people[2], faces, src_w))
+    if not ranges:
+        return [], []
+    use = people[:3] if len(people) > 2 and split_samples and third_hits / max(1, split_samples) >= need else [a, b]
+    return split_layout(use, src_w, src_h, out_w, out_h), [(round(r0, 3), round(r1, 3)) for r0, r1 in ranges]
+
+
+# ---------------------------------------------------------------------------
 # stage entrypoint
 # ---------------------------------------------------------------------------
 def reframe(
@@ -347,6 +490,7 @@ def reframe(
     duration = max(0.05, plan.duration)
     times: list[float] = []
     raw: list[tuple[float, float] | None] = []
+    seen: list[list[Face]] = []
     hits = 0
 
     if detector is None:
@@ -363,12 +507,13 @@ def reframe(
                     prev = tg
                 times.append(t)
                 raw.append(tg)
+                seen.append(faces)
 
         try:
             run(_iter_frames_ffmpeg(source.path, plan.in_, duration, src_w, src_h))
         except Exception as exc:  # noqa: BLE001 - fall back to cv2 seeking
             log(f"frame pipe failed ({exc}); using OpenCV seek sampling")
-            times.clear(); raw.clear(); hits = 0
+            times.clear(); raw.clear(); seen.clear(); hits = 0
         if not times:
             run(_iter_frames_cv2(cv2, source.path, plan.in_, duration))
 
@@ -390,4 +535,16 @@ def reframe(
     moves = max(0, len(plan.crop_keyframes) - 1)
     log(f"face ({kind}) in {hits}/{len(times)} samples; crop {cw}x{ch}, "
         f"{moves} camera move{'s' if moves != 1 else ''}, {len(local_cuts)} scene cut(s)")
+
+    if mode in ("auto", "split"):
+        panels, ranges = plan_split(times, seen, local_cuts, duration, src_w, src_h,
+                                    plan.out_w, plan.out_h, cw, mode)
+        if panels:
+            plan.layout = "split"
+            plan.panels = panels
+            plan.split_ranges = ranges
+            covered = sum(r1 - r0 for r0, r1 in ranges)
+            log(f"split screen: {len(panels)} speakers for {covered:.1f}s of {duration:.1f}s")
+        elif mode == "split":
+            log("split screen requested, but no two speakers were on screen together; tracked crop")
     return plan

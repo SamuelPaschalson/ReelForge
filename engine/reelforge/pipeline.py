@@ -16,14 +16,20 @@ Resumable and idempotent:
 `rerender_project` re-runs only plan -> render -> qa for already-selected clips
 with new options (aspect, caption style, effects): the non-destructive model
 from SPEC Section 6.
+
+Render reuse: each rendered clip stores a key (hash of its plan inputs + render
+options). A retry, a "make more clips" run or a re-render with unchanged
+settings reuses finished clips instead of encoding them again.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -39,14 +45,19 @@ from .stages.plan import build_plan
 from .stages.qa import qa_clip
 from .stages.reframe import reframe
 from .stages.render import render_clip
-from .stages.select import apply_llm_scores, generate_candidates, select_clips, shortlist_for_llm
+from .stages.select import (
+    apply_llm_scores, filler_candidates, generate_candidates, part_candidates, select_clips,
+    shortlist_for_llm,
+)
 from .stages.transcribe import transcribe
-from .styles import get_style
+from .styles import get_style, hex_to_ass, style_from_brand
 from .text import write_srt
 
 ProgressFn = Callable[[str], None]
 
 _CANDIDATES_KEEP = 400  # candidates.json is for inspection; keep the top N
+RENDER_VERSION = "3"    # bump when render output changes for the same inputs
+FILLER_REASON = "Extra pick: added because you asked for the full count."
 
 
 def _slugify(value: str) -> str:
@@ -61,9 +72,32 @@ def _project_name(input_str: str) -> str:
 
 
 def write_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
+    """Write via a temp file + rename so readers never see half a file.
+
+    On Windows the rename fails with WinError 5/32 while another process (the
+    API polling manifest.json, antivirus, the indexer) has the target open, so
+    retry with backoff before giving up. A unique temp name keeps concurrent
+    writers from clobbering each other's temp file.
+    """
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
     tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    delay = 0.02
+    try:
+        for attempt in range(12):  # ~5s worst case
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 11:
+                    raise
+                time.sleep(delay)
+                delay = min(delay * 2, 0.8)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def _llm_cache_key(cfg: Config, shortlist: list[ClipCandidate]) -> str:
@@ -99,10 +133,20 @@ def _score_with_cache(
     return scores
 
 
-def _effects_for(cand: ClipCandidate, cfg: Config) -> EffectsPlan:
+def _progress_color(cfg: Config) -> str:
+    ass = hex_to_ass((cfg.brand_kit or {}).get("progressColor"), "")
+    # &H00BBGGRR -> 0xRRGGBB for FFmpeg
+    return f"0x{ass[8:10]}{ass[6:8]}{ass[4:6]}" if ass else "0xFF2D7A"
+
+
+def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> EffectsPlan:
+    title = title if title is not None else cand.suggested_title
+    show = cfg.part_label if cand.part_index else cfg.hook_title
     return EffectsPlan(
-        hook_title=(cand.suggested_title if cfg.hook_title else None),
+        hook_title=(title if show else None),
         progress_bar=cfg.progress_bar,
+        progress_color=_progress_color(cfg),
+        fade_out=cfg.fade_out,
         watermark=cfg.watermark,
     )
 
@@ -169,9 +213,18 @@ def run_pipeline(
         write_atomic(analysis_path, analysis.model_dump_json(indent=2))
 
     # --- Stage 4: select (candidates + heuristic + optional LLM) ---
+    llm_used = False
+    if cfg.mode == "parts":
+        candidates = part_candidates(analysis.source.duration, cfg.part_len_s, analysis.words,
+                                     analysis.scene_cuts, cfg.part_max_s)
+        n = len(candidates)
+        each = analysis.source.duration / max(1, n)
+        log(f"[select] splitting into {n} part{'s' if n != 1 else ''} of about {int(each // 60)}:{int(each % 60):02d}")
+        log(f"[select] {n} candidates -> {n} selected")
+        return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
+                       candidates, False, cfg, log, render, resume)
     log("[select] generating candidate windows")
     candidates = generate_candidates(analysis.sentences, analysis.speech_segments, analysis.scene_cuts, cfg)
-    llm_used = False
     if cfg.llm_enabled and candidates:
         shortlist = shortlist_for_llm(candidates, cfg.llm_top_k)
         scores_map = _score_with_cache(shortlist, cfg, project_dir, log)
@@ -180,8 +233,37 @@ def run_pipeline(
     else:
         log("[select] heuristic-only (no LLM key configured)")
     selected = select_clips(candidates, cfg)
+    if len(selected) < cfg.target_clips and cfg.min_clip_s > 8 and cfg.length_auto:
+        # Sparse speech (trailers, music videos): allow shorter clips to reach the count.
+        from dataclasses import replace as _replace
+        relaxed = _replace(cfg, min_clip_s=max(6.0, cfg.min_clip_s / 2))
+        extra = [c for c in generate_candidates(analysis.sentences, analysis.speech_segments, analysis.scene_cuts, relaxed)
+                 if c.duration < cfg.min_clip_s]
+        for c in candidates:
+            c.selected = False
+        pool = candidates + extra
+        retry = select_clips(pool, relaxed)
+        if len(retry) > len(selected):
+            log(f"[select] only {len(selected)} full-length moments; allowing shorter clips -> {len(retry)}")
+            candidates, selected = pool, retry
+        else:
+            selected = select_clips(candidates, cfg)
+    if len(selected) < cfg.target_clips and cfg.fill:
+        extra = filler_candidates(analysis.words, analysis.speech_segments, analysis.scene_cuts,
+                                  analysis.source.duration, selected, cfg.target_clips - len(selected), cfg)
+        if extra:
+            log(f"[select] adding {len(extra)} extra pick(s) to reach the {cfg.target_clips} you asked for")
+            candidates = candidates + extra
+            selected = selected + extra
+    if len(selected) < cfg.target_clips:
+        log(f"[select] this video has {len(selected)} standalone moments (asked for {cfg.target_clips})")
     log(f"[select] {len(candidates)} candidates -> {len(selected)} selected")
+    return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
+                   selected, llm_used, cfg, log, render, resume)
 
+
+def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
+            selected, llm_used, cfg, log, render, resume) -> Manifest:
     keep = sorted(candidates, key=lambda c: (c.selected, c.scores.final), reverse=True)[:_CANDIDATES_KEEP]
     candidates_path = project_dir / "candidates.json"
     write_atomic(candidates_path, json.dumps([c.model_dump() for c in keep], indent=2))
@@ -199,12 +281,22 @@ def run_pipeline(
         n_candidates=len(candidates),
         n_selected=len(selected),
         llm_used=llm_used,
+        n_requested=len(selected) if cfg.mode == "parts" else cfg.target_clips,
         clips=[],
     )
 
+    previous: dict[str, ClipOutput] = {}
+    old_manifest = project_dir / "manifest.json"
+    if resume and old_manifest.exists():
+        try:
+            previous = {c.id: c for c in Manifest.model_validate_json(
+                old_manifest.read_text(encoding="utf-8")).clips}
+        except ValueError:
+            previous = {}
+
     # --- Stages 5-9: plan -> reframe -> caption -> render -> qa (per clip) ---
     if render and selected:
-        _render_clips(selected, analysis, project_dir, cfg, log, manifest)
+        _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous)
     else:
         manifest.clips = [ClipOutput(id=c.id, aspect=cfg.aspect, status="planned") for c in selected]
 
@@ -240,8 +332,9 @@ def rerender_project(
     manifest_path = project_dir / "manifest.json"
     manifest = Manifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
     manifest.complete = False
+    previous = {c.id: c for c in manifest.clips}
     log(f"[render] re-rendering {len(selected)} clips as {cfg.aspect} / {cfg.caption_style_id}")
-    _render_clips(selected, analysis, project_dir, cfg, log, manifest)
+    _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous)
     manifest.complete = True
     write_atomic(manifest_path, manifest.model_dump_json(indent=2))
     log(f"[done] {sum(1 for c in manifest.clips if c.status == 'ready')} clips ready")
@@ -257,6 +350,37 @@ def _upsert(manifest: Manifest, out: ClipOutput) -> None:
     manifest.clips.sort(key=lambda c: c.id)
 
 
+def _render_key(plan, cfg: Config, style, lang: str | None) -> str:
+    data = {
+        "plan": plan.model_dump(mode="json", by_alias=True,
+                                exclude={"crop_keyframes", "panels", "split_ranges", "layout"}),
+        "reframe": cfg.reframe_mode,
+        "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
+        "lang": lang,
+        "v": RENDER_VERSION,
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+def _translation_for(
+    selected: list[ClipCandidate], analysis: Analysis, project_dir: Path, cfg: Config, log: ProgressFn
+) -> tuple[str | None, dict[str, str]]:
+    """Burned-in caption language (None = original) and its line translations."""
+    lang = (cfg.caption_lang or "").strip() or None
+    if not lang or lang == (analysis.language or ""):
+        return None, {}
+    from .translate import clip_sentences, translate_texts
+
+    texts: list[str] = []
+    for c in selected:  # a little slack either side covers the padded plan bounds
+        texts += [s.text for s in clip_sentences(analysis, c.start - 2.0, c.end + 2.0)]
+        if c.suggested_title:
+            texts.append(c.suggested_title)
+    mapping = translate_texts(texts, lang, cfg, project_dir / "translations" / f"{lang}.json",
+                              progress=lambda m: log(f"[translate] {m}"))
+    return lang, mapping
+
+
 def _render_clips(
     selected: list[ClipCandidate],
     analysis: Analysis,
@@ -264,37 +388,76 @@ def _render_clips(
     cfg: Config,
     log: ProgressFn,
     manifest: Manifest,
+    previous: dict[str, ClipOutput] | None = None,
 ) -> None:
+    from .translate import NO_SPACE, clip_sentences, synth_words, translated_sentences
+
     clips_dir = project_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
-    style = get_style(cfg.caption_style_id)
+    style = style_from_brand(cfg.brand_kit, cfg.caption_style_id) if cfg.brand_kit else get_style(cfg.caption_style_id)
     manifest_path = project_dir / "manifest.json"
+    previous = previous or {}
+    lang, mapping = _translation_for(selected, analysis, project_dir, cfg, log)
     log(f"[render] {len(selected)} clips to render")
 
     for cand in selected:
         out = ClipOutput(id=cand.id, aspect=cfg.aspect, status="rendering",
-                         caption_style_id=style.id)
+                         caption_style_id=style.id, caption_lang=lang, filler=cand.filler,
+                         part_index=cand.part_index, part_total=cand.part_total)
         try:
+            title = mapping.get(cand.suggested_title, cand.suggested_title) if (lang and cand.suggested_title) else None
             plan = build_plan(
                 cand, analysis.source.path, aspect=cfg.aspect,
                 caption_style_id=style.id, normalize_audio=cfg.normalize_audio,
                 words=analysis.words, source_duration=analysis.source.duration,
                 lead_pad=cfg.lead_pad_s, tail_pad=cfg.tail_pad_s,
-                effects=_effects_for(cand, cfg),
+                effects=_effects_for(cand, cfg, title),
+                denoise=cfg.denoise,
+                # extra picks and sequential parts are time windows, not speech: never trim them
+                trim_silence=cfg.trim_silence and not cand.filler and not cand.part_index,
+                strip_metadata=cfg.clean_metadata,
+                exact=bool(cand.part_index),
             )
+            mp4_path = clips_dir / f"{cand.id}.mp4"
+            key = _render_key(plan, cfg, style, lang)
+            key_path = clips_dir / f"{cand.id}.key"
+            prev = previous.get(cand.id)
+            if (prev and prev.status == "ready" and mp4_path.exists() and key_path.exists()
+                    and key_path.read_text(encoding="utf-8").strip() == key):
+                out = prev.model_copy(update={
+                    "title": cand.suggested_title, "description": cand.description,
+                    "hashtags": cand.hashtags, "score": cand.scores.final, "filler": cand.filler,
+                })
+                _upsert(manifest, out)
+                write_atomic(manifest_path, manifest.model_dump_json(indent=2))
+                log(f"[render {cand.id}] unchanged, reusing the finished clip")
+                log(f"[qa {cand.id}] OK (reused)")
+                continue
+
             reframe(analysis.source, plan, mode=cfg.reframe_mode, scene_cuts=analysis.scene_cuts,
                     progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"))
 
-            ass_path = clips_dir / f"{cand.id}.ass"
-            cap = build_ass(analysis.words, plan, style, ass_path)
+            # Split screen: captions sit on the seam between speakers, never over a face.
+            cap_style = style
+            if plan.layout == "split" and style.alignment != 5:
+                cap_style = dataclasses.replace(style, alignment=5, margin_v_frac=0.0)
 
-            mp4_path = clips_dir / f"{cand.id}.mp4"
+            words = analysis.words
+            clip_sents = clip_sentences(analysis, plan.in_, plan.out)
+            if lang:
+                clip_sents = translated_sentences(clip_sents, mapping)
+                words = synth_words(clip_sents, lang)
+            ass_path = clips_dir / f"{cand.id}.ass"
+            cap = build_ass(words, plan, cap_style, ass_path, joiner="" if lang in NO_SPACE else " ")
+
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=analysis.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"))
 
             srt_path = clips_dir / f"{cand.id}.srt"
-            clip_sents = [s for s in analysis.sentences if s.end > plan.in_ and s.start < plan.out]
-            write_srt(clip_sents, srt_path, offset=plan.in_, clip_end=plan.out)
+            orig_sents = clip_sentences(analysis, plan.in_, plan.out)
+            write_srt(orig_sents, srt_path, offset=plan.in_, clip_end=plan.out)
+            if lang:
+                write_srt(clip_sents, clips_dir / f"{cand.id}.{lang}.srt", offset=plan.in_, clip_end=plan.out)
 
             write_atomic(clips_dir / f"{cand.id}.plan.json", plan.model_dump_json(indent=2, by_alias=True))
 
@@ -305,7 +468,8 @@ def _render_clips(
             out.description = cand.description
             out.hashtags = cand.hashtags
             out.transcript = cand.transcript[:1200]
-            out.reason = cand.scores.llm.reason if cand.scores.llm else None
+            out.reason = (cand.scores.llm.reason if cand.scores.llm
+                          else FILLER_REASON if cand.filler else None)
             out.start = plan.in_
             out.end = plan.out
             out.score = cand.scores.final
@@ -318,6 +482,8 @@ def _render_clips(
             if thumb is not None:
                 out.thumb = str(thumb)
 
+            if report.passed:
+                key_path.write_text(key, encoding="utf-8")
             flag = "OK" if report.passed else f"QA FAIL: {', '.join(report.reasons)}"
             if report.warnings:
                 flag += f" (warn: {', '.join(report.warnings)})"

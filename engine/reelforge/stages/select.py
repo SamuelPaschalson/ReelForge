@@ -338,19 +338,196 @@ def _overlaps(a: ClipCandidate, b: ClipCandidate, min_gap: float = 1.0) -> bool:
     return a.start < b.end - min_gap and b.start < a.end - min_gap
 
 
+def _greedy(ranked: list[ClipCandidate], target: int, max_len: float) -> list[ClipCandidate]:
+    chosen: list[ClipCandidate] = []
+    for cand in ranked:
+        if len(chosen) >= target:
+            break
+        if cand.duration > max_len + 1e-6:
+            continue
+        if any(_overlaps(cand, picked) for picked in chosen):
+            continue
+        chosen.append(cand)
+    return chosen
+
+
 def select_clips(candidates: list[ClipCandidate], cfg: Config) -> list[ClipCandidate]:
-    """Greedy, non-overlapping pick of the top candidates by (tier, final score)."""
+    """Non-overlapping pick of the best candidates by (tier, final score).
+
+    A plain greedy pick favours long windows that use up the timeline, so a
+    short video can yield far fewer clips than requested. We therefore try
+    progressively shorter length caps and keep the pass that reaches the
+    requested count (ties: higher total score), so "8 clips" means 8 whenever
+    the content allows it.
+    """
     llm_used = any(c.scores.llm is not None for c in candidates)
     ranked = sorted(
         candidates, key=lambda c: (_tier(c, llm_used), c.scores.final), reverse=True
     )
-    chosen: list[ClipCandidate] = []
-    for cand in ranked:
-        if len(chosen) >= cfg.target_clips:
+    target = cfg.target_clips
+    caps = sorted({cfg.max_clip_s, *(c for c in (60.0, 45.0, 30.0, 22.0) if cfg.min_clip_s <= c < cfg.max_clip_s)}, reverse=True)
+    best: list[ClipCandidate] = []
+    best_score = -1.0
+    for cap in caps:
+        picked = _greedy(ranked, target, cap)
+        score = sum(c.scores.final for c in picked)
+        if len(picked) > len(best) or (len(picked) == len(best) and score > best_score):
+            best, best_score = picked, score
+        if len(best) >= target:
             break
-        if any(_overlaps(cand, picked) for picked in chosen):
-            continue
+    best.sort(key=lambda c: c.scores.final, reverse=True)
+    for i, cand in enumerate(best):
         cand.selected = True
-        cand.id = f"clip_{len(chosen) + 1:02d}"
-        chosen.append(cand)
-    return chosen
+        cand.id = f"clip_{i + 1:02d}"
+    return best
+
+
+# ---------------------------------------------------------------------------
+# "Make more anyway": extra picks when the content can't fill the count
+# ---------------------------------------------------------------------------
+def filler_candidates(
+    words: list,
+    speech: list[SpeechSegment],
+    cuts: list[float],
+    duration: float,
+    taken: list[ClipCandidate],
+    need: int,
+    cfg: Config,
+) -> list[ClipCandidate]:
+    """Fixed-length windows from the parts of the video no clip uses yet, best
+    speech coverage first, each opening on a scene cut when one is near.
+
+    Only used when the user explicitly asks for the full count after being told
+    the video had fewer standalone moments, so these are marked as extra picks.
+    """
+    if need <= 0 or duration <= 0:
+        return []
+    busy = sorted((max(0.0, c.start - 0.5), min(duration, c.end + 0.5)) for c in taken)
+    gaps: list[tuple[float, float]] = []
+    cursor = 0.0
+    for a, b in busy:
+        if a > cursor:
+            gaps.append((cursor, a))
+        cursor = max(cursor, b)
+    if duration > cursor:
+        gaps.append((cursor, duration))
+
+    # Size the extra picks to the time that's left: as long as the real clips
+    # when there's room, shorter (never under ~6s) when the user wants many
+    # clips from a short video.
+    lens = sorted(c.duration for c in taken)
+    length = lens[len(lens) // 2] if lens else 25.0
+    usable = sum(b - a for a, b in gaps if b - a >= 6.0)
+    if usable:
+        length = min(length, usable / need * 0.95)
+    length = max(6.0, min(length, cfg.max_clip_s, 45.0))
+    if not cfg.length_auto:
+        length = max(cfg.min_clip_s, min(length, cfg.max_clip_s))
+    min_len = min(length, max(5.0, length * 0.6))
+    free = [(a, b) for a, b in gaps if b - a >= min_len]
+
+    sig = Signals.build(speech, cuts)
+    windows: list[tuple[float, float]] = []
+    for a, b in free:
+        s = a
+        while b - s >= min_len:
+            i = bisect_left(sig.cuts, s)
+            if i < len(sig.cuts) and sig.cuts[i] < s + 2.0 and b - sig.cuts[i] >= min_len:
+                s = sig.cuts[i]  # open on a fresh shot
+            e = min(b, s + length)
+            windows.append((s, e))
+            s = e
+
+    def density(w: tuple[float, float]) -> float:
+        return sig.speech_covered(*w) / max(0.1, w[1] - w[0])
+
+    best = sorted(windows, key=lambda w: (density(w), w[1] - w[0]), reverse=True)[:need]
+    best.sort()
+    out: list[ClipCandidate] = []
+    for k, (s, e) in enumerate(best):
+        text = " ".join(w.text.strip() for w in words if w.end > s and w.start < e).strip()
+        d = density((s, e))
+        out.append(ClipCandidate(
+            id=f"clip_{len(taken) + k + 1:02d}",
+            start=round(s, 3), end=round(e, 3), duration=round(e - s, 3),
+            transcript=text,
+            scores=ClipScores(heuristic=HeuristicScore(speech_density=round(d, 3)), final=round(0.1 + 0.25 * d, 3)),
+            selected=True,
+            filler=True,
+        ))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# "Split into parts": the whole video as sequential Part 1..N
+# ---------------------------------------------------------------------------
+def part_count(duration: float, target: float, hard_max: float) -> int:
+    """Balanced count: 20 min at 5 min -> 4; 21 min at 5 -> 4 parts of 5:15;
+    never a part longer than hard_max (platform limits)."""
+    if duration <= 0 or target <= 0:
+        return 1
+    n = max(1, round(duration / target))
+    while duration / n > hard_max * 0.97:
+        n += 1
+    return n
+
+
+def best_cut(t: float, window: float, words: list, cuts: list[float]) -> float:
+    """The most natural cut near t: a pause between words (longer is better,
+    a sentence end is best), a scene change, else t itself."""
+    best, best_score = t, -1e9
+    for a, b in zip(words, words[1:]):
+        if b.start < t - window or a.end > t + window:
+            continue
+        gap = max(0.0, b.start - a.end)
+        mid = (a.end + b.start) / 2
+        score = min(gap, 1.5) * 2.0 + (1.5 if ends_sentence(a.text) else 0.0) - abs(mid - t) / max(window, 1.0)
+        if score > best_score:
+            best, best_score = mid, score
+    for c in cuts:
+        if abs(c - t) <= window:
+            score = 1.0 - abs(c - t) / max(window, 1.0)
+            # a scene change inside a pause is perfect; on its own it's still decent
+            if score > best_score:
+                best, best_score = c, score
+    return best
+
+
+def plan_parts(
+    duration: float, target: float, words: list, cuts: list[float], hard_max: float | None = None,
+) -> list[tuple[float, float]]:
+    """Split [0, duration] into balanced parts cut at natural pauses."""
+    hard_max = hard_max or target * 1.15
+    n = part_count(duration, target, hard_max)
+    if n == 1:
+        return [(0.0, round(duration, 3))]
+    ideal = duration / n
+    window = min(20.0, ideal * 0.08)
+    bounds = [0.0]
+    for k in range(1, n):
+        t = k * ideal
+        c = best_cut(t, window, words, cuts)
+        # keep every part within the hard limit and moving forward
+        if c - bounds[-1] > hard_max or c <= bounds[-1] + 1.0:
+            c = t
+        bounds.append(c)
+    bounds.append(duration)
+    if bounds[-1] - bounds[-2] > hard_max:  # last part: re-balance onto the plain grid
+        bounds = [k * ideal for k in range(n)] + [duration]
+    return [(round(a, 3), round(b, 3)) for a, b in zip(bounds, bounds[1:])]
+
+
+def part_candidates(
+    duration: float, target: float, words: list, cuts: list[float], hard_max: float | None = None,
+) -> list[ClipCandidate]:
+    spans = plan_parts(duration, target, words, cuts, hard_max)
+    n = len(spans)
+    out = []
+    for i, (s, e) in enumerate(spans, start=1):
+        text = " ".join(w.text.strip() for w in words if w.end > s and w.start < e).strip()
+        out.append(ClipCandidate(
+            id=f"clip_{i:02d}", start=s, end=e, duration=round(e - s, 3), transcript=text,
+            scores=ClipScores(final=0.0), suggested_title=f"Part {i} of {n}",
+            selected=True, part_index=i, part_total=n,
+        ))
+    return out

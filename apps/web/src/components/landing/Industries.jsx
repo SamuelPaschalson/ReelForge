@@ -80,7 +80,7 @@ function ClipMock({ hook, hue, bg, i }) {
   return (
     <div className={`relative aspect-[9/16] overflow-hidden rounded-2xl bg-gradient-to-b ${bg} shadow-lift ring-1 ring-black/10 ${i === 1 ? "md:-translate-y-6" : ""}`}>
       <div className="absolute inset-x-[10%] bottom-0"><Speaker hue={hue} className="w-full" /></div>
-      <span className="absolute left-2 top-2 rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">★ {94 - i * 4}</span>
+      <span className="absolute left-2 top-2 rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">Score {94 - i * 4}</span>
       <p className="absolute inset-x-2 top-[26%] text-center font-hero text-[13px] font-extrabold leading-tight text-white [text-shadow:0_2px_0_rgba(0,0,0,0.7)]">
         {words.map((w, k) => <span key={k} className={`transition-colors ${k === active ? "text-honey" : ""}`}>{w} </span>)}
       </p>

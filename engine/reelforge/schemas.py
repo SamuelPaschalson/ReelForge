@@ -97,6 +97,9 @@ class ClipCandidate(BaseModel):
     description: Optional[str] = None
     hashtags: list[str] = Field(default_factory=list)
     selected: bool = False
+    filler: bool = False   # extra pick added because the user asked for more clips
+    part_index: Optional[int] = None   # "split into parts" mode: 1-based part number
+    part_total: Optional[int] = None
 
 
 # --------------------------------------------------------------------------
@@ -113,6 +116,20 @@ class CropKeyframe(BaseModel):
     h: int
 
 
+class Panel(BaseModel):
+    """One speaker panel of a split layout: a source rect (s*) scaled into a
+    destination rect (d*) of the output canvas."""
+
+    sx: int
+    sy: int
+    sw: int
+    sh: int
+    dx: int
+    dy: int
+    dw: int
+    dh: int
+
+
 class AudioPlan(BaseModel):
     normalize_lufs: Optional[float] = -14.0
     denoise: bool = False
@@ -124,6 +141,8 @@ class EffectsPlan(BaseModel):
     hook_title: Optional[str] = None      # big title card over the first seconds
     hook_title_s: float = 2.8
     progress_bar: bool = False            # retention bar along the bottom edge
+    progress_color: str = "0xFF2D7A"      # bar / waveform colour (FFmpeg 0xRRGGBB)
+    fade_out: bool = True                 # soft video + audio fade at the end (no abrupt cut)
     watermark: Optional[str] = None       # small text mark in a corner
 
 
@@ -140,9 +159,14 @@ class EditPlan(BaseModel):
     # crop  = face-tracked crop window (crop_keyframes)
     # fit   = whole frame letterboxed over a blurred copy of itself
     # audio = audio-only source: branded background + captions (audiogram)
-    layout: Literal["crop", "fit", "audio"] = "crop"
+    # split = two or three speakers stacked (panels), during split_ranges;
+    #         the tracked crop (crop_keyframes) covers the rest of the clip
+    layout: Literal["crop", "fit", "audio", "split"] = "crop"
     crop_keyframes: list[CropKeyframe] = Field(default_factory=list)
+    panels: list[Panel] = Field(default_factory=list)
+    split_ranges: list[tuple[float, float]] = Field(default_factory=list)  # clip-local seconds
     caption_style_id: str = "bold_center"
+    strip_metadata: bool = True   # drop the source's metadata (device, location, dates, tags)
     audio: AudioPlan = Field(default_factory=AudioPlan)
     effects: EffectsPlan = Field(default_factory=EffectsPlan)
 
@@ -181,6 +205,10 @@ class ClipOutput(BaseModel):
     aspect: str = "9:16"
     layout: Optional[str] = None
     caption_style_id: Optional[str] = None
+    caption_lang: Optional[str] = None
+    filler: bool = False
+    part_index: Optional[int] = None
+    part_total: Optional[int] = None
     status: Literal["planned", "rendering", "qa", "ready", "failed"] = "planned"
     qa: Optional[QAReport] = None
     error: Optional[str] = None
@@ -202,5 +230,6 @@ class Manifest(BaseModel):
     n_candidates: int = 0
     n_selected: int = 0
     llm_used: bool = False
+    n_requested: int = 0
     complete: bool = False   # False while clips are still rendering
     clips: list[ClipOutput] = Field(default_factory=list)

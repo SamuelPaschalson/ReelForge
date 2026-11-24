@@ -39,6 +39,15 @@ export const config = {
   maxQueuedJobs: Math.max(1, int(process.env.MAX_QUEUED_JOBS, 20)),
   maxUploadMb: Math.max(1, int(process.env.MAX_UPLOAD_MB, 2048)),
   allowPrivateUrls: bool(process.env.ALLOW_PRIVATE_URLS),
+  // Secret path of the admin portal + admin login page (change at will).
+  adminPath: (() => {
+    const raw = String(process.env.ADMIN_PATH || "admin").trim().replace(/^\/+|\/+$/g, "");
+    if (!/^[A-Za-z0-9_-]{3,64}$/.test(raw)) {
+      console.warn("[config] ADMIN_PATH must be 3-64 letters, digits, - or _. Falling back to 'admin'.");
+      return "admin";
+    }
+    return raw;
+  })(),
   debugErrors: bool(process.env.DEBUG_ERRORS),
 
   publish: {
@@ -70,7 +79,17 @@ export const config = {
 export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
 export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed"]);
 export const MODELS = new Set(["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "large-v3"]);
-export const REFRAME_MODES = new Set(["auto", "crop", "fit"]);
+export const REFRAME_MODES = new Set(["auto", "crop", "fit", "split"]);
+// Subtitle / caption translation targets (mirror of engine/reelforge/translate.py).
+export const LANGUAGES = {
+  en: "English", es: "Spanish", fr: "French", de: "German", pt: "Portuguese (Brazil)",
+  it: "Italian", nl: "Dutch", pl: "Polish", tr: "Turkish", ru: "Russian",
+  uk: "Ukrainian", ar: "Arabic", hi: "Hindi", bn: "Bengali", ur: "Urdu",
+  id: "Indonesian", vi: "Vietnamese", th: "Thai", ja: "Japanese", ko: "Korean",
+  zh: "Chinese (Simplified)", sw: "Swahili", yo: "Yoruba", ha: "Hausa", ig: "Igbo",
+  am: "Amharic", fil: "Filipino",
+};
+export const isLanguage = (v) => typeof v === "string" && Object.prototype.hasOwnProperty.call(LANGUAGES, v);
 export const MEDIA_EXTS = new Set([
   ".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg",
 ]);

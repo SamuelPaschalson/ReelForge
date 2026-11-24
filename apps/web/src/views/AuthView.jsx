@@ -98,7 +98,7 @@ export default function AuthView({ mode = "login", params }) {
   const switchHref = `#/${isSignup ? "login" : "signup"}${next !== "/projects" ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   return (
-    <div className="grid min-h-[calc(100vh-4rem)] lg:grid-cols-[1.05fr_1fr]">
+    <div className="grid min-h-[calc(100vh-4rem)] lg:min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <BrandPanel />
       <div className="flex items-center justify-center px-5 py-12 sm:px-10">
         <div className="w-full max-w-md animate-fade-up">

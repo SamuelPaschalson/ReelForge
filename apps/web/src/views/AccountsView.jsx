@@ -11,7 +11,7 @@ const PROVIDER_INFO = {
   meta: { platforms: ["instagram", "facebook"], title: "Instagram & Facebook", blurb: "Reels on Instagram professional accounts and Facebook Pages." },
 };
 
-function ProviderCard({ p, count, isAdmin, index }) {
+function ProviderCard({ p, count, isAdmin, adminPath, index }) {
   const info = PROVIDER_INFO[p.id] || { platforms: [p.id], title: p.label, blurb: "" };
   return (
     <div className="card flex animate-fade-up flex-col p-6 transition hover:-translate-y-0.5 hover:shadow-lift" style={{ animationDelay: `${index * 70}ms` }}>
@@ -28,7 +28,7 @@ function ProviderCard({ p, count, isAdmin, index }) {
           {count > 0 ? "Connect another" : "Connect"} <ArrowRight width="16" height="16" />
         </a>
       ) : isAdmin ? (
-        <a href="#/admin?tab=platforms" className="mt-6 flex items-center justify-center gap-2 rounded-full border border-dashed border-clay/40 bg-clay-100/40 py-3 text-sm font-semibold text-clay-600 transition hover:bg-clay-100">
+        <a href={`#/${adminPath}?tab=platforms`} className="mt-6 flex items-center justify-center gap-2 rounded-full border border-dashed border-clay/40 bg-clay-100/40 py-3 text-sm font-semibold text-clay-600 transition hover:bg-clay-100">
           <LockIcon width="14" height="14" /> Set up in Admin
         </a>
       ) : (
@@ -41,7 +41,7 @@ function ProviderCard({ p, count, isAdmin, index }) {
 }
 
 export default function AccountsView({ params }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, workspace } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -84,7 +84,7 @@ export default function AccountsView({ params }) {
       ) : (
         <>
           <div className="grid gap-5 md:grid-cols-3">
-            {data.providers.map((p, i) => <ProviderCard key={p.id} p={p} count={countFor(p.id)} isAdmin={isAdmin} index={i} />)}
+            {data.providers.map((p, i) => <ProviderCard key={p.id} p={p} count={countFor(p.id)} isAdmin={isAdmin} adminPath={workspace?.adminPath || "admin"} index={i} />)}
           </div>
 
           <div className="mt-12 flex items-end justify-between gap-3">

@@ -2,6 +2,7 @@
 
     reelforge run <input> [--model small] [--aspect 9:16] [--n 8] ...
     reelforge rerender <project_dir> [--aspect 1:1] [--caption-style karaoke]
+    reelforge translate <project_dir> --lang fr [--clip clip_01]
     reelforge probe <input>
     reelforge doctor
 
@@ -36,8 +37,34 @@ def _fail(exc: BaseException) -> None:
     raise typer.Exit(code=2)
 
 
+def _apply_brand(cfg: Config, brand_kit: str | None) -> None:
+    if not brand_kit:
+        return
+    import json
+    try:
+        data = json.loads(brand_kit)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"--brand-kit is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise typer.BadParameter("--brand-kit must be a JSON object")
+    cfg.brand_kit = data
+
+
 def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_title,
-                       progress_bar, watermark) -> None:
+                       progress_bar, watermark, fade=None, denoise=None, trim=None,
+                       caption_lang=None, part_label=None, clean_meta=None) -> None:
+    if part_label is not None:
+        cfg.part_label = part_label
+    if clean_meta is not None:
+        cfg.clean_metadata = clean_meta
+    if fade is not None:
+        cfg.fade_out = fade
+    if denoise is not None:
+        cfg.denoise = denoise
+    if trim is not None:
+        cfg.trim_silence = trim
+    if caption_lang is not None:
+        cfg.caption_lang = None if caption_lang in ("", "original") else caption_lang
     if aspect:
         cfg.aspect = aspect
     if caption_style:
@@ -63,11 +90,22 @@ def run(
     max_s: float = typer.Option(None, "--max", help="Max clip length (seconds)"),
     aspect: str = typer.Option(None, "--aspect", help="Output aspect (9:16|4:5|1:1|16:9)"),
     caption_style: str = typer.Option(None, "--caption-style", help="bold_center|karaoke|clean_lower|boxed"),
-    reframe_mode: str = typer.Option(None, "--reframe", help="auto|crop|fit"),
+    reframe_mode: str = typer.Option(None, "--reframe", help="auto|crop|fit|split"),
     instruction: str = typer.Option(None, "--instruction", help="What the clips should be about (needs LLM key)"),
     hook_title: bool = typer.Option(None, "--hook-title/--no-hook-title", help="Title card over the opening"),
     progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar", help="Retention progress bar"),
     watermark: str = typer.Option(None, "--watermark", help="Small corner text mark (e.g. @handle)"),
+    brand_kit: str = typer.Option(None, "--brand-kit", help="Caption designer JSON (font, colours, position, ...)"),
+    fade: bool = typer.Option(None, "--fade/--no-fade", help="Fade in/out each clip (default on)"),
+    denoise: bool = typer.Option(None, "--denoise/--no-denoise", help="Reduce background noise"),
+    trim: bool = typer.Option(None, "--trim/--no-trim", help="Trim dead air at clip edges (default on)"),
+    caption_lang: str = typer.Option(None, "--caption-lang", help="Burn captions translated into this language"),
+    fill: bool = typer.Option(False, "--fill", help="Add extra picks if the video can't fill --n"),
+    mode: str = typer.Option("clips", "--mode", help="clips (best moments) | parts (split the whole video)"),
+    part_len: float = typer.Option(None, "--part-len", help="Parts mode: target seconds per part"),
+    part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
+    part_label: bool = typer.Option(None, "--part-label/--no-part-label", help="'Part 1 of 4' card on each part"),
+    clean_meta: bool = typer.Option(None, "--clean-meta/--keep-meta", help="Strip source metadata (default on)"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
     project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
@@ -83,11 +121,21 @@ def run(
         cfg.target_clips = n
     if min_s:
         cfg.min_clip_s = min_s
+        cfg.length_auto = False
     if max_s:
         cfg.max_clip_s = max_s
+        cfg.length_auto = False
     if instruction:
         cfg.instruction = instruction
-    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark)
+    cfg.fill = fill
+    cfg.mode = mode
+    if part_len:
+        cfg.part_len_s = part_len
+    if part_max:
+        cfg.part_max_s = part_max
+    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
+                       denoise, trim, caption_lang, part_label, clean_meta)
+    _apply_brand(cfg, brand_kit)
 
     from .pipeline import run_pipeline
 
@@ -111,12 +159,21 @@ def rerender(
     hook_title: bool = typer.Option(None, "--hook-title/--no-hook-title"),
     progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar"),
     watermark: str = typer.Option(None, "--watermark"),
+    brand_kit: str = typer.Option(None, "--brand-kit"),
+    fade: bool = typer.Option(None, "--fade/--no-fade"),
+    denoise: bool = typer.Option(None, "--denoise/--no-denoise"),
+    trim: bool = typer.Option(None, "--trim/--no-trim"),
+    caption_lang: str = typer.Option(None, "--caption-lang", help="Language code, or 'original'"),
+    part_label: bool = typer.Option(None, "--part-label/--no-part-label"),
+    clean_meta: bool = typer.Option(None, "--clean-meta/--keep-meta"),
     clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
     debug: bool = typer.Option(False, "--debug"),
 ):
     """Re-render selected clips with new options, no re-transcription."""
     cfg = Config.from_env()
-    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark)
+    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
+                       denoise, trim, caption_lang, part_label, clean_meta)
+    _apply_brand(cfg, brand_kit)
     from .pipeline import rerender_project
 
     try:
@@ -125,6 +182,25 @@ def rerender(
         _fail(exc)
         return
     _summary(manifest, True)
+
+
+@app.command()
+def translate(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory"),
+    lang: str = typer.Option(..., "--lang", help="Target language code (fr, es, de, pt, ar, hi, ja, ...)"),
+    clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
+    debug: bool = typer.Option(False, "--debug"),
+):
+    """Translate clip subtitles; writes clips/<id>.<lang>.srt (needs the AI key)."""
+    cfg = Config.from_env()
+    from .translate import translate_project
+
+    try:
+        done = translate_project(project_dir, lang, cfg, clip_ids=clip or None, progress=_echo)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo(f"[done] translated {len(done)} clip(s) into {lang}")
 
 
 def _summary(manifest, render: bool) -> None:

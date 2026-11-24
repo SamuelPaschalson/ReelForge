@@ -25,7 +25,11 @@ async function call(path, { method = "GET", body, headers = {} } = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) window.dispatchEvent(new CustomEvent("reelforge:unauthorized", { detail: 401 }));
-  if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status);
+  if (!res.ok) {
+    const err = new ApiError(data.error || `Request failed (${res.status})`, res.status);
+    err.code = data.code;
+    throw err;
+  }
   return data;
 }
 
@@ -43,9 +47,10 @@ export function createProject({ file, url, options, idempotencyKey, onProgress, 
     xhr.onload = () => {
       let data = {};
       try { data = JSON.parse(xhr.responseText || "{}"); } catch { /* ignore */ }
-      if (xhr.status === 401) window.dispatchEvent(new CustomEvent("reelforge:unauthorized", { detail: 401 }));
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new ApiError(data.error || `Upload failed (${xhr.status})`, xhr.status));
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      const err = new ApiError(data.error || `Upload failed (${xhr.status})`, xhr.status);
+      err.code = data.code;
+      reject(err);
     };
     xhr.onerror = () => reject(new ApiError("Network error. Check your connection and try again.", 0));
     xhr.onabort = () => reject(new ApiError("Upload canceled.", -1));
@@ -70,6 +75,8 @@ export const api = {
   cancel: (id) => call(`/api/projects/${id}/cancel`, { method: "POST" }),
   retry: (id) => call(`/api/projects/${id}/retry`, { method: "POST" }),
   rerender: (id, options) => call(`/api/projects/${id}/rerender`, { method: "POST", body: options }),
+  more: (id, n) => call(`/api/projects/${id}/more`, { method: "POST", body: n ? { n } : {} }),
+  translate: (id, lang, clipId) => call(`/api/projects/${id}/translate`, { method: "POST", body: { lang, clipId } }),
   remove: (id) => call(`/api/projects/${id}`, { method: "DELETE" }),
   accounts: () => call("/api/accounts"),
   disconnect: (accountId) => call(`/api/accounts/${accountId}`, { method: "DELETE" }),
@@ -79,6 +86,14 @@ export const api = {
   cancelPublish: (jobId) => call(`/api/publish/${jobId}/cancel`, { method: "POST" }),
   retryPublish: (jobId) => call(`/api/publish/${jobId}/retry`, { method: "POST" }),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
+  brandKits: () => call("/api/brand-kits"),
+  createKit: (name, config) => call("/api/brand-kits", { method: "POST", body: { name, config } }),
+  updateKit: (id, patch) => call(`/api/brand-kits/${id}`, { method: "PATCH", body: patch }),
+  deleteKit: (id) => call(`/api/brand-kits/${id}`, { method: "DELETE" }),
+  analytics: (days = 30) => call(`/api/analytics?days=${days}`),
+  billing: () => call("/api/billing"),
+  checkout: (plan) => call("/api/billing/checkout", { method: "POST", body: { plan } }),
+  billingPortal: () => call("/api/billing/portal", { method: "POST" }),
 };
 
 // ---------------------------------------------------------------- live updates
@@ -129,6 +144,14 @@ function connect() {
     }),
   );
   return undefined;
+}
+
+if (typeof window !== "undefined") {
+  // Guest -> account (or logout): the stream must re-authenticate.
+  window.addEventListener("reelforge:auth-changed", () => {
+    disconnect();
+    connect();
+  });
 }
 
 if (typeof document !== "undefined") {

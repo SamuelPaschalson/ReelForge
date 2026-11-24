@@ -142,7 +142,7 @@ export default function HeroDemo() {
                 className={`relative aspect-[9/16] overflow-hidden rounded-xl bg-gradient-to-b ${c.bg} ring-1 ring-white/10 transition-all duration-500 ${i < found ? "opacity-100" : "translate-y-3 opacity-30"}`}
               >
                 <div className="absolute inset-x-[8%] bottom-0"><Speaker hue={c.hue} className="w-full" /></div>
-                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur">★ {c.score}</span>
+                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur">Score {c.score}</span>
                 <div className="absolute inset-x-1 top-[24%] text-center">
                   <Karaoke words={c.words} tick={tick + i * 2} />
                 </div>

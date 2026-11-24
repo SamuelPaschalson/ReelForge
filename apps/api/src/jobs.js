@@ -38,6 +38,9 @@ function engineArgs(project) {
     "--n", String(o.n),
   ];
   if (o.instruction) args.push("--instruction", o.instruction);
+  if (o.minLen) args.push("--min", String(o.minLen));
+  if (o.maxLen) args.push("--max", String(o.maxLen));
+  if (o.fill) args.push("--fill");
   pushRenderOpts(args, o);
   return args;
 }
@@ -46,7 +49,12 @@ function pushRenderOpts(args, o) {
   args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
   args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");
+  args.push(o.fadeOut === false ? "--no-fade" : "--fade");
+  args.push(o.denoise ? "--denoise" : "--no-denoise");
+  args.push(o.trimSilence === false ? "--no-trim" : "--trim");
+  args.push("--caption-lang", o.captionLang || "original");
   if (o.watermark) args.push("--watermark", o.watermark);
+  if (o.brandKit && typeof o.brandKit === "object") args.push("--brand-kit", JSON.stringify(o.brandKit));
 }
 
 export function readManifestClips(id) {
@@ -74,6 +82,8 @@ export function readManifestClips(id) {
       aspect: c.aspect,
       layout: c.layout || null,
       captionStyle: c.caption_style_id || null,
+      captionLang: c.caption_lang || null,
+      filler: !!c.filler,
       warnings: c.qa?.warnings || [],
       hasThumb: !!c.thumb,
       version: fileVersion(c.path),
@@ -228,7 +238,9 @@ class JobRunner {
         store.addLog(id, "Canceled");
       } else if (code === 0) {
         for (const s of Object.keys(p.stages)) store.markStage(id, s, "done");
-        const msg = clips.length ? `Done: ${clips.length} clip${clips.length === 1 ? "" : "s"} ready` : "Done: no clips found";
+        const asked = p.options?.n || 0;
+        const short = p.job !== "rerender" && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
+        const msg = clips.length ? `Done: ${clips.length} clip${clips.length === 1 ? "" : "s"} ready${short}` : "Done: no clips found";
         store.addLog(id, msg);
         store.update(id, {
           status: "done", clips, nFailed, llmUsed, progress: 100, message: msg, finishedAt: Date.now(),

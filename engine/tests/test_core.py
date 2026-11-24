@@ -253,3 +253,260 @@ def test_overlong_cue_is_shrunk_not_overflowed(tmp_path: Path):
     words = [Word(start=10, end=11, text="Supercalifragilisticexpialidocious-and-then-some")]
     stats = build_ass(words, _plan(), get_style("bold_center"), tmp_path / "c.ass")
     assert stats.shrunk_cues == 1
+
+
+# ------------------------------------------------------------- brand kit
+def test_brand_kit_maps_to_caption_style():
+    from reelforge.styles import hex_to_ass, style_from_brand
+    assert hex_to_ass("#FF2D7A", "x") == "&H007A2DFF"          # RRGGBB -> &HAABBGGRR
+    assert hex_to_ass("not-a-colour", "keep") == "keep"
+    s = style_from_brand({
+        "preset": "karaoke", "font": "Impact", "size": "l", "textColor": "#FFFFFF",
+        "highlightColor": "#00E5FF", "position": "top", "uppercase": False, "animation": "pop",
+    })
+    assert s.font == "Impact" and s.alignment == 8 and s.uppercase is False
+    assert s.highlight == "&H00FFE500" and s.animation == "pop"
+    # Garbage never breaks a render: falls back to the preset.
+    bad = style_from_brand({"font": "<script>", "size": "huge", "position": "sideways", "animation": "explode"}, "boxed")
+    base = __import__("reelforge.styles", fromlist=["get_style"]).get_style("boxed")
+    assert bad.font == base.font and bad.alignment == base.alignment and bad.animation == base.animation
+
+
+def test_brand_progress_colour_reaches_filtergraph():
+    from reelforge.pipeline import _progress_color
+    from reelforge.config import Config
+    cfg = Config(); cfg.brand_kit = {"progressColor": "#12AB34"}
+    assert _progress_color(cfg) == "0x12AB34"
+    graph, _ = build_filtergraph(_plan(progress_bar=True, progress_color="0x12AB34"), True, "c.ass")
+    assert "color=c=0x12AB34" in graph
+
+
+# ------------------------------------------------------- fill to requested count
+def test_selection_reaches_requested_count_by_preferring_shorter_clips():
+    # 20 sentences of 5s: long windows score best, but 8 clips need shorter ones.
+    cfg = Config(min_clip_s=15, max_clip_s=90, target_clips=8)
+    cands = generate_candidates(_sentences(36, dur=5.0), [], [], cfg)
+    chosen = select_clips(cands, cfg)
+    assert len(chosen) == 8
+    assert [c.id for c in chosen] == [f"clip_{i:02d}" for i in range(1, 9)]
+    for a in chosen:
+        for b in chosen:
+            if a is not b:
+                assert a.end - 1.0 <= b.start or b.end - 1.0 <= a.start
+
+
+def test_fades_are_in_both_video_and_audio_chains():
+    graph, _ = build_filtergraph(_plan(fade_out=True), True, "c.ass")
+    assert "fade=t=out" in graph and "afade=t=out" in graph
+    assert graph.index("ass=c.ass") < graph.index(",fade=t=out")  # captions fade with the picture
+    graph2, _ = build_filtergraph(_plan(fade_out=False), True, "c.ass")
+    assert "fade=t=out" not in graph2 and "afade" not in graph2
+
+
+# ------------------------------------------------------- Windows-safe atomic write
+def test_write_atomic_retries_when_target_is_briefly_locked(tmp_path, monkeypatch):
+    import os as _os
+    from reelforge import pipeline as pl
+
+    target = tmp_path / "manifest.json"
+    target.write_text("old", encoding="utf-8")
+    real_replace = _os.replace
+    calls = {"n": 0}
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError(5, "Access is denied")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(pl.os, "replace", flaky)
+    pl.write_atomic(target, "new")
+    assert target.read_text(encoding="utf-8") == "new"
+    assert calls["n"] == 3
+    assert not list(tmp_path.glob("*.tmp"))  # no stray temp files
+
+
+# ------------------------------------------------------- split screen (multi-speaker)
+from reelforge.schemas import Panel  # noqa: E402
+from reelforge.stages.reframe import cluster_people, plan_split, split_layout  # noqa: E402
+
+
+def _two_people(n: int, cuts_close_up: bool = False):
+    """n samples of a 1920x1080 two-person wide shot (faces at x=480 and x=1440)."""
+    a, b = Face(480, 400, 150, 170), Face(1440, 420, 150, 170)
+    times = [i * 0.5 for i in range(n)]
+    samples = []
+    for i, t in enumerate(times):
+        if cuts_close_up and t >= n * 0.25:  # second half: close-up of one speaker
+            samples.append([Face(960, 450, 420, 480)])
+        else:
+            samples.append([a, b])
+    return times, samples
+
+
+def test_split_for_two_far_apart_speakers_stacks_left_speaker_on_top():
+    times, samples = _two_people(20)
+    panels, ranges = plan_split(times, samples, [], 10.0, 1920, 1080, 1080, 1920, crop_w=608)
+    assert len(panels) == 2 and ranges == [(0.0, 10.0)]
+    top, bottom = panels
+    assert (top.dy, bottom.dy) == (0, 960) and top.dh + bottom.dh == 1920
+    assert top.sx < bottom.sx  # left person on top
+    for p in panels:  # the source window keeps the panel aspect and stays inside the frame
+        assert abs(p.sw / p.sh - p.dw / p.dh) < 0.02
+        assert 0 <= p.sx and p.sx + p.sw <= 1920 and 0 <= p.sy and p.sy + p.sh <= 1080
+
+
+def test_split_only_covers_the_wide_shot_of_a_multicam_cut():
+    times, samples = _two_people(20, cuts_close_up=True)  # close-up from t=5s
+    panels, ranges = plan_split(times, samples, [5.0], 10.0, 1920, 1080, 1080, 1920, crop_w=608)
+    assert panels and ranges == [(0.0, 5.0)]
+
+
+def test_no_split_when_both_fit_one_crop_or_output_is_landscape():
+    close = [[Face(780, 400, 110, 130), Face(1140, 400, 110, 130)] for _ in range(10)]
+    times = [i * 0.5 for i in range(10)]
+    assert plan_split(times, close, [], 5.0, 1920, 1080, 1080, 1920, crop_w=608) == ([], [])
+    t2, s2 = _two_people(10)
+    assert plan_split(t2, s2, [], 5.0, 1920, 1080, 1920, 1080, crop_w=1920) == ([], [])
+    # ...but "split" mode is more eager for close pairs
+    panels, _ = plan_split(times, close, [], 5.0, 1920, 1080, 1080, 1920, crop_w=200, mode="split")
+    assert len(panels) == 2
+
+
+def test_three_speakers_layout_top_plus_two_bottom():
+    people = cluster_people([[Face(300, 400, 120, 140), Face(960, 400, 120, 140), Face(1600, 400, 120, 140)]] * 6, 1920)
+    panels = split_layout(people, 1920, 1080, 1080, 1920)
+    assert len(panels) == 3
+    assert panels[1].dx == 0 and panels[2].dx == 540 and panels[1].dy == panels[2].dy == 960
+
+
+def test_split_filtergraph_overlays_panels_only_during_split_ranges():
+    plan = _plan("split")
+    plan.panels = [Panel(sx=100, sy=0, sw=608, sh=540, dx=0, dy=0, dw=1080, dh=960),
+                   Panel(sx=1100, sy=0, sw=608, sh=540, dx=0, dy=960, dw=1080, dh=960)]
+    plan.split_ranges = [(0.0, 12.0)]
+    graph, _ = build_filtergraph(plan, True, "c.ass")
+    assert "split=3" in graph and "enable='between(t,0.000,12.000)'" in graph
+    assert "drawbox" in graph and graph.count("overlay=") >= 3
+    plan.split_ranges = [(0.0, 30.0)]  # whole clip -> no tracked-crop branch at all
+    graph2, _ = build_filtergraph(plan, True, "c.ass")
+    assert "split=2" in graph2 and "enable=" not in graph2
+
+
+# ------------------------------------------------------- denoise + dead-air trim
+def test_denoise_runs_before_loudness_normalisation():
+    plan = _plan()
+    plan.audio.denoise = True
+    graph, _ = build_filtergraph(plan, True, None)
+    assert graph.index("afftdn") < graph.index("loudnorm")
+    assert "afftdn" not in build_filtergraph(_plan(), True, None)[0]
+
+
+def test_trim_silence_snaps_edges_to_spoken_words():
+    from reelforge.stages.plan import tighten_to_words
+
+    words = [Word(start=12.5, end=13.0, text="Hello"), Word(start=13.1, end=20.0, text="there.")]
+    assert tighten_to_words(10.0, 25.0, words) == (12.5, 20.0)
+    assert tighten_to_words(10.0, 25.0, []) == (10.0, 25.0)
+    assert tighten_to_words(12.6, 12.9, words) == (12.6, 12.9)  # too short: untouched
+
+
+# ------------------------------------------------------- "make more anyway"
+def test_filler_picks_fill_free_time_without_overlapping_real_clips():
+    from reelforge.stages.select import filler_candidates
+
+    cfg = Config(target_clips=6)
+    taken = [ClipCandidate(id="clip_01", start=10, end=40, duration=30, selected=True)]
+    speech = [SpeechSegment(start=60, end=150)]
+    extra = filler_candidates([], speech, [61.0], 200.0, taken, 5, cfg)
+    assert 1 <= len(extra) <= 5
+    assert [c.id for c in extra] == [f"clip_{i:02d}" for i in range(2, 2 + len(extra))]
+    for c in extra:
+        assert c.filler and c.selected
+        assert c.end <= 9.5 or c.start >= 40.5  # clear of the real clip
+    # speech-dense windows rank first: the first pick sits inside the speech
+    best = max(extra, key=lambda c: c.scores.final)
+    assert 60 <= best.start < 150
+
+
+# ------------------------------------------------------- translated captions
+def test_synth_words_spread_translation_over_the_sentence():
+    from reelforge.translate import synth_words
+
+    ws = synth_words([Sentence(start=1.0, end=3.0, text="Bonjour tout le monde")], "fr")
+    assert [w.text for w in ws] == ["Bonjour", "tout", "le", "monde"]
+    assert ws[0].start == 1.0 and abs(ws[-1].end - 3.0) < 0.01
+    cjk = synth_words([Sentence(start=0, end=2, text="こんにちは世界です")], "ja")
+    assert "".join(w.text for w in cjk) == "こんにちは世界です"
+
+
+def test_translate_texts_uses_cache_and_never_shifts_lines(tmp_path, monkeypatch):
+    from reelforge import translate as tr
+
+    calls = []
+
+    def fake_call(lines, target, cfg):
+        calls.append(list(lines))
+        return {i: f"[{target}] {t}" for i, t in enumerate(lines) if i != 1}  # line 1 "missing"
+
+    monkeypatch.setattr(tr, "_call", fake_call)
+    cfg = Config(anthropic_api_key="test")
+    cache = tmp_path / "fr.json"
+    got = tr.translate_texts(["One.", "Two.", "Three."], "fr", cfg, cache)
+    assert got == {"One.": "[French] One.", "Two.": "Two.", "Three.": "[French] Three."}
+    again = tr.translate_texts(["One.", "Three."], "fr", cfg, cache)
+    assert again["Three."] == "[French] Three." and len(calls) == 1  # served from cache
+
+
+def test_translate_rejects_unknown_language_and_needs_key(tmp_path):
+    from reelforge import translate as tr
+
+    with pytest.raises(ValueError):
+        tr.translate_texts(["Hi."], "xx", Config(anthropic_api_key="k"), tmp_path / "x.json")
+    with pytest.raises(RuntimeError):
+        tr.translate_texts(["Hi."], "fr", Config(anthropic_api_key=None), tmp_path / "y.json")
+
+
+def test_caption_joiner_for_scripts_without_spaces(tmp_path):
+    words = [Word(start=0.0, end=0.5, text="こんに"), Word(start=0.5, end=1.0, text="ちは。")]
+    plan = EditPlan(source_asset="s.mp4", in_=0, out=2)
+    build_ass(words, plan, get_style("clean_lower"), tmp_path / "c.ass", joiner="")
+    assert "こんにちは。" in (tmp_path / "c.ass").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------- split into parts
+def test_part_count_is_balanced_and_respects_platform_limits():
+    from reelforge.stages.select import part_count
+
+    assert part_count(20 * 60, 300, 345) == 4          # 20 min at 5 min -> 4
+    assert part_count(21 * 60, 300, 345) == 4          # 4 parts of 5:15, no 1-minute stub
+    assert part_count(23 * 60, 300, 345) == 5
+    assert part_count(25 * 60, 570, 600) == 3          # TikTok 10-min cap: never over 10 min
+    assert part_count(90, 300, 345) == 1               # shorter than one part
+
+
+def test_parts_are_contiguous_cover_the_video_and_cut_at_pauses():
+    from reelforge.stages.select import part_candidates
+
+    # 20 minutes of speech with a long pause (sentence end) near each 5-minute mark
+    words, t = [], 0.0
+    while t < 1200:
+        pause = 1.2 if any(abs(t - m) < 6 for m in (296, 597, 902)) else 0.1
+        words.append(Word(start=t, end=t + 0.4, text="word." if pause > 1 else "word"))
+        t += 0.4 + pause
+    parts = part_candidates(1200.0, 300.0, words, [])
+    assert [p.part_index for p in parts] == [1, 2, 3, 4] and all(p.part_total == 4 for p in parts)
+    assert parts[0].start == 0.0 and parts[-1].end == 1200.0
+    for a, b in zip(parts, parts[1:]):
+        assert a.end == b.start                      # nothing lost, nothing repeated
+    for p, mark in zip(parts, (296, 597, 902)):
+        assert abs(p.end - mark) < 8                 # snapped to the pause, not mid-word
+    assert parts[0].suggested_title == "Part 1 of 4"
+
+
+def test_metadata_is_stripped_by_default():
+    from reelforge.stages.plan import build_plan
+
+    cand = ClipCandidate(id="clip_01", start=0, end=10, duration=10)
+    assert build_plan(cand, "s.mp4").strip_metadata is True
+    assert build_plan(cand, "s.mp4", strip_metadata=False).strip_metadata is False

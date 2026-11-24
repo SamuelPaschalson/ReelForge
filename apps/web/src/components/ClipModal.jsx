@@ -1,10 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  XIcon, DownloadIcon, SparkIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
+  XIcon, DownloadIcon, TargetIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
 } from "./Icons.jsx";
 import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
+import { gatedDownload, requireAccount, useAuth } from "../auth.js";
 import { fmtDuration } from "./ClipCard.jsx";
+import PlatformIcon from "./PlatformIcon.jsx";
+import VideoPlayer from "./VideoPlayer.jsx";
+import { LanguageSelect } from "./Uploader.jsx";
 import { PlatformBadge, PublishStatus } from "../views/PublishingView.jsx";
+
+// "clip_03" -> 3; untitled clips get "Clip 3" plus their opening words.
+export function clipNumber(clip) {
+  const n = parseInt(String(clip?.id || "").replace(/\D/g, ""), 10);
+  return Number.isFinite(n) ? n : null;
+}
+export function clipTitle(clip) {
+  if (clip?.title) return clip.title;
+  const n = clipNumber(clip);
+  const words = (clip?.transcript || "").trim().split(/\s+/).filter(Boolean);
+  const lead = words.slice(0, 7).join(" ");
+  return `${n ? `Clip ${n}` : "Clip"}${lead ? `: “${lead}${words.length > 7 ? "…" : ""}”` : ""}`;
+}
+
+const TABS = [
+  ["details", "Details", <svg key="d" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>],
+  ["publish", "Publish", <ShareIcon key="p" width="16" height="16" />],
+];
 
 const PRIVACY_LABELS = {
   public: "Public", unlisted: "Unlisted", private: "Private",
@@ -15,7 +37,52 @@ const PRIVACY = {
   tiktok: ["SELF_ONLY", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "PUBLIC_TO_EVERYONE"],
 };
 
-function Details({ clip }) {
+// Subtitles in the original language, or translated by AI on demand (cached,
+// so the second download in a language is instant).
+function SubtitleDownload({ clip, projectId }) {
+  const { workspace } = useAuth();
+  const [lang, setLang] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const llm = !!workspace?.llm;
+
+  async function go() {
+    setErr(null);
+    if (!lang) return gatedDownload(withToken(clip.srtUrl), "Create a free account to download subtitles");
+    try {
+      await requireAccount("Create a free account to download translated subtitles");
+    } catch {
+      return null;
+    }
+    setBusy(true);
+    try {
+      await api.translate(projectId, lang, clip.id);
+      return gatedDownload(withToken(`${clip.srtUrl}?lang=${lang}`));
+    } catch (e) {
+      setErr(e.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-line bg-cream-50 p-3">
+      <p className="label flex items-center gap-1.5"><CaptionsIcon width="13" height="13" /> Subtitles (.srt)</p>
+      <div className="flex flex-wrap gap-2">
+        <LanguageSelect value={lang} onChange={setLang} languages={llm ? workspace?.languages : {}} className="min-w-0 flex-1 py-2.5 text-sm" />
+        <button type="button" onClick={go} disabled={busy} className="btn-ghost shrink-0">
+          {busy ? <Spinner width="15" height="15" /> : <DownloadIcon width="15" height="15" />}
+          {busy ? "Translating…" : "Download"}
+        </button>
+      </div>
+      {!llm && <p className="mt-1.5 text-xs text-ink-400">Translated subtitles turn on when your admin adds the AI key.</p>}
+      {err && <p className="mt-1.5 text-xs font-medium text-magenta">{err}</p>}
+    </div>
+  );
+}
+
+function Details({ clip, projectId }) {
   const [copied, setCopied] = useState(false);
   const fmtT = (s) => (s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
   const copy = async (text) => {
@@ -29,7 +96,7 @@ function Details({ clip }) {
     <div className="space-y-4 text-sm">
       {clip.reason && (
         <div className="rounded-xl border border-clay/20 bg-clay-100/60 p-3">
-          <p className="label flex items-center gap-1 text-clay-600"><SparkIcon width="12" height="12" /> Why this clip</p>
+          <p className="label flex items-center gap-1 text-clay-600"><TargetIcon width="12" height="12" /> Why this clip</p>
           <p className="text-ink-700">{clip.reason}</p>
         </div>
       )}
@@ -57,10 +124,13 @@ function Details({ clip }) {
         </div>
       )}
       {clip.warnings?.length > 0 && <p className="rounded-xl bg-honey/20 p-3 text-xs text-ink-600">Note: {clip.warnings.join("; ")}</p>}
-      <div className="flex flex-wrap gap-2">
-        <a href={withToken(clip.downloadUrl)} className="btn-primary px-5 py-2.5 text-sm"><DownloadIcon width="16" height="16" /> MP4</a>
-        <a href={withToken(clip.srtUrl)} className="btn-ghost"><CaptionsIcon width="16" height="16" /> Subtitles (.srt)</a>
-      </div>
+      {clip.filler && (
+        <p className="rounded-xl border border-honey/40 bg-honey/10 p-3 text-xs font-medium text-ink-600">
+          <b className="text-ink">Extra pick.</b> Added because you asked for the full count. It may not stand alone as well as the others.
+        </p>
+      )}
+      <button type="button" onClick={() => gatedDownload(withToken(clip.downloadUrl))} className="btn-primary w-full px-5 py-3 text-sm"><DownloadIcon width="16" height="16" /> Download MP4</button>
+      <SubtitleDownload clip={clip} projectId={projectId} />
     </div>
   );
 }
@@ -204,8 +274,24 @@ function PublishPanel({ clip, projectId }) {
   );
 }
 
+function GuestPublish() {
+  return (
+    <div className="flex flex-col items-center px-2 py-8 text-center">
+      <div className="flex -space-x-2">
+        {["youtube", "tiktok", "instagram", "facebook"].map((p) => <PlatformIcon key={p} platform={p} size={40} className="ring-4 ring-paper" />)}
+      </div>
+      <h3 className="mt-5 font-display text-xl font-bold">Post this clip everywhere</h3>
+      <p className="mt-2 max-w-xs text-sm text-ink-500">Create a free account to publish or schedule to YouTube, TikTok, Instagram and Facebook. Your clips come with you.</p>
+      <button type="button" onClick={() => requireAccount("Create a free account to publish your clip").catch(() => {})} className="btn-primary mt-6 px-6 py-3 text-sm">
+        Create free account <ArrowRight width="16" height="16" />
+      </button>
+    </div>
+  );
+}
+
 export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) {
   const [tab, setTab] = useState("details");
+  const { isGuest } = useAuth();
 
   useEffect(() => {
     const onKey = (e) => {
@@ -227,32 +313,48 @@ export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) 
         className={`flex max-h-[94vh] w-full ${wide ? "max-w-5xl" : "max-w-4xl"} animate-pop-in flex-col overflow-hidden rounded-xl2 border border-line bg-paper shadow-lift md:flex-row`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className={`relative flex items-center justify-center bg-ink ${wide ? "md:w-3/5" : "md:w-[42%]"}`}>
-          <video key={clip.videoUrl} src={withToken(clip.videoUrl)} poster={withToken(clip.thumbUrl) || undefined}
-            controls autoPlay playsInline className="max-h-[52vh] w-full object-contain md:max-h-[94vh]" />
-          {onPrev && <button onClick={onPrev} className="absolute left-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white hover:bg-clay" aria-label="Previous clip">‹</button>}
-          {onNext && <button onClick={onNext} className="absolute right-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white hover:bg-clay" aria-label="Next clip">›</button>}
+        <div className={`relative flex items-center justify-center bg-black ${wide ? "md:w-3/5" : "md:w-[42%]"}`}>
+          <VideoPlayer
+            src={withToken(clip.videoUrl)}
+            poster={withToken(clip.thumbUrl) || undefined}
+            protect={isGuest}
+            onDownload={isGuest ? undefined : () => gatedDownload(withToken(clip.downloadUrl))}
+            className="w-full"
+            videoClassName="max-h-[52vh] md:max-h-[94vh]"
+          />
+          {onPrev && <button onClick={onPrev} className="absolute left-2 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-xl font-bold text-white backdrop-blur transition hover:bg-clay" aria-label="Previous clip">‹</button>}
+          {onNext && <button onClick={onNext} className="absolute right-2 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-xl font-bold text-white backdrop-blur transition hover:bg-clay" aria-label="Next clip">›</button>}
         </div>
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-start justify-between gap-3 border-b border-line p-4">
+          <div className="flex items-start justify-between gap-3 border-b border-line px-5 pb-4 pt-5">
             <div className="min-w-0">
-              <p className="font-display text-lg font-semibold leading-snug">{clip.title || clip.id}</p>
-              <p className="mt-0.5 text-xs text-ink-400">{clip.id} · {clip.aspect} · {clip.layout || "crop"} · use ← → to browse</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {clipNumber(clip) && <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">Clip {clipNumber(clip)}</span>}
+                <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-bold text-ink-600">{clip.aspect}</span>
+                {clip.duration != null && <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-ink-600">{fmtDuration(clip.duration)}</span>}
+                {clip.score != null && <span className="rounded-full bg-clay-100 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-clay-600">Score {Math.round(clip.score * 100)}</span>}
+              </div>
+              <h2 className="mt-2 font-display text-xl font-extrabold leading-tight tracking-tight text-ink sm:text-2xl">{clipTitle(clip)}</h2>
+              <p className="mt-1 hidden text-xs font-medium text-ink-400 sm:block">
+                <kbd className="rounded border border-line px-1 font-mono">←</kbd> <kbd className="rounded border border-line px-1 font-mono">→</kbd> browse clips · <kbd className="rounded border border-line px-1 font-mono">Space</kbd> play · <kbd className="rounded border border-line px-1 font-mono">F</kbd> full screen
+              </p>
             </div>
             <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-ink-500 hover:text-ink" aria-label="Close">
               <XIcon width="18" height="18" />
             </button>
           </div>
-          <div className="flex gap-1 border-b border-line px-4">
-            {[["details", "Details"], ["publish", "Publish"]].map(([k, label]) => (
-              <button key={k} onClick={() => setTab(k)}
-                className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-medium transition ${tab === k ? "border-clay text-ink" : "border-transparent text-ink-400 hover:text-ink"}`}>
-                {label}
-              </button>
-            ))}
+          <div className="px-5 pt-4">
+            <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line">
+              {TABS.map(([k, label, icon]) => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                  className={`flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-extrabold tracking-tight transition ${tab === k ? "bg-white text-ink shadow-[0_4px_14px_-6px_rgba(15,11,30,0.35)] ring-1 ring-line" : "text-ink-500 hover:text-ink"}`}>
+                  <span className={tab === k ? "text-clay" : ""}>{icon}</span>{label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto p-4">
-            {tab === "details" ? <Details clip={clip} /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} />}
+          <div className="min-h-0 flex-1 overflow-auto p-5">
+            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} />}
           </div>
         </div>
       </div>

@@ -20,31 +20,71 @@ async function json(path, init) {
 const post = (path, body, method = "POST") =>
   json(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
+// Guests (no account) get a workspace too: they can try the product.
 export async function refreshAuth() {
   try {
     const { user, google } = await json("/api/auth/me");
     state.user = user;
     state.google = !!google;
-    state.workspace = user ? await json("/api/workspace").catch(() => null) : null;
   } catch {
     state.user = null;
-    state.workspace = null;
   }
+  state.workspace = await json("/api/workspace").catch(() => null);
   emit();
   return state.user;
 }
 
 export async function refreshWorkspace() {
-  if (!state.user) return null;
   state.workspace = await json("/api/workspace").catch(() => state.workspace);
   emit();
   return state.workspace;
+}
+
+// Signing in changes who owns the live stream (guest -> account).
+const afterAuthChange = () => window.dispatchEvent(new Event("reelforge:auth-changed"));
+
+// ---- "create an account to continue" -------------------------------------
+// Any feature that needs an account calls requireAccount(reason). If the
+// visitor is signed in it resolves immediately; otherwise the sign-up modal
+// opens and the promise resolves once they've signed up / logged in (their
+// guest projects come with them), or rejects if they close it.
+const gate = { pending: null, reason: null, listeners: new Set() };
+const emitGate = () => gate.listeners.forEach((fn) => fn(gate.reason));
+
+export function requireAccount(reason = "Create a free account to continue.") {
+  if (state.user) return Promise.resolve(state.user);
+  if (gate.pending) gate.pending.reject(new Error("superseded"));
+  return new Promise((resolve, reject) => {
+    gate.pending = { resolve, reject };
+    gate.reason = reason;
+    emitGate();
+  });
+}
+
+export function closeGate(user) {
+  const p = gate.pending;
+  gate.pending = null;
+  gate.reason = null;
+  emitGate();
+  if (!p) return;
+  if (user) p.resolve(user);
+  else p.reject(new Error("cancelled"));
+}
+
+export function useGate() {
+  const [reason, setReason] = useState(gate.reason);
+  useEffect(() => {
+    gate.listeners.add(setReason);
+    return () => gate.listeners.delete(setReason);
+  }, []);
+  return reason;
 }
 
 export async function login(email, password) {
   const { user } = await post("/api/auth/login", { email, password });
   state.user = user;
   await refreshWorkspace();
+  afterAuthChange();
   return user;
 }
 
@@ -52,14 +92,15 @@ export async function signup(name, email, password) {
   const { user } = await post("/api/auth/signup", { name, email, password });
   state.user = user;
   await refreshWorkspace();
+  afterAuthChange();
   return user;
 }
 
 export async function logout() {
   await post("/api/auth/logout").catch(() => {});
   state.user = null;
-  state.workspace = null;
-  emit();
+  await refreshWorkspace();
+  afterAuthChange();
 }
 
 export const authApi = {
@@ -88,7 +129,25 @@ export function useAuth() {
     loading: s.user === undefined,
     google: s.google,
     workspace: s.workspace,
+    isGuest: s.user === null,
     isAdmin: s.user?.role === "superadmin" || s.user?.role === "staff",
     isSuperAdmin: s.user?.role === "superadmin",
   };
+}
+
+// Download that needs an account: guests are asked to sign up first, then the
+// download starts automatically (their project is now in their account).
+export async function gatedDownload(url, reason = "Create a free account to download your clip") {
+  try {
+    await requireAccount(reason);
+  } catch {
+    return false;
+  }
+  const a = document.createElement("a");
+  a.href = url;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  return true;
 }

@@ -94,3 +94,13 @@ test("per-platform caption composition", () => {
   const long = composeText("youtube", { title: "x".repeat(150) }, clip);
   assert.ok(long.title.length <= 100);
 });
+
+test("progress: split screen, reused clips, extra picks and translation read as plain English", () => {
+  const ev = (l) => parseLine(l);
+  assert.equal(friendly(ev("[reframe clip_02] split screen: 2 speakers for 12.0s of 30.0s"), { totalClips: 4 }),
+    "Split screen for clip 2 of 4: two speakers");
+  assert.equal(friendly(ev("[render clip_01] unchanged, reusing the finished clip"), { totalClips: 4 }), "Clip 1 of 4 already done");
+  assert.equal(friendly(ev("[select] adding 5 extra pick(s) to reach the 8 you asked for"), {}), "Adding 5 extra picks, as you asked");
+  assert.equal(friendly(ev("[translate] translating lines 1-60 of 80 into French"), {}), "Translating captions…");
+  assert.equal(ev("[qa clip_01] OK (reused)").clipDone.ok, true);
+});

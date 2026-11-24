@@ -3,7 +3,7 @@ import { authApi, refreshWorkspace, useAuth } from "../auth.js";
 import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
 import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
-import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, SparkIcon, Spinner } from "../components/Icons.jsx";
+import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner } from "../components/Icons.jsx";
 
 const PLAN_OPTIONS = [["free", "Free"], ["creator", "Creator"], ["pro", "Pro"]];
 const ROLE_OPTIONS = [["user", "Member"], ["staff", "Staff"], ["superadmin", "Super admin"]];
@@ -183,7 +183,11 @@ const GROUPS = [
   { id: "meta", title: "Instagram + Facebook", desc: "Users publish Reels to Instagram and Facebook Pages.", icon: <span className="flex -space-x-2"><PlatformIcon platform="instagram" size={36} /><PlatformIcon platform="facebook" size={36} /></span>,
     console: "https://developers.facebook.com/apps", redirect: "meta",
     steps: "Create a Business app with Facebook Login + Instagram Graph API, then submit for App Review." },
-  { id: "ai", title: "AI clip ranking", desc: "Claude scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><SparkIcon width="18" height="18" /></span>,
+  { id: "stripe", title: "Payments (Stripe)", desc: "Lets users upgrade to Creator or Pro with card payments.",
+    icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#635BFF] font-display text-lg font-extrabold text-white">S</span>,
+    console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted)",
+    steps: "Create two recurring prices (Creator, Pro) in Stripe, paste their price IDs, then add the webhook endpoint below and paste its signing secret." },
+  { id: "ai", title: "AI clip ranking", desc: "Claude scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
     console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console." },
 ];
 
@@ -259,7 +263,7 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
         ))}
         {redirectUrl && (
           <div>
-            <p className="label">Redirect URI (paste into the developer console)</p>
+            <p className="label">{group.redirectLabel || "Redirect URI (paste into the developer console)"}</p>
             <CopyField value={redirectUrl} />
           </div>
         )}
@@ -305,7 +309,7 @@ function Platforms() {
 }
 
 // ------------------------------------------------------------------ shell
-export default function AdminView({ params }) {
+export default function AdminView({ params, basePath = "/admin" }) {
   const { user, isSuperAdmin } = useAuth();
   const tabs = useMemo(() => [
     ["overview", "Overview"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
@@ -324,7 +328,7 @@ export default function AdminView({ params }) {
       </div>
       <div className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map(([k, label]) => (
-          <a key={k} href={`#/admin?tab=${k}`}
+          <a key={k} href={`#${basePath}?tab=${k}`}
             className={`-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === k ? "border-clay text-ink" : "border-transparent text-ink-400 hover:text-ink"}`}>
             {label}
           </a>

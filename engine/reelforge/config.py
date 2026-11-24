@@ -77,11 +77,24 @@ class Config:
     # --- render ---
     aspect: str = "9:16"
     caption_style_id: str = "bold_center"
-    reframe_mode: str = "auto"            # auto|crop|fit
+    reframe_mode: str = "auto"            # auto|crop|fit|split
     normalize_audio: bool = True
     hook_title: bool = True               # title card over the opening seconds
     progress_bar: bool = False
     watermark: str | None = None
+    brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)
+    fade_out: bool = True                  # end every clip with a short fade instead of a hard cut
+    denoise: bool = False                  # background-noise reduction (FFmpeg afftdn)
+    trim_silence: bool = True              # snap clip edges to the first/last spoken word
+    caption_lang: str | None = None        # burn captions translated into this language (needs LLM)
+    fill: bool = False                     # user asked for the full count: add extra picks if short
+    length_auto: bool = True               # False when the user chose the clip length band
+    # --- "split into parts" mode: the whole video as Part 1..N ---
+    mode: str = "clips"                    # clips (best moments) | parts (sequential split)
+    part_len_s: float = 300.0              # target length of each part
+    part_max_s: float | None = None        # hard limit per part (platform cap); default +15%
+    part_label: bool = True                # "Part 1 of 4" card at the start of each part
+    clean_metadata: bool = True            # strip source metadata from every export
 
     # --- LLM scoring (optional; default provider Claude) ---
     llm_provider: str = "claude"
@@ -132,10 +145,14 @@ class Config:
             raise ValueError(
                 f"invalid clip length band: min={self.min_clip_s} max={self.max_clip_s}"
             )
+        if self.mode not in {"clips", "parts"}:
+            raise ValueError(f"mode must be clips|parts, got {self.mode!r}")
+        if self.mode == "parts" and not (10 <= self.part_len_s <= 3 * 3600):
+            raise ValueError("part length must be between 10 seconds and 3 hours")
         if self.target_clips < 1:
             raise ValueError("target_clips must be >= 1")
-        if self.reframe_mode not in {"auto", "crop", "fit"}:
-            raise ValueError(f"reframe_mode must be auto|crop|fit, got {self.reframe_mode!r}")
+        if self.reframe_mode not in {"auto", "crop", "fit", "split"}:
+            raise ValueError(f"reframe_mode must be auto|crop|fit|split, got {self.reframe_mode!r}")
 
     @property
     def llm_enabled(self) -> bool:

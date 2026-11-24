@@ -9,6 +9,11 @@ Layouts:
          expressions evaluated per frame by FFmpeg's crop filter)
   fit    whole frame scaled to fit, over a blurred + darkened fill of itself
   audio  audiogram: brand background + live waveform (audio-only sources)
+  split  speaker panels stacked on one canvas (with a thin divider) during the
+         plan's split_ranges; the tracked crop shows everywhere else
+
+Audio: optional denoise (high-pass + FFT denoiser) before loudness
+normalisation, then the fade.
 
 The ASS file is referenced by basename with the FFmpeg process `cwd` set to the
 clip directory, which sidesteps libass's Windows path-escaping (drive colons).
@@ -47,11 +52,32 @@ def piecewise_expr(points: list[tuple[float, int]]) -> str:
     return expr
 
 
+DIVIDER = "0xFFFFFF@0.85"   # thin line between split panels
+DENOISE = "highpass=f=70,afftdn=nr=12:nf=-30:tn=1"
+
+
+def enable_expr(ranges: list[tuple[float, float]]) -> str:
+    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in ranges) or "0"
+
+
+def _covers(ranges: list[tuple[float, float]], dur: float) -> bool:
+    return bool(ranges) and ranges[0][0] <= 0.05 and ranges[-1][1] >= dur - 0.05 and all(
+        abs(a[1] - b[0]) < 1e-3 for a, b in zip(ranges, ranges[1:]))
+
+
 def crop_filter(keys: list[CropKeyframe]) -> str:
     k0 = keys[0]
     x = piecewise_expr([(k.t, k.x) for k in keys])
     y = piecewise_expr([(k.t, k.y) for k in keys])
     return f"crop=w={k0.w}:h={k0.h}:x='{x}':y='{y}'"
+
+
+FADE_IN_S = 0.2
+
+
+def fade_out_s(duration: float) -> float:
+    """Ending fade length: ~0.7s, never more than a fifth of the clip."""
+    return round(max(0.2, min(0.7, duration / 5)), 3)
 
 
 def build_filtergraph(
@@ -70,13 +96,19 @@ def build_filtergraph(
         if plan.layout == "audio":
             parts.append("[0:a]asplit=2[aw][an]")
             chain = "[an]"
+        if plan.audio.denoise:
+            chain = f"{chain}{DENOISE},"
+        afade = ""
+        if plan.effects.fade_out:
+            fo = fade_out_s(dur)
+            afade = f",afade=t=in:st=0:d={FADE_IN_S},afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
         if plan.audio.normalize_lufs is not None:
             parts.append(
                 f"{chain}loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11,"
-                "aresample=48000[a]"
+                f"aresample=48000{afade}[a]"
             )
         else:
-            parts.append(f"{chain}aresample=48000[a]")
+            parts.append(f"{chain}aresample=48000{afade}[a]")
         audio_label = "[a]"
 
     if plan.layout == "audio":
@@ -84,7 +116,7 @@ def build_filtergraph(
         parts.append(f"color=c={BACKGROUND}:s={W}x{H}:r=30:d={dur:.3f}[bgc]")
         if has_audio:
             parts.append(
-                f"[aw]showwaves=s={W}x{wave_h}:mode=cline:rate=30:colors={ACCENT}@0.9,"
+                f"[aw]showwaves=s={W}x{wave_h}:mode=cline:rate=30:colors={plan.effects.progress_color}@0.9,"
                 "format=yuva420p[wave]"
             )
             parts.append(f"[bgc][wave]overlay=0:(H-h)/2:shortest=1[base]")
@@ -99,6 +131,33 @@ def build_filtergraph(
         )
         parts.append(f"[fgsrc]scale={W}:{H}:force_original_aspect_ratio=decrease,setsar=1[fg]")
         parts.append("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]")
+    elif plan.layout == "split" and plan.panels:
+        full = _covers(plan.split_ranges, dur)
+        need_crop = not full and bool(plan.crop_keyframes)
+        n = len(plan.panels) + (1 if need_crop else 0)
+        labels = [f"[sv{i}]" for i in range(n)]
+        parts.append(f"[0:v]split={n}{''.join(labels)}" if n > 1 else f"[0:v]null{labels[0]}")
+        parts.append(f"color=c=black:s={W}x{H}:r=30:d={dur:.3f}[cv0]")
+        canvas = "[cv0]"
+        for i, p in enumerate(plan.panels):
+            parts.append(f"{labels[i]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,setsar=1[pn{i}]")
+            parts.append(f"{canvas}[pn{i}]overlay={p.dx}:{p.dy}:shortest=1[cv{i + 1}]")
+            canvas = f"[cv{i + 1}]"
+        # Thin divider lines where panels meet.
+        line = max(2, H // 400) // 2 * 2
+        seams_y = sorted({p.dy for p in plan.panels if p.dy > 0})
+        seams_x = sorted({(p.dx, p.dy, p.dh) for p in plan.panels if p.dx > 0})
+        boxes = [f"drawbox=x=0:y={y - line // 2}:w={W}:h={line}:color={DIVIDER}:t=fill" for y in seams_y]
+        boxes += [f"drawbox=x={x - line // 2}:y={y}:w={line}:h={h}:color={DIVIDER}:t=fill" for x, y, h in seams_x]
+        split_label = "[splitv]"
+        parts.append(f"{canvas}{','.join(boxes) if boxes else 'null'}{split_label}")
+        if need_crop:
+            parts.append(
+                f"{labels[-1]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[trk]"
+            )
+            parts.append(f"[trk]{split_label}overlay=0:0:enable='{enable_expr(plan.split_ranges)}'[base]")
+        else:
+            parts.append(f"{split_label}null[base]")
     else:
         if not plan.crop_keyframes:
             raise RuntimeError("EditPlan has no crop keyframes. Run reframe first.")
@@ -109,13 +168,15 @@ def build_filtergraph(
     current = "[base]"
     if plan.effects.progress_bar:
         bar_h = max(6, H // 160)
-        parts.append(f"color=c={ACCENT}:s={W}x{bar_h}:r=30:d={dur:.3f}[bar]")
+        parts.append(f"color=c={plan.effects.progress_color}:s={W}x{bar_h}:r=30:d={dur:.3f}[bar]")
         parts.append(f"{current}[bar]overlay=x='-w+W*t/{dur:.3f}':y=H-h:eof_action=pass[pb]")
         current = "[pb]"
-    if ass_name:
-        parts.append(f"{current}ass={ass_name}[v]")
-    else:
-        parts.append(f"{current}null[v]")
+    # Fade AFTER captions so text fades with the picture (no floating captions).
+    tail = f"ass={ass_name}" if ass_name else "null"
+    if plan.effects.fade_out:
+        fo = fade_out_s(dur)
+        tail += f",fade=t=in:st=0:d={FADE_IN_S},fade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
+    parts.append(f"{current}{tail}[v]")
     return ";".join(parts), audio_label is not None
 
 
@@ -143,6 +204,9 @@ def render_clip(
         "-filter_complex", graph,
         "-map", "[v]",
     ]
+    if plan.strip_metadata:
+        # No device / location / date / tag metadata from the source in the export.
+        cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
     if audio_out:
         cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
     cmd += [

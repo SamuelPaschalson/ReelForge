@@ -18,6 +18,10 @@ export const SETTING_DEFS = {
   META_APP_SECRET:       { group: "meta", label: "App secret", secret: true },
   META_GRAPH_VERSION:    { group: "meta", label: "Graph API version", secret: false, placeholder: "v23.0" },
   ANTHROPIC_API_KEY:     { group: "ai", label: "Anthropic API key", secret: true },
+  STRIPE_SECRET_KEY:     { group: "stripe", label: "Secret key", secret: true, placeholder: "sk_live_..." },
+  STRIPE_WEBHOOK_SECRET: { group: "stripe", label: "Webhook signing secret", secret: true, placeholder: "whsec_..." },
+  STRIPE_PRICE_CREATOR:  { group: "stripe", label: "Creator plan price ID", secret: false, placeholder: "price_..." },
+  STRIPE_PRICE_PRO:      { group: "stripe", label: "Pro plan price ID", secret: false, placeholder: "price_..." },
 };
 
 const cache = new Map();

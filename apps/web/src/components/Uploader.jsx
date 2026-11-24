@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, SparkIcon, ChevronDown, XIcon, LockIcon } from "./Icons.jsx";
-import { createProject, newIdempotencyKey, useHealth } from "../api.js";
-import { useAuth } from "../auth.js";
-import { navigate } from "../router.js";
+import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon } from "./Icons.jsx";
+import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
+import { requireAccount, useAuth } from "../auth.js";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [4, 6, 8, 10, 12];  // presets may use any of these
@@ -16,7 +15,28 @@ const FRAMING = [
   ["auto", "Auto", "Tracks faces; keeps the whole frame for screen recordings"],
   ["crop", "Face crop", "Always crop to follow the speaker"],
   ["fit", "Fit + blur", "Whole frame over a blurred fill"],
+  ["split", "Split speakers", "Two people on screen? Stack them top and bottom"],
 ];
+// Clip length presets in seconds. Auto = 15-90s, shorter when a video has little speech.
+const LENGTHS = [
+  ["auto", "Auto", null, null],
+  ["short", "Short", 15, 30],
+  ["medium", "Medium", 30, 60],
+  ["long", "Long", 60, 90],
+  ["custom", "Custom", null, null],
+];
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+export function LanguageSelect({ value, onChange, languages, disabled, includeOriginal = true, className = "" }) {
+  const entries = Object.entries(languages || {}).sort((a, b) => a[1].localeCompare(b[1]));
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}
+      className={`input cursor-pointer appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%238C88A3%22 stroke-width=%222.5%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[right_0.9rem_center] bg-no-repeat pr-9 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}>
+      {includeOriginal && <option value="">Original language</option>}
+      {entries.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+    </select>
+  );
+}
 const EXTS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"];
 
 function Chip({ active, onClick, children, title }) {
@@ -70,6 +90,13 @@ export default function Uploader({ onCreated, preset = null }) {
   const [reframe, setReframe] = useState("auto");
   const [hookTitle, setHookTitle] = useState(true);
   const [progressBar, setProgressBar] = useState(false);
+  const [fadeOut, setFadeOut] = useState(true);
+  const [denoise, setDenoise] = useState(false);
+  const [trimSilence, setTrimSilence] = useState(true);
+  const [captionLang, setCaptionLang] = useState("");
+  const [lengthMode, setLengthMode] = useState("auto");
+  const [minLen, setMinLen] = useState(20);
+  const [maxLen, setMaxLen] = useState(45);
   const [watermark, setWatermark] = useState("");
   const [instruction, setInstruction] = useState("");
   const [more, setMore] = useState(false);
@@ -88,6 +115,7 @@ export default function Uploader({ onCreated, preset = null }) {
     if (preset.captionStyle) setCaptionStyle(preset.captionStyle);
     if (preset.n) setN(preset.n);
     if (preset.reframe) setReframe(preset.reframe);
+    if (preset.lengthMode) setLengthMode(preset.lengthMode);
     if (preset.progressBar != null) setProgressBar(preset.progressBar);
     if (preset.instruction != null) setInstruction(preset.instruction);
     setMore(true);
@@ -105,9 +133,28 @@ export default function Uploader({ onCreated, preset = null }) {
   const validUrl = /^https?:\/\/\S+\.\S+/i.test(url.trim());
   const { user } = useAuth();
   const allowedModels = user?.models || ["base"];
+  const [kits, setKits] = useState([]);
+  const [brandKitId, setBrandKitId] = useState("none");
+  useEffect(() => {
+    if (!user) { setKits([]); setBrandKitId("none"); return; }
+    api.brandKits().then(({ kits: k }) => {
+      setKits(k);
+      const def = k.find((x) => x.isDefault);
+      if (def) setBrandKitId(def.id);
+    }).catch(() => {});
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (user && !allowedModels.includes(model)) setModel(allowedModels[allowedModels.length - 1]);
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lengthBand = useMemo(() => {
+    if (lengthMode === "custom") {
+      const lo = Math.max(5, Math.min(175, Math.round(Number(minLen) || 5)));
+      const hi = Math.max(lo + 3, Math.min(180, Math.round(Number(maxLen) || lo + 3)));
+      return { minLen: lo, maxLen: hi };
+    }
+    const preset = LENGTHS.find(([k]) => k === lengthMode);
+    return preset?.[2] ? { minLen: preset[2], maxLen: preset[3] } : {};
+  }, [lengthMode, minLen, maxLen]);
   const canSubmit = (mode === "upload" ? !!file && !fileError : validUrl) && !busy;
 
   function pickFile(f) {
@@ -116,6 +163,8 @@ export default function Uploader({ onCreated, preset = null }) {
     keyRef.current = null; // a different file is a different request
   }
 
+  const submitRef = useRef(null);
+  useEffect(() => { submitRef.current = submit; });
   async function submit() {
     if (!canSubmit) return;
     setBusy(true);
@@ -131,7 +180,10 @@ export default function Uploader({ onCreated, preset = null }) {
         file: mode === "upload" ? file : null,
         url: url.trim(),
         options: {
-          aspect, captionStyle, model, n, reframe, hookTitle, progressBar,
+          aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
+          denoise, trimSilence, captionLang: captionLang || null,
+          ...lengthBand,
+          brandKitId: brandKitId !== "none" ? brandKitId : undefined,
           watermark: watermark.trim() || null,
           instruction: instruction.trim() || null,
         },
@@ -142,6 +194,13 @@ export default function Uploader({ onCreated, preset = null }) {
       keyRef.current = null;
       onCreated(id);
     } catch (e) {
+      if (e.code === "auth_required") {
+        // Guest hit a limit: sign up, then the same upload runs (same idempotency key).
+        setBusy(false);
+        setUploadPct(null);
+        requireAccount(e.message).then(() => submitRef.current?.()).catch(() => {});
+        return;
+      }
       if (e.status !== -1) setError(e.message);
     } finally {
       setBusy(false);
@@ -224,6 +283,50 @@ export default function Uploader({ onCreated, preset = null }) {
             {COUNTS.map((c) => <Chip key={c} active={n === c} onClick={() => setN(c)}>{c}</Chip>)}
           </Field>
         </div>
+        <div>
+          <Field label="Clip length">
+            {LENGTHS.map(([k, label, lo, hi]) => (
+              <Chip key={k} active={lengthMode === k} onClick={() => setLengthMode(k)}
+                title={lo ? `${lo} to ${hi} seconds` : k === "auto" ? "15 to 90 seconds, shorter when the video has little talking" : "Pick exact seconds"}>
+                {label}{lo ? <span className="ml-1 font-normal opacity-70">{lo}-{hi}s</span> : null}
+              </Chip>
+            ))}
+          </Field>
+          {lengthMode === "custom" && (
+            <div className="mt-3 flex animate-fade-up flex-wrap items-center gap-2 text-sm text-ink-600">
+              <span className="font-semibold">From</span>
+              <span className="relative">
+                <input type="number" min={5} max={175} value={minLen} onChange={(e) => setMinLen(e.target.value)}
+                  className="input w-24 pr-8 tabular-nums" aria-label="Shortest clip in seconds" />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-ink-400">s</span>
+              </span>
+              <span className="font-semibold">to</span>
+              <span className="relative">
+                <input type="number" min={8} max={180} value={maxLen} onChange={(e) => setMaxLen(e.target.value)}
+                  className="input w-24 pr-8 tabular-nums" aria-label="Longest clip in seconds" />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-ink-400">s</span>
+              </span>
+              <span className="text-xs text-ink-400">({mmss(lengthBand.minLen)} to {mmss(lengthBand.maxLen)} per clip, up to 3 minutes)</span>
+            </div>
+          )}
+        </div>
+        <Field label="Brand kit">
+          <Chip active={brandKitId === "none"} onClick={() => setBrandKitId("none")}>None</Chip>
+          {kits.map((k) => (
+            <Chip key={k.id} active={brandKitId === k.id} onClick={() => setBrandKitId(k.id)}>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full" style={{ background: k.config.highlightColor || "#FFA41B" }} />{k.name}
+              </span>
+            </Chip>
+          ))}
+          {user ? (
+            <a href="#/brand" className="chip chip-off">{kits.length ? "Edit kits" : "+ Create a brand kit"}</a>
+          ) : (
+            <button type="button" className="chip chip-off inline-flex items-center gap-1" onClick={() => requireAccount("Create a free account to save your brand kit").catch(() => {})}>
+              <LockIcon width="12" height="12" /> Your brand kit
+            </button>
+          )}
+        </Field>
         <Field label="Caption style">
           {STYLES.map(([id, label]) => (
             <Chip key={id} active={captionStyle === id} onClick={() => setCaptionStyle(id)}>{label}</Chip>
@@ -256,6 +359,14 @@ export default function Uploader({ onCreated, preset = null }) {
             <div className="grid gap-4 sm:grid-cols-2">
               <Toggle on={hookTitle} onChange={setHookTitle} label="Hook title card" hint="Animated title over the first seconds (needs AI titles)" />
               <Toggle on={progressBar} onChange={setProgressBar} label="Progress bar" hint="Retention bar along the bottom edge" />
+              <Toggle on={fadeOut} onChange={setFadeOut} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
+              <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
+              <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
+            </div>
+            <div>
+              <label className="label">Caption language {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}</label>
+              <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={health?.languages} disabled={health && !health.llm} className="sm:max-w-xs" />
+              <p className="mt-1.5 text-xs text-ink-400">Burn captions in another language, translated by AI. Subtitle files in any language are also available per clip.</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -264,7 +375,7 @@ export default function Uploader({ onCreated, preset = null }) {
               </div>
               <div>
                 <label className="label flex items-center gap-1.5">
-                  <SparkIcon width="12" height="12" className="text-clay" /> AI brief {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}
+                  <CpuIcon width="12" height="12" className="text-clay" /> AI brief {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}
                 </label>
                 <input className="input" maxLength={500} value={instruction} onChange={(e) => setInstruction(e.target.value)}
                   placeholder="e.g. funny moments, money advice" disabled={health && !health.llm} />
@@ -289,21 +400,11 @@ export default function Uploader({ onCreated, preset = null }) {
           <div className="progress-track"><div className="progress-fill animate-stripes" style={{ width: `${uploadPct}%` }} /></div>
         </div>
       ) : (
-        !user ? (
-          <div className="mt-6 rounded-2xl border border-clay/20 bg-clay-100/40 p-4 text-center">
-            <p className="text-sm font-semibold text-ink">Create a free account to generate clips</p>
-            <p className="mt-1 text-xs text-ink-500">Your projects, clips and channels stay private to your account.</p>
-            <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
-              <button type="button" onClick={() => navigate("/signup")} className="btn-primary px-6 py-3 text-sm">Create free account <ArrowRight width="16" height="16" /></button>
-              <button type="button" onClick={() => navigate("/login")} className="btn-ghost justify-center px-6 py-3">I have an account</button>
-            </div>
-          </div>
-        ) :
         <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
           {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>Generate clips <ArrowRight width="18" height="18" /></>}
         </button>
       )}
-      <p className="mt-3 text-center text-xs text-ink-400">No account needed · runs on your machine · originals are never modified</p>
+      <p className="mt-3 text-center text-xs text-ink-400">No sign-up needed to try · preview every clip free · create an account to download and publish</p>
     </div>
   );
 }

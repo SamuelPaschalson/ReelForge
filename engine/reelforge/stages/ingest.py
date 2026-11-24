@@ -83,6 +83,14 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
         "retries": 5,
         "fragment_retries": 5,
     }
+    # yt-dlp needs FFmpeg to merge video+audio but only looks on PATH. Point it
+    # at the FFmpeg the engine already resolved (e.g. a WinGet install).
+    # (From the web_dashboard branch.)
+    try:
+        from ..media import ffmpeg_bin
+        base_opts["ffmpeg_location"] = str(Path(ffmpeg_bin()).parent)
+    except Exception:
+        pass  # fall back to PATH
     with yt_dlp.YoutubeDL(base_opts) as ydl:
         info = ydl.extract_info(url, download=False)
     if info is None:

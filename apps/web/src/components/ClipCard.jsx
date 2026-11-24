@@ -1,5 +1,6 @@
-import { PlayIcon, DownloadIcon, SparkIcon, ClockIcon } from "./Icons.jsx";
+import { PlayIcon, DownloadIcon, GaugeIcon, ClockIcon } from "./Icons.jsx";
 import { withToken } from "../api.js";
+import { gatedDownload } from "../auth.js";
 
 export function fmtDuration(s) {
   if (s == null) return "";
@@ -33,12 +34,18 @@ export default function ClipCard({ clip, index, onOpen }) {
         <div className="absolute left-3 top-3 flex gap-1.5">
           {score != null && (
             <span className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
-              <SparkIcon width="13" height="13" className="text-clay-300" />
+              <GaugeIcon width="13" height="13" className="text-clay-300" />
               {score}
             </span>
           )}
-          {index === 0 && (
+          {index === 0 && !clip.filler && (
             <span className="rounded-full bg-clay px-2.5 py-1 text-[11px] font-semibold text-white">Top pick</span>
+          )}
+          {clip.filler && (
+            <span className="rounded-full bg-honey px-2.5 py-1 text-[11px] font-bold text-ink" title="Added because you asked for the full count">Extra pick</span>
+          )}
+          {clip.captionLang && (
+            <span className="rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-bold uppercase text-white backdrop-blur">{clip.captionLang}</span>
           )}
         </div>
 
@@ -49,8 +56,8 @@ export default function ClipCard({ clip, index, onOpen }) {
         </span>
 
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent p-3.5 text-left">
-          <p className="line-clamp-2 text-sm font-medium leading-snug text-white">
-            {clip.title || `Clip ${index + 1}`}
+          <p className="line-clamp-2 text-sm font-bold leading-snug text-white">
+            {clip.title || `Clip ${index + 1}${clip.transcript ? `: “${clip.transcript.trim().split(/\s+/).slice(0, 6).join(" ")}…”` : ""}`}
           </p>
           <div className="mt-1 flex items-center gap-1 text-[11px] text-white/70">
             <ClockIcon width="12" height="12" />
@@ -64,7 +71,7 @@ export default function ClipCard({ clip, index, onOpen }) {
         href={withToken(clip.downloadUrl)}
         className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur transition hover:bg-clay group-hover:opacity-100"
         title="Download"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); gatedDownload(withToken(clip.downloadUrl)); }}
       >
         <DownloadIcon width="17" height="17" />
       </a>

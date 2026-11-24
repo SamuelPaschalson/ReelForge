@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { logout } from "../auth.js";
+import { logout, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 
 export function Avatar({ name = "", size = 36, className = "" }) {
@@ -19,6 +19,7 @@ export const ROLE_LABEL = { superadmin: "Super admin", staff: "Staff", user: "Me
 
 export default function UserMenu({ user, dark = false }) {
   const [open, setOpen] = useState(false);
+  const { workspace } = useAuth();
   const ref = useRef(null);
 
   useEffect(() => {
@@ -75,9 +76,14 @@ export default function UserMenu({ user, dark = false }) {
           <div className="my-2 h-px bg-line" />
           <button role="menuitem" className={item} onClick={() => go("/projects")}>My projects</button>
           <button role="menuitem" className={item} onClick={() => go("/accounts")}>Connected channels</button>
+          <button role="menuitem" className={item} onClick={() => go("/brand")}>Brand kit</button>
+          <button role="menuitem" className={item} onClick={() => go("/analytics")}>Analytics</button>
+          <button role="menuitem" className={item} onClick={() => go("/billing")}>
+            Plan & billing {user.plan === "free" && <span className="rounded-full bg-gradient-to-r from-magenta to-honey px-2 py-0.5 text-[10px] font-bold text-white">Upgrade</span>}
+          </button>
           <button role="menuitem" className={item} onClick={() => go("/settings")}>Account settings</button>
           {isStaff && (
-            <button role="menuitem" className={item} onClick={() => go("/admin")}>
+            <button role="menuitem" className={item} onClick={() => go(`/${workspace?.adminPath || "admin"}`)}>
               Admin portal <span className="rounded-full bg-clay-100 px-2 py-0.5 text-[10px] font-bold text-clay-600">{ROLE_LABEL[user.role]}</span>
             </button>
           )}

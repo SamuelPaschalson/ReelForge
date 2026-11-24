@@ -5,15 +5,17 @@ import { nanoid } from "nanoid";
 import fs from "node:fs";
 import path from "node:path";
 
-import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS } from "./src/config.js";
+import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS, LANGUAGES, isLanguage } from "./src/config.js";
+import { spawn } from "node:child_process";
+import { ENGINE_DIR } from "./src/paths.js";
 import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src/paths.js";
 import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow } from "./src/db.js";
 import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
-  AuthError, PLANS, ROLES, clampModel, csrfGuard, endAllSessions, loadUser, mountAuthRoutes,
-  purgeExpiredSessions, requireRole, requireUser, userView,
+  AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
+  isGuestId, loadUser, mountAuthRoutes, purgeExpiredSessions, requireRole, requireUser, userView,
 } from "./src/auth.js";
 import { getSetting, loadSettings, settingsView, updateSettings } from "./src/settings.js";
 import { IdempotencyStore, IdempotencyConflict } from "./src/idempotency.js";
@@ -21,9 +23,14 @@ import { openStream, throttle } from "./src/sse.js";
 import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
+import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 
 const VERSION = "0.3.0";
 const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
+// Guests can try ReelForge without an account, within limits; signing up
+// keeps their projects and unlocks downloads, publishing and more projects.
+const GUEST_MAX_PROJECTS = Math.max(1, parseInt(process.env.GUEST_MAX_PROJECTS, 10) || 2);
+const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 6), 60 * 60_000);
 const app = express();
 const idem = new IdempotencyStore(DATA_DIR);
 
@@ -35,8 +42,10 @@ app.use(cors({
   credentials: true,
   exposedHeaders: ["Idempotent-Replayed"],
 }));
+// Stripe webhook needs the raw body (signature), so it mounts before JSON parsing.
+mountProductRoutes(app, { wrap: (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next) });
 app.use(express.json({ limit: "200kb" }));
-app.use("/api", csrfGuard, loadUser);
+app.use("/api", csrfGuard, loadUser, actorMiddleware);
 
 // ---------------------------------------------------------------- helpers
 class HttpError extends Error {
@@ -61,9 +70,51 @@ function parseOptions(body, plan) {
     n: Math.min(20, Math.max(1, parseInt(b.n, 10) || 8)),
     hookTitle: boolOf(b.hookTitle, true),
     progressBar: boolOf(b.progressBar, false),
+    fadeOut: boolOf(b.fadeOut, true),
+    denoise: boolOf(b.denoise, false),
+    trimSilence: boolOf(b.trimSilence, true),
+    captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
+    ...clipLength(b),
     watermark: typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) || null : null,
     instruction: typeof b.instruction === "string" ? b.instruction.trim().slice(0, 500) || null : null,
   };
+}
+
+// Clip length band chosen by the user (seconds). null = automatic (15-90s,
+// relaxed for sparse videos). Bounds keep the engine's selection sane.
+function clipLength(b) {
+  const num = (v) => (v === undefined || v === null || v === "" ? null : Number(v));
+  let min = num(b.minLen);
+  let max = num(b.maxLen);
+  if (min == null && max == null) return { minLen: null, maxLen: null };
+  if (!Number.isFinite(min)) min = 5;
+  if (!Number.isFinite(max)) max = 180;
+  min = Math.round(Math.min(175, Math.max(5, min)));
+  max = Math.round(Math.min(180, Math.max(min + 3, max)));
+  return { minLen: min, maxLen: max };
+}
+
+function requireLlmForCaptions(options, req) {
+  if (!options.captionLang) return;
+  if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
+  if (!llmConfigured()) throw new HttpError(400, "Translated captions need the AI key. Ask your admin to add it in Settings.");
+}
+
+const isUserId = (u) => !!u?.id;
+
+// Snapshot a Brand Kit into the job options (the engine gets the JSON).
+async function applyBrandKit(options, ownerId, kitId) {
+  const kit = await getKit(ownerId, kitId);
+  if (!kit) throw new HttpError(404, "Brand kit not found.");
+  const c = kit.config || {};
+  options.brandKit = c;
+  options.brandKitId = kit.id;
+  options.brandKitName = kit.name;
+  if (c.preset) options.captionStyle = c.preset;
+  if (c.watermark) options.watermark = c.watermark;
+  if (typeof c.progressBar === "boolean") options.progressBar = c.progressBar;
+  if (typeof c.hookTitle === "boolean") options.hookTitle = c.hookTitle;
+  return options;
 }
 
 function clipView(projectId, c) {
@@ -75,6 +126,7 @@ function clipView(projectId, c) {
     thumbUrl: c.hasThumb ? `${base}/thumb${v}` : null,
     downloadUrl: `${base}/download`,
     srtUrl: `${base}/srt`,
+    translateUrl: `/api/projects/${projectId}/translate`,
   };
 }
 
@@ -114,10 +166,11 @@ function summaryView(p) {
 
 // Ownership is enforced here: someone else's project is indistinguishable
 // from a missing one (404, never 403, so ids can't be probed).
+// The owner is the signed-in user, or the guest cookie for visitors trying it.
 async function findProject(req, id) {
-  if (!isValidProjectId(id)) throw new HttpError(404, "Not found");
+  if (!req.actorId || !isValidProjectId(id)) throw new HttpError(404, "Not found");
   const p = store.get(id) || (await loadProject(id));
-  if (!p || p.ownerId !== req.user.id) throw new HttpError(404, "Not found");
+  if (!p || p.ownerId !== req.actorId) throw new HttpError(404, "Not found");
   return p;
 }
 
@@ -158,6 +211,7 @@ mountAuthRoutes(app, {
   onUserCreated: async (user) => {
     if (user.role === "superadmin") claimLegacyProjects(user.id);
   },
+  onSignedIn: async (user, guestId) => claimProjects(guestId, user.id),
   onUserDeleted: async (user) => {
     for (const p of store.list().filter((x) => x.ownerId === user.id)) {
       jobs.cancel(p.id);
@@ -168,32 +222,58 @@ mountAuthRoutes(app, {
   },
 });
 
-// Everything below needs a signed-in user.
+// Access rules. Guests (no account) may try the product: create projects,
+// watch progress, preview and restyle their clips. Keeping the result
+// (download, publish, channels) and everything else needs an account.
+const GUEST_OK = [
+  /^\/workspace$/,
+  /^\/events$/,
+  /^\/projects$/,
+  /^\/projects\/[^/]+$/,
+  /^\/projects\/[^/]+\/(cancel|retry|rerender|more)$/,
+  /^\/projects\/[^/]+\/clips\/[^/]+\/(video|thumb)$/,
+];
 app.use("/api", (req, res, next) => {
+  if (req.user) return next();
   if (/^\/auth\/[a-z]+\/callback$/.test(req.path)) return next(); // platform OAuth returns (state carries the user)
+  if (GUEST_OK.some((re) => re.test(req.path))) return next();
   return requireUser(req, res, next);
 });
 
-// What this user can do (drives the UI).
+// What this visitor can do (drives the UI).
 app.get("/api/workspace", (req, res) => {
   const staff = isStaff(req.user);
   res.json({
-    user: userView(req.user),
+    user: req.user ? userView(req.user) : null,
+    guest: !req.user,
     llm: llmConfigured(),
-    limits: { maxUploadMb: config.maxUploadMb, maxActiveJobs: MAX_ACTIVE_PER_USER },
+    languages: LANGUAGES,
+    limits: {
+      maxUploadMb: config.maxUploadMb,
+      maxActiveJobs: req.user ? MAX_ACTIVE_PER_USER : 1,
+      guestMaxProjects: GUEST_MAX_PROJECTS,
+      guestTtlHours: Math.round(GUEST_TTL / 36e5),
+    },
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Not enabled yet. Ask your admin." })),
+    // Only staff learn where the admin portal lives.
+    ...(staff ? { adminPath: config.adminPath } : {}),
   });
 });
+
+mountUserProductRoutes(app, { wrap, store, publisher });
 
 // ---------------------------------------------------------------- projects
 // Create: multipart file upload OR { url } JSON. Honors Idempotency-Key (per
 // user), so a retried / double-submitted request returns the original project.
 app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res) => {
-  const scope = `create:${req.user.id}`;
+  const owner = req.user ? req.user.id : ensureGuest(req, res);
+  const scope = `create:${owner}`;
   const key = IdempotencyStore.readKey(req);
   const body = req.body || {};
-  const options = parseOptions(body, req.user.plan);
+  const options = parseOptions(body, req.user ? req.user.plan : "free");
+  requireLlmForCaptions(options, req);
+  if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
   const fp = IdempotencyStore.fingerprint(scope, {
     options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null,
   });
@@ -204,8 +284,15 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     return res.status(200).json(replay);
   }
 
-  const active = store.list().filter((p) => p.ownerId === req.user.id && ["queued", "running"].includes(p.status)).length;
-  if (active >= MAX_ACTIVE_PER_USER) {
+  const mine = store.list().filter((p) => p.ownerId === owner);
+  const active = mine.filter((p) => ["queued", "running"].includes(p.status)).length;
+  if (!req.user) {
+    if (mine.length >= GUEST_MAX_PROJECTS) {
+      throw new AuthError(401, `Create a free account to make more than ${GUEST_MAX_PROJECTS} projects. Your clips come with you.`, "auth_required");
+    }
+    if (active >= 1) throw new HttpError(429, "Your video is still processing. Wait for it to finish, or create a free account to run more.");
+    guestCreateLimit.hit(`guest:${req.ip}`);
+  } else if (active >= MAX_ACTIVE_PER_USER) {
     throw new HttpError(429, `You already have ${active} video${active === 1 ? "" : "s"} processing. Wait for one to finish.`);
   }
 
@@ -221,7 +308,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
 
   const id = req.projectId;
   fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
-  const project = store.create({ id, ownerId: req.user.id, source, options, idempotencyKey: key });
+  const project = store.create({ id, ownerId: owner, source, options, idempotencyKey: key });
   try {
     jobs.enqueue(id);
   } catch (e) {
@@ -235,7 +322,8 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
 }));
 
 app.get("/api/projects", (req, res) => {
-  res.json(store.list().filter((p) => p.ownerId === req.user.id).map(summaryView).slice(0, 200));
+  if (!req.actorId) return res.json([]);
+  res.json(store.list().filter((p) => p.ownerId === req.actorId).map(summaryView).slice(0, 200));
 });
 
 app.get("/api/projects/:id", wrap(async (req, res) => {
@@ -260,6 +348,68 @@ app.post("/api/projects/:id/retry", wrap(async (req, res) => {
   res.json(projectView(store.get(p.id)));
 }));
 
+// "Make N more anyway": the video had fewer standalone moments than asked
+// for, and the user wants the full count. Re-runs selection with extra picks
+// (transcript, AI scores and finished clips are all reused).
+app.post("/api/projects/:id/more", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (jobs.isActive(p.id)) return res.json(projectView(p));
+  if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
+  if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
+  const n = req.body?.n != null ? Math.min(20, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n;
+  if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
+  store.update(p.id, { options: { ...p.options, n, fill: true } });
+  store.resetForRun(p.id, "run");
+  jobs.enqueue(p.id);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// Translated subtitles (.srt) for every clip of a project, in one engine run.
+// Cached per line by the engine, so asking again is instant.
+const translating = new Map(); // `${projectId}:${lang}` -> Promise
+function runEngine(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_BIN, ["-m", "reelforge", ...args], {
+      cwd: ENGINE_DIR,
+      env: {
+        ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8",
+        ...(getSetting("ANTHROPIC_API_KEY") ? { ANTHROPIC_API_KEY: getSetting("ANTHROPIC_API_KEY") } : {}),
+      },
+      windowsHide: true,
+    });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf-8")).slice(-8000); });
+    child.stdout.resume();
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on("error", (e) => { clearTimeout(timer); reject(e); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve();
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(502, line ? line.slice(6).trim() : "Translation failed. Try again."));
+    });
+  });
+}
+
+app.post("/api/projects/:id/translate", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const lang = req.body?.lang;
+  if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
+  if (!llmConfigured()) throw new HttpError(400, "Subtitle translation needs the AI key. Ask your admin to add it in Settings.");
+  if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
+  const clipId = req.body?.clipId;
+  const want = clipId && CLIP_ID_RE.test(clipId) ? path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.${lang}.srt`) : null;
+  if (!want || !fs.existsSync(want)) {
+    const k = `${p.id}:${lang}`;
+    if (!translating.has(k)) {
+      translating.set(k, runEngine(["translate", path.join(PROJECTS_DIR, p.id), "--lang", lang], 5 * 60_000)
+        .finally(() => translating.delete(k)));
+    }
+    await translating.get(k);
+  }
+  res.json({ ok: true, lang, language: LANGUAGES[lang] });
+}));
+
 // Re-render with a new look (aspect / captions / effects), no re-transcription.
 app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
@@ -269,6 +419,12 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
     throw new HttpError(409, "Nothing to re-render yet. The first run hasn't selected clips.");
   }
   const merged = parseOptions({ ...p.options, ...req.body, model: p.options.model, n: p.options.n });
+  if (p.options.fill) merged.fill = true;
+  requireLlmForCaptions(merged, req);
+  const kitId = req.body?.brandKitId;
+  if (kitId === "none") Object.assign(merged, { brandKit: null, brandKitId: null, brandKitName: null });
+  else if (kitId && isUserId(req.user)) await applyBrandKit(merged, req.user.id, kitId);
+  else Object.assign(merged, { brandKit: p.options.brandKit || null, brandKitId: p.options.brandKitId || null, brandKitName: p.options.brandKitName || null });
   store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
   store.resetForRun(p.id, "rerender");
   jobs.enqueue(p.id);
@@ -299,7 +455,11 @@ function sendClip(ext, { download = false, type } = {}) {
 app.get("/api/projects/:id/clips/:clipId/video", sendClip(".mp4"));
 app.get("/api/projects/:id/clips/:clipId/thumb", sendClip(".jpg"));
 app.get("/api/projects/:id/clips/:clipId/download", sendClip(".mp4", { download: true }));
-app.get("/api/projects/:id/clips/:clipId/srt", sendClip(".srt", { download: true, type: "application/x-subrip" }));
+app.get("/api/projects/:id/clips/:clipId/srt", (req, res, next) => {
+  const lang = req.query.lang;
+  const ext = isLanguage(lang) ? `.${lang}.srt` : ".srt";
+  return sendClip(ext, { download: true, type: "application/x-subrip" })(req, res, next);
+});
 
 // ---------------------------------------------------------------- connected accounts
 app.get("/api/accounts", (req, res) => {
@@ -387,7 +547,13 @@ app.post("/api/publish/:jobId/retry", wrap(async (req, res) => {
 // One stream per browser tab, scoped to the signed-in user. Carries project
 // summaries + publish jobs; with ?project=<id> also that project's full view.
 app.get("/api/events", wrap(async (req, res) => {
-  const me = req.user.id;
+  const me = req.actorId;
+  if (!me) {
+    // A visitor with nothing yet: keep a quiet stream open rather than 401,
+    // which would make the browser's EventSource reconnect every few seconds.
+    openStream(req, res);
+    return;
+  }
   const wanted = isValidProjectId(req.query.project) ? req.query.project : null;
   let detail = wanted ? store.get(wanted) || (await loadProject(wanted)) : null;
   if (detail && detail.ownerId !== me) detail = null;
@@ -423,7 +589,11 @@ app.get("/api/admin/stats", adminOnly, wrap(async (_req, res) => {
   res.json({
     users: { total: Number(users.total), suspended: Number(users.suspended || 0), newLast7Days: Number(users.last7 || 0) },
     plans: Object.fromEntries(plans.map((r) => [r.plan, Number(r.n)])),
-    projects: { total: all.length, active: all.filter((p) => ["queued", "running"].includes(p.status)).length },
+    projects: {
+      total: all.length,
+      active: all.filter((p) => ["queued", "running"].includes(p.status)).length,
+      guest: all.filter((p) => isGuestId(p.ownerId)).length,
+    },
     queue: jobs.stats,
     connectedAccounts: accounts.byId.size,
   });
@@ -488,6 +658,7 @@ app.get("/api/admin/settings", requireRole("superadmin"), (_req, res) => {
       youtube: redirectUri("youtube"),
       tiktok: redirectUri("tiktok"),
       meta: redirectUri("meta"),
+      stripeWebhook: `${config.publicBaseUrl}/api/billing/webhook`,
     },
   });
 });
@@ -521,11 +692,41 @@ app.use((err, req, res, _next) => {
   else if (err instanceof IdempotencyConflict) status = 422;
   else if (err instanceof QueueFull) status = 429;
   else if (err instanceof AuthError) status = err.status;
+  else if (err instanceof ProductError) status = err.status;
   else if (err instanceof PublishError) status = err.status && err.status < 500 ? 400 : 502;
   if (req.file?.path && status >= 400) fs.rmSync(req.file.path, { force: true });
   if (status >= 500) console.error(`[api] ${req.method} ${req.path}:`, err);
-  res.status(status).json({ error: status >= 500 && !config.debugErrors && !(err instanceof PublishError) ? "Internal server error." : message });
+  res.status(status).json({
+    error: status >= 500 && !config.debugErrors && !(err instanceof PublishError) ? "Internal server error." : message,
+    ...(err.code && status < 500 && typeof err.code === "string" ? { code: err.code } : {}),
+  });
 });
+
+// ---------------------------------------------------------------- guests
+// Hand a guest's projects to the account they just created / logged into.
+function claimProjects(guestId, userId) {
+  let n = 0;
+  for (const p of store.list()) {
+    if (p.ownerId === guestId) {
+      store.update(p.id, { ownerId: userId }, { immediate: true });
+      persistProject(store.get(p.id));
+      n += 1;
+    }
+  }
+  if (n) console.log(`[auth] moved ${n} guest project(s) into account ${userId}`);
+  return n;
+}
+
+// Unclaimed guest projects are deleted after the guest TTL (media is large).
+function purgeGuestProjects() {
+  const cutoff = Date.now() - GUEST_TTL;
+  for (const p of store.list()) {
+    if (isGuestId(p.ownerId) && p.createdAt < cutoff) {
+      jobs.cancel(p.id);
+      deleteProjectFiles(p);
+    }
+  }
+}
 
 // ---------------------------------------------------------------- boot
 // Projects created before accounts existed belong to the first super admin.
@@ -556,7 +757,9 @@ const firstAdmin = await qOne(`SELECT id FROM users WHERE role = 'superadmin' OR
 if (firstAdmin) claimLegacyProjects(firstAdmin.id);
 publisher.start();
 purgeExpiredSessions();
+purgeGuestProjects();
 setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
+setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
 
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
@@ -564,6 +767,7 @@ const server = app.listen(config.port, config.host, () => {
   console.log(`  ${users} · restored ${restored} project(s), ${nAccounts} connected account(s), ${nJobs} publish job(s)`);
   console.log(`  ${config.maxConcurrentJobs} worker(s) · LLM ${llmConfigured() ? "on" : "off"} · max ${MAX_ACTIVE_PER_USER} active job(s) per user`);
   if (!firstAdmin) console.log("  No users yet: the first person to sign up becomes the super admin.");
+  console.log(`  admin portal: ${config.webBaseUrl}/#/${config.adminPath}${config.adminPath === "admin" ? "  (set ADMIN_PATH in .env to hide it)" : ""}`);
   if (!process.env.TOKEN_ENCRYPTION_KEY) {
     console.warn("  NOTE: TOKEN_ENCRYPTION_KEY is not set; using data/.token.key. Set it before going to production.");
   }

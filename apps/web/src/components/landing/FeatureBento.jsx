@@ -1,7 +1,7 @@
 import Reveal from "../Reveal.jsx";
 import PlatformIcon from "../PlatformIcon.jsx";
 import { useTick, Speaker } from "./HeroDemo.jsx";
-import { CheckIcon, LockIcon, SparkIcon } from "../Icons.jsx";
+import { CheckIcon, LockIcon, InfoIcon } from "../Icons.jsx";
 
 function Tile({ className = "", kicker, title, body, children, delay = 0 }) {
   return (
@@ -200,7 +200,7 @@ export default function FeatureBento() {
           </Tile>
         </div>
         <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-cream-100/40">
-          <SparkIcon width="12" height="12" /> Animations above are illustrations of real features in the app.
+          <InfoIcon width="12" height="12" /> Animations above are illustrations of real features in the app.
         </p>
       </div>
     </section>

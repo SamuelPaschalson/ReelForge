@@ -8,8 +8,15 @@ import PublishingView from "./views/PublishingView.jsx";
 import AuthView from "./views/AuthView.jsx";
 import SettingsView from "./views/SettingsView.jsx";
 import AdminView from "./views/AdminView.jsx";
+import AdminLoginView from "./views/AdminLoginView.jsx";
+import NotFoundView from "./views/NotFoundView.jsx";
+import BrandKitView from "./views/BrandKitView.jsx";
+import AnalyticsView from "./views/AnalyticsView.jsx";
+import BillingView from "./views/BillingView.jsx";
 import UserMenu from "./components/UserMenu.jsx";
+import AuthModal from "./components/AuthModal.jsx";
 import ScrollToTop from "./components/ScrollToTop.jsx";
+import CookieConsent, { openCookieSettings } from "./components/CookieConsent.jsx";
 import { ArrowRight, Spinner } from "./components/Icons.jsx";
 import { refreshAuth, useAuth } from "./auth.js";
 import { navigate } from "./router.js";
@@ -22,7 +29,7 @@ import { navigate } from "./router.js";
 //   #/publishing    publish queue      (signed in)
 //   #/accounts      connected channels (signed in)
 //   #/settings      account settings   (signed in)
-//   #/admin         admin portal       (staff / super admin)
+//   #/<ADMIN_PATH>  admin login + portal (secret path from apps/api/.env)
 
 function parseHash() {
   const raw = window.location.hash.replace(/^#/, "") || "/";
@@ -55,9 +62,41 @@ const APP_NAV = [
   ["Projects", "/projects"],
   ["Publishing", "/publishing"],
   ["Channels", "/accounts"],
+  ["Brand kit", "/brand"],
+  ["Analytics", "/analytics"],
 ];
 
+// Pages anyone can open. Guests can try ReelForge (create projects, watch
+// them render, preview clips) before having an account.
 const PUBLIC = new Set(["/", "/login", "/signup"]);
+const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
+// Pages that need an account. Anything not listed anywhere is checked against
+// the server's secret ADMIN_PATH (admin entrance) and otherwise is a 404.
+const PROTECTED = new Set(["/publishing", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
+const KNOWN = (p) => GUEST_OK(p) || PROTECTED.has(p);
+
+// Ask the server whether an unknown path is the admin entrance (cached).
+const gateCache = new Map();
+function useAdminGate(path) {
+  const slug = path.replace(/^\//, "");
+  const candidate = !KNOWN(path) && /^[A-Za-z0-9_-]{3,64}$/.test(slug) ? slug : null;
+  const [state, setState] = useState(() => (candidate ? gateCache.get(candidate) ?? "checking" : "no"));
+  useEffect(() => {
+    if (!candidate) return setState("no");
+    if (gateCache.has(candidate)) return setState(gateCache.get(candidate));
+    setState("checking");
+    let alive = true;
+    fetch(`/api/admin-gate?path=${encodeURIComponent(candidate)}`, { credentials: "same-origin" })
+      .then((r) => (r.ok ? "yes" : "no"))
+      .catch(() => "no")
+      .then((v) => {
+        gateCache.set(candidate, v);
+        if (alive) setState(v);
+      });
+    return () => { alive = false; };
+  }, [candidate]);
+  return { isAdminEntrance: state === "yes", checking: state === "checking", slug: candidate };
+}
 
 function MenuIcon({ open }) {
   return (
@@ -69,7 +108,8 @@ function MenuIcon({ open }) {
 
 export default function App() {
   const { path, params } = useRoute();
-  const { user, loading, isAdmin } = useAuth();
+  const { user, loading, isAdmin, workspace } = useAuth();
+  const adminHref = `#/${workspace?.adminPath || "admin"}`;
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -79,7 +119,7 @@ export default function App() {
       if (e.detail !== 401) return;
       const u = await refreshAuth();
       const p = parseHash().path;
-      if (!u && !PUBLIC.has(p)) navigate(`/login?next=${encodeURIComponent(p)}`);
+      if (!u && PROTECTED.has(p)) navigate(`/login?next=${encodeURIComponent(p)}`);
     };
     window.addEventListener("reelforge:unauthorized", on);
     return () => window.removeEventListener("reelforge:unauthorized", on);
@@ -97,15 +137,14 @@ export default function App() {
   const projectMatch = path.match(/^\/p\/([A-Za-z0-9_-]{12})$/);
   const onLanding = path === "/";
   const onAuth = path === "/login" || path === "/signup";
-  const needsUser = !PUBLIC.has(path);
-  const needsAdmin = path === "/admin";
+  const needsUser = PROTECTED.has(path);
+  const gate = useAdminGate(path);
 
   // Route guards.
   useEffect(() => {
     if (loading) return;
     if (needsUser && !user) navigate(`/login?next=${encodeURIComponent(path)}`);
-    else if (needsAdmin && user && !isAdmin) navigate("/projects");
-  }, [loading, user, isAdmin, needsUser, needsAdmin, path]);
+  }, [loading, user, needsUser, path]);
 
   const scrollTo = (id) => {
     setMenuOpen(false);
@@ -117,7 +156,8 @@ export default function App() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
   const isActive = (to) => path === to || (to === "/projects" && !!projectMatch);
-  const startFree = () => (user ? scrollTo("start") : navigate("/signup"));
+  // Guests start by trying it (upload on the landing page); the account comes later.
+  const startFree = () => (onLanding || user ? scrollTo("start") : navigate("/signup"));
 
   let view;
   if (needsUser && (loading || !user)) {
@@ -129,8 +169,19 @@ export default function App() {
   else if (path === "/publishing") view = <PublishingView />;
   else if (path === "/accounts") view = <AccountsView params={params} />;
   else if (path === "/settings") view = <SettingsView />;
-  else if (path === "/admin") view = isAdmin ? <AdminView params={params} /> : null;
-  else view = <LandingView onCreated={(id) => navigate(`/p/${id}`)} />;
+  else if (path === "/brand") view = <BrandKitView />;
+  else if (path === "/analytics") view = <AnalyticsView />;
+  else if (path === "/billing") view = <BillingView params={params} />;
+  else if (path === "/") view = <LandingView onCreated={(id) => navigate(`/p/${id}`)} />;
+  else if (gate.checking || (gate.isAdminEntrance && loading)) {
+    view = <div className="grid place-items-center py-40 text-clay"><Spinner width="30" height="30" /></div>;
+  } else if (gate.isAdminEntrance) {
+    view = isAdmin ? <AdminView params={params} basePath={`/${gate.slug}`} /> : "admin-login";
+  } else view = <NotFoundView path={path} />;
+
+  if (view === "admin-login") {
+    return <div className="min-h-screen"><AdminLoginView adminPath={gate.slug} /></div>;
+  }
 
   const dark = onLanding;
   const headerCls = dark
@@ -144,6 +195,7 @@ export default function App() {
           <div className="wrap flex h-16 items-center"><Logo size={28} onClick={() => navigate("/")} /></div>
         </header>
         <main className="pt-16 lg:pt-0">{view}</main>
+        <CookieConsent />
       </div>
     );
   }
@@ -159,11 +211,13 @@ export default function App() {
               ? MARKETING_NAV.map(([label, id]) => (
                   <button key={id} onClick={() => scrollTo(id)} className="nav-link-dark">{label}</button>
                 ))
-              : user && APP_NAV.map(([label, to]) => (
+              : !user ? (
+                  <a href="#/projects" className={`nav-link ${isActive("/projects") ? "nav-link-on" : ""}`}>My projects</a>
+                ) : APP_NAV.map(([label, to]) => (
                   <a key={to} href={`#${to}`} className={`nav-link ${isActive(to) ? "nav-link-on" : ""}`}>{label}</a>
                 ))}
             {!onLanding && user && isAdmin && (
-              <a href="#/admin" className={`nav-link ${path === "/admin" ? "nav-link-on" : ""}`}>Admin</a>
+              <a href={adminHref} className={`nav-link ${gate.isAdminEntrance ? "nav-link-on" : ""}`}>Admin</a>
             )}
           </nav>
 
@@ -182,7 +236,7 @@ export default function App() {
               <>
                 <a href="#/login" className={`${dark ? "nav-link-dark" : "nav-link"} hidden sm:inline-flex`}>Log in</a>
                 <button onClick={startFree} className="btn-accent hidden px-5 py-2.5 text-sm sm:inline-flex">
-                  Start free <ArrowRight width="16" height="16" />
+                  {onLanding ? "Start free" : "Create free account"} <ArrowRight width="16" height="16" />
                 </button>
               </>
             )}
@@ -204,7 +258,7 @@ export default function App() {
                 ? MARKETING_NAV.map(([label, id]) => (
                     <button key={id} onClick={() => scrollTo(id)} className="rounded-xl px-3 py-3 text-left text-base font-semibold text-cream-100/85 hover:bg-white/5">{label}</button>
                   ))
-                : user && [...APP_NAV, ...(isAdmin ? [["Admin", "/admin"]] : []), ["Settings", "/settings"]].map(([label, to]) => (
+                : user && [...APP_NAV, ["Plan & billing", "/billing"], ...(isAdmin ? [["Admin", adminHref.slice(1)]] : []), ["Settings", "/settings"]].map(([label, to]) => (
                     <a key={to} href={`#${to}`} className={`rounded-xl px-3 py-3 text-base font-semibold ${isActive(to) ? "bg-clay-100 text-clay-600" : "text-ink-600 hover:bg-cream-100"}`}>{label}</a>
                   ))}
               {!user && (
@@ -225,11 +279,16 @@ export default function App() {
         <footer className="border-t border-line bg-paper/60">
           <div className="wrap flex flex-col items-center justify-between gap-3 py-6 text-sm text-ink-400 sm:flex-row">
             <Logo size={24} onClick={() => navigate("/")} />
-            <p className="text-center">© {new Date().getFullYear()} ReelForge · Find, frame, caption, publish.</p>
+            <p className="text-center">
+              © {new Date().getFullYear()} ReelForge · Find, frame, caption, publish.
+              <button type="button" onClick={openCookieSettings} className="ml-3 font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline">Cookie settings</button>
+            </p>
           </div>
         </footer>
       )}
       <ScrollToTop key={path} />
+      <AuthModal />
+      <CookieConsent />
     </div>
   );
 }

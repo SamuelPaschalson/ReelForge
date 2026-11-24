@@ -18,6 +18,8 @@ import { q, qOne } from "./db.js";
 import { hashPassword, randomToken, sha256, verifyDummy, verifyPassword } from "./crypto.js";
 
 export const SESSION_COOKIE = "rf_session";
+export const GUEST_COOKIE = "rf_guest";
+const GUEST_TTL_MS = 24 * 60 * 60 * 1000; // guest projects (and their videos) are kept for 24 hours
 const STATE_COOKIE = "rf_oauth_state";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const TOUCH_EVERY_MS = 60 * 60 * 1000;
@@ -254,9 +256,41 @@ export async function loadUser(req, res, next) {
   next();
 }
 
+// ---------------------------------------------------------------- guests
+// Visitors can try ReelForge before signing up. A guest is an anonymous,
+// HttpOnly cookie token; projects they create are owned by "guest_<hash>" and
+// move into their account the moment they sign up or log in.
+export const guestIdFor = (token) => `guest_${sha256(token).slice(0, 24)}`;
+export const isGuestId = (id) => typeof id === "string" && id.startsWith("guest_");
+export const GUEST_TTL = GUEST_TTL_MS;
+
+export function readGuest(req) {
+  const token = parseCookies(req.headers.cookie)[GUEST_COOKIE];
+  return token && /^[A-Za-z0-9_-]{32,64}$/.test(token) ? guestIdFor(token) : null;
+}
+
+// Return the request's guest id, issuing a guest cookie if there isn't one.
+export function ensureGuest(req, res) {
+  const existing = readGuest(req);
+  if (existing) return existing;
+  const token = randomToken(32);
+  res.append("Set-Cookie", cookie(GUEST_COOKIE, token, GUEST_TTL_MS));
+  req.guestId = guestIdFor(token);
+  return req.guestId;
+}
+
+export const clearGuestCookie = (res) => res.append("Set-Cookie", cookie(GUEST_COOKIE, "", 0));
+
+// Anyone who can own projects: a signed-in user, or a guest (cookie).
+export function actorMiddleware(req, _res, next) {
+  req.guestId = req.user ? null : readGuest(req);
+  req.actorId = req.user?.id || req.guestId || null;
+  next();
+}
+
 export function requireUser(req, res, next) {
   if (req.user) return next();
-  res.status(401).json({ error: "Please log in.", code: "auth_required" });
+  res.status(401).json({ error: "Create a free account (or log in) to do that.", code: "auth_required" });
 }
 
 export const requireRole = (...roles) => (req, res, next) => {
@@ -274,7 +308,62 @@ export const googleConfigured = () => !!(config.google.clientId && config.google
 const googleRedirect = () => `${config.webBaseUrl}/api/auth/google/callback`;
 
 // ---------------------------------------------------------------- routes
-export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted }) {
+// ---------------------------------------------------------------- admin entrance
+// The admin portal lives at a secret, configurable path (ADMIN_PATH). Checking
+// a guess is constant-time and rate-limited so the path can't be enumerated.
+export function isAdminPath(guess) {
+  const a = Buffer.from(String(guess || ""));
+  const b = Buffer.from(config.adminPath);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const adminLimits = {
+  gateIp: new Limiter(40, 15 * 60_000),
+  loginIp: new Limiter(15, 15 * 60_000),
+  loginEmail: new Limiter(5, 15 * 60_000),
+};
+
+export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted, onSignedIn }) {
+  // Is this the admin entrance? (404 unless it is: nothing to learn otherwise.)
+  app.get("/api/admin-gate", (req, res) => {
+    try {
+      adminLimits.gateIp.hit(`gate:${req.ip}`);
+    } catch (e) {
+      return res.status(429).json({ ok: false, error: e.message });
+    }
+    if (!isAdminPath(req.query.path)) return res.status(404).json({ ok: false });
+    res.json({ ok: true });
+  });
+
+  // Staff-only sign-in, reachable only through the secret entrance. A correct
+  // password for a NON-staff account gets the same generic error.
+  app.post("/api/auth/admin-login", wrap(async (req, res) => {
+    const { email, password, path } = req.body || {};
+    adminLimits.loginIp.hit(`alogin:${req.ip}`);
+    if (!isAdminPath(path)) throw new AuthError(404, "Not found");
+    adminLimits.loginEmail.hit(`alogin:${normalizeEmail(email)}`);
+    let user;
+    try {
+      user = await authenticate(email, password);
+    } catch (e) {
+      if (e.code === "suspended") throw e;
+      throw new AuthError(401, "Wrong email or password.");
+    }
+    if (user.role !== "superadmin" && user.role !== "staff") throw new AuthError(401, "Wrong email or password.");
+    adminLimits.loginEmail.reset(`alogin:${normalizeEmail(email)}`);
+    await startSession(res, user, req);
+    console.log(`[auth] admin sign-in: ${user.email} (${user.role}) from ${req.ip}`);
+    res.json({ user: userView(user) });
+  }));
+
+  // After any successful sign-in: hand the guest's projects to the account.
+  const signedIn = async (user, req, res) => {
+    const guestId = readGuest(req);
+    if (guestId) {
+      await onSignedIn?.(user, guestId);
+      clearGuestCookie(res);
+    }
+  };
+
   app.get("/api/auth/config", (_req, res) => {
     res.json({ google: googleConfigured(), plans: PLANS });
   });
@@ -284,6 +373,7 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted }) {
     const user = await createUser(req.body || {});
     await onUserCreated?.(user);
     await startSession(res, user, req);
+    await signedIn(user, req, res);
     res.status(201).json({ user: userView(user) });
   }));
 
@@ -294,6 +384,7 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted }) {
     const user = await authenticate(email, password);
     limits.loginEmail.reset(`login:${normalizeEmail(email)}`);
     await startSession(res, user, req);
+    await signedIn(user, req, res);
     res.json({ user: userView(user) });
   }));
 
@@ -402,6 +493,7 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted }) {
       assertActive(user);
       await q(`UPDATE users SET last_login_at = ? WHERE id = ?`, [Date.now(), user.id]);
       await startSession(res, user, req);
+      await signedIn(user, req, res);
       res.redirect(`${config.webBaseUrl}/#${decodeURIComponent(nextEnc || "/projects")}`);
     } catch (e) {
       console.warn(`[auth] google sign-in failed: ${e.message}`);

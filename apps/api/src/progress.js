@@ -22,6 +22,7 @@ const STAGE_START = STAGES.reduce((acc, s, i) => {
 const TOKEN_TO_STAGE = {
   ingest: "ingest", transcribe: "transcribe", analyze: "analyze", select: "select",
   plan: "render", reframe: "render", render: "render", caption: "render", qa: "render", done: "render",
+  translate: "render",
 };
 
 export function parseLine(line) {
@@ -83,6 +84,7 @@ export function friendly(ev, state = {}) {
       if (/failed/.test(text)) return "AI review unavailable, using local scoring";
       return null;
     }
+    if (/^adding \d+ extra pick/.test(text)) return `Adding ${text.match(/(\d+)/)[1]} extra picks, as you asked`;
     const sel = text.match(/(\d+) candidates -> (\d+) selected/);
     if (sel) return `Picked ${sel[2]} clips from ${Number(sel[1]).toLocaleString()} candidates`;
     return "Finding the best moments…";
@@ -91,8 +93,9 @@ export function friendly(ev, state = {}) {
     const n = clip ? parseInt(clip.split("_")[1], 10) : null;
     const of = state.totalClips ? ` of ${state.totalClips}` : "";
     if (token === "qa" && clip) return ev.clipDone?.ok ? `Clip ${n}${of} ready` : `Clip ${n}${of} needs attention`;
-    if (token === "reframe" && clip) return `Tracking faces for clip ${n}${of}…`;
-    if (token === "render" && clip) return `Rendering clip ${n}${of}…`;
+    if (token === "translate") return "Translating captions…";
+    if (token === "reframe" && clip) return /^split screen/.test(text) ? `Split screen for clip ${n}${of}: two speakers` : `Tracking faces for clip ${n}${of}…`;
+    if (token === "render" && clip) return /unchanged/.test(text) ? `Clip ${n}${of} already done` : `Rendering clip ${n}${of}…`;
     if (token === "done") return "All clips rendered";
     if (ev.totalClips) return `Rendering ${ev.totalClips} clips…`;
     return null;

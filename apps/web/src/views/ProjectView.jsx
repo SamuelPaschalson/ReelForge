@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, useLiveEvents, withToken } from "../api.js";
+import { requireAccount, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import StageTimeline from "../components/StageTimeline.jsx";
 import ClipCard from "../components/ClipCard.jsx";
 import ClipModal from "../components/ClipModal.jsx";
 import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
+import { LanguageSelect } from "../components/Uploader.jsx";
 import {
-  PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, SparkIcon, DownloadIcon, LinkIcon, ClockIcon,
+  PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, CpuIcon, InfoIcon, DownloadIcon, LinkIcon, ClockIcon,
 } from "../components/Icons.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const STYLES = [["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"]];
-const FRAMING = [["auto", "Auto"], ["crop", "Face crop"], ["fit", "Fit + blur"]];
+const FRAMING = [["auto", "Auto"], ["crop", "Face crop"], ["fit", "Fit + blur"], ["split", "Split speakers"]];
 const STYLE_NAME = Object.fromEntries(STYLES);
 const QUALITY = { base: "Faster", small: "Sharper", medium: "Best" };
 
@@ -112,16 +114,19 @@ function ActivityFeed({ log, live }) {
   );
 }
 
-function Details({ project }) {
+function Details({ project, languages }) {
   const o = project.options || {};
   const rows = [
     ["Format", o.aspect],
     ["Captions", STYLE_NAME[o.captionStyle] || o.captionStyle],
-    ["Framing", { auto: "Auto", crop: "Face crop", fit: "Fit + blur" }[o.reframe || "auto"]],
+    ["Framing", { auto: "Auto", crop: "Face crop", fit: "Fit + blur", split: "Split speakers" }[o.reframe || "auto"]],
     ["Clips requested", o.n],
+    ["Clip length", o.minLen ? `${o.minLen} to ${o.maxLen} seconds` : "Auto"],
+    ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
-    ["Effects", [o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.watermark && `Watermark ${o.watermark}`].filter(Boolean).join(" · ") || "None"],
+    ["Effects", [o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.watermark && `Watermark ${o.watermark}`].filter(Boolean).join(" · ") || "None"],
   ];
+  if (o.captionLang) rows.push(["Captions in", languages?.[o.captionLang] || o.captionLang]);
   if (o.instruction) rows.push(["AI brief", `“${o.instruction}”`]);
   return (
     <div className="card p-5">
@@ -138,23 +143,28 @@ function Details({ project }) {
   );
 }
 
-function RestylePanel({ project, onDone }) {
+function RestylePanel({ project, onDone, workspace }) {
   const o = project.options || {};
   const [aspect, setAspect] = useState(o.aspect || "9:16");
   const [captionStyle, setCaptionStyle] = useState(o.captionStyle || "bold_center");
   const [reframe, setReframe] = useState(o.reframe || "auto");
   const [progressBar, setProgressBar] = useState(!!o.progressBar);
   const [hookTitle, setHookTitle] = useState(o.hookTitle !== false);
+  const [fadeOut, setFadeOut] = useState(o.fadeOut !== false);
+  const [trimSilence, setTrimSilence] = useState(o.trimSilence !== false);
+  const [denoise, setDenoise] = useState(!!o.denoise);
+  const [captionLang, setCaptionLang] = useState(o.captionLang || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
-    || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false);
+    || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false)
+    || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || captionLang !== (o.captionLang || "");
 
   async function go() {
     setBusy(true);
     setError(null);
     try {
-      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle });
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null });
       onDone();
     } catch (e) {
       setError(e.message);
@@ -183,8 +193,15 @@ function RestylePanel({ project, onDone }) {
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setHookTitle((v) => !v)} className={`chip ${hookTitle ? "chip-on" : "chip-off"}`}>Hook title</button>
             <button onClick={() => setProgressBar((v) => !v)} className={`chip ${progressBar ? "chip-on" : "chip-off"}`}>Progress bar</button>
+            <button onClick={() => setFadeOut((v) => !v)} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`}>Fade out</button>
+            <button onClick={() => setTrimSilence((v) => !v)} className={`chip ${trimSilence ? "chip-on" : "chip-off"}`}>Trim dead air</button>
+            <button onClick={() => setDenoise((v) => !v)} className={`chip ${denoise ? "chip-on" : "chip-off"}`}>Reduce noise</button>
           </div>
         </div>
+      </div>
+      <div className="mt-5 max-w-sm">
+        <p className="label">Caption language {workspace && !workspace.llm && <span className="normal-case tracking-normal text-ink-400">(needs an API key)</span>}</p>
+        <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={workspace?.languages} disabled={workspace && !workspace.llm} />
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
         {error && <p className="mr-auto text-sm text-magenta">{error}</p>}
@@ -205,7 +222,24 @@ function ClipGrid({ clips, onOpen }) {
   );
 }
 
+function GuestBanner({ hours = 24 }) {
+  return (
+    <div className="mb-6 flex animate-fade-up flex-col gap-4 overflow-hidden rounded-2xl bg-night p-5 text-cream-50 shadow-lift sm:flex-row sm:items-center sm:p-6">
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-lg font-bold">You're trying ReelForge as a guest</p>
+        <p className="mt-1 text-sm text-cream-100/70">
+          Preview everything free. Create a free account to <b className="text-cream-50">download</b>, <b className="text-cream-50">publish</b> and keep your clips. Guest videos are deleted after {hours} hours.
+        </p>
+      </div>
+      <button onClick={() => requireAccount("Create a free account to keep your clips").catch(() => {})} className="btn-accent shrink-0 px-6 py-3 text-sm">
+        Keep my clips, it's free
+      </button>
+    </div>
+  );
+}
+
 export default function ProjectView({ projectId }) {
+  const { isGuest, workspace } = useAuth();
   const [project, setProject] = useState(null);
   const [missing, setMissing] = useState(false);
   const [openClip, setOpenClip] = useState(null);
@@ -265,11 +299,18 @@ export default function ProjectView({ projectId }) {
   const clipIndex = currentClip ? clips.findIndex((c) => c.id === currentClip.id) : -1;
   const elapsed = project.startedAt ? ((project.finishedAt || now) - project.startedAt) / 1000 : null;
   const isUrl = project.source?.kind === "url";
-  const downloadAll = () => clips.forEach((c, i) => setTimeout(() => {
-    const a = document.createElement("a");
-    a.href = withToken(c.downloadUrl);
-    a.click();
-  }, i * 400));
+  const downloadAll = async () => {
+    try {
+      await requireAccount("Create a free account to download your clips");
+    } catch {
+      return;
+    }
+    clips.forEach((c, i) => setTimeout(() => {
+      const a = document.createElement("a");
+      a.href = withToken(c.downloadUrl);
+      a.click();
+    }, i * 400));
+  };
 
   return (
     <div className="wrap pb-20 pt-6 sm:pt-8">
@@ -302,7 +343,7 @@ export default function ProjectView({ projectId }) {
               <span>{project.options?.aspect}</span>
               <span>Created {timeAgo(project.createdAt)}</span>
               {elapsed != null && <span className="inline-flex items-center gap-1"><ClockIcon width="12" height="12" /> {working ? "Running" : "Took"} {fmtSecs(elapsed)}</span>}
-              {project.llmUsed && <span className="badge border-clay/30 bg-clay-100 text-clay-600"><SparkIcon width="11" height="11" /> AI-ranked</span>}
+              {project.llmUsed && <span className="badge border-clay/30 bg-clay-100 text-clay-600"><CpuIcon width="11" height="11" /> AI-ranked</span>}
             </div>
           </div>
         </div>
@@ -338,6 +379,7 @@ export default function ProjectView({ projectId }) {
           )}
         </div>
       </div>
+      {isGuest && <GuestBanner hours={workspace?.limits?.guestTtlHours || 24} />}
       {actionError && <p className="mb-5 rounded-xl border border-magenta/30 bg-magenta-100 px-4 py-3 text-sm text-magenta">{actionError}</p>}
 
       {/* ------------------------------------------------ processing */}
@@ -379,7 +421,7 @@ export default function ProjectView({ projectId }) {
           </div>
           <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
             <ActivityFeed log={project.log} live={live} />
-            <Details project={project} />
+            <Details project={project} languages={workspace?.languages} />
           </aside>
         </div>
       )}
@@ -408,12 +450,12 @@ export default function ProjectView({ projectId }) {
               </>
             )}
           </div>
-          <aside className="space-y-6"><ActivityFeed log={project.log} live={live} /><Details project={project} /></aside>
+          <aside className="space-y-6"><ActivityFeed log={project.log} live={live} /><Details project={project} languages={workspace?.languages} /></aside>
         </div>
       )}
 
       {/* ------------------------------------------------ results */}
-      {!working && restyle && project.status === "done" && <RestylePanel project={project} onDone={() => setRestyle(false)} />}
+      {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
 
       {project.status === "done" && clips.length === 0 && (
         <div className="card mx-auto flex max-w-xl flex-col items-center p-12 text-center">
@@ -436,6 +478,20 @@ export default function ProjectView({ projectId }) {
             </h2>
             <span className="text-sm text-ink-400">Ranked by score · click a clip to preview, download or publish</span>
           </div>
+          {project.options?.n > clips.length && (
+            <div className="mb-4 flex flex-col gap-3 rounded-xl border border-honey/30 bg-honey/10 px-4 py-3.5 text-sm text-ink-600 sm:flex-row sm:items-center">
+              <InfoIcon width="18" height="18" className="hidden shrink-0 text-honey sm:block" />
+              <span className="flex-1">
+                <b className="text-ink-800">You asked for {project.options.n}, this video had {clips.length} strong standalone moment{clips.length === 1 ? "" : "s"}.</b>{" "}
+                We skip filler rather than pad the list. Want the full {project.options.n} anyway? We'll add extra picks from the rest of the video, marked as extras.
+              </span>
+              <button onClick={() => act("more", async () => { await api.more(project.id); load(); })} disabled={!!busy}
+                className="btn-primary shrink-0 px-5 py-2.5 text-sm">
+                {busy === "more" ? <Spinner width="16" height="16" /> : <PlusIcon width="16" height="16" />}
+                Make {project.options.n - clips.length} more anyway
+              </button>
+            </div>
+          )}
           <ClipGrid clips={clips} onOpen={setOpenClip} />
         </section>
       )}

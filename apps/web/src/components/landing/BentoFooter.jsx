@@ -1,6 +1,7 @@
 import { INDUSTRIES } from "./Industries.jsx";
 import PlatformIcon from "../PlatformIcon.jsx";
 import { ArrowRight, ArrowUpIcon, LockIcon } from "../Icons.jsx";
+import { openCookieSettings } from "../CookieConsent.jsx";
 
 const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -160,7 +161,10 @@ export default function BentoFooter() {
 
         <div className="mt-2 flex flex-col items-center justify-between gap-2 border-t border-white/10 pt-6 text-xs text-cream-100/40 sm:flex-row">
           <p>© {new Date().getFullYear()} ReelForge. Only publish content you have the rights to.</p>
-          <p>Runs locally · Your footage, your accounts</p>
+          <p className="flex items-center gap-3">
+            <span>Runs locally · Your footage, your accounts</span>
+            <button type="button" onClick={openCookieSettings} className="font-semibold text-cream-100/60 underline-offset-4 hover:text-cream-50 hover:underline">Cookie settings</button>
+          </p>
         </div>
       </div>
     </footer>

@@ -145,6 +145,29 @@ async function ensureSchema() {
       CONSTRAINT fk_job_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   await q(`
+    CREATE TABLE IF NOT EXISTS brand_kits (
+      id          VARCHAR(40)  NOT NULL PRIMARY KEY,
+      owner_id    VARCHAR(32)  NOT NULL,
+      name        VARCHAR(80)  NOT NULL,
+      config      JSON         NOT NULL,
+      is_default  TINYINT(1)   NOT NULL DEFAULT 0,
+      created_at  BIGINT       NOT NULL,
+      updated_at  BIGINT       NOT NULL,
+      INDEX idx_owner (owner_id),
+      CONSTRAINT fk_brand_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Billing: Stripe customer link + processed webhook events (idempotency).
+  if (!(await columnExists("users", "stripe_customer_id"))) {
+    await q(`ALTER TABLE users ADD COLUMN stripe_customer_id VARCHAR(64) NULL, ADD INDEX idx_stripe (stripe_customer_id)`);
+  }
+  await q(`
+    CREATE TABLE IF NOT EXISTS billing_events (
+      id          VARCHAR(80)  NOT NULL PRIMARY KEY,
+      type        VARCHAR(80)  NOT NULL,
+      user_id     VARCHAR(32)  NULL,
+      created_at  BIGINT       NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
     CREATE TABLE IF NOT EXISTS projects (
       id          VARCHAR(32)  NOT NULL PRIMARY KEY,
       owner_id    VARCHAR(32)  NULL,

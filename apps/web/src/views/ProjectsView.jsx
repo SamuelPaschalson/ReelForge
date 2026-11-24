@@ -50,12 +50,45 @@ export default function ProjectsView() {
       </div>
       {error && <div className="card p-6 text-sm text-clay-600">{error}</div>}
       {!projects && !error && <div className="grid place-items-center py-24 text-clay"><Spinner width="28" height="28" /></div>}
-      {projects && !shown.length && (
+      {projects && !shown.length && (projects.length === 0 ? (
+        <div className="card overflow-hidden">
+          <div className="grid items-center gap-8 p-8 sm:p-12 lg:grid-cols-[1.2fr_1fr]">
+            <div>
+              <p className="kicker">Welcome to ReelForge</p>
+              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">Turn your first long video into clips</h2>
+              <ol className="mt-6 space-y-4">
+                {[
+                  ["Upload a video or paste a link", "Podcasts, talks, webinars, sermons: anything with speech."],
+                  ["Get ranked, captioned vertical clips", "Faces tracked, captions animated, every clip quality-checked."],
+                  ["Connect a channel and publish", "YouTube, TikTok, Instagram and Facebook in one click."],
+                ].map(([t, d], i) => (
+                  <li key={t} className="flex gap-4">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-clay-100 font-display text-sm font-bold text-clay-600">{i + 1}</span>
+                    <div><p className="font-semibold">{t}</p><p className="text-sm text-ink-500">{d}</p></div>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <a href="#/" onClick={(e) => { e.preventDefault(); window.location.hash = "#/"; setTimeout(() => document.getElementById("start")?.scrollIntoView({ behavior: "smooth" }), 80); }} className="btn-primary px-6 py-3 text-sm"><PlusIcon width="16" height="16" /> Create your first project</a>
+                <a href="#/accounts" className="btn-ghost px-5 py-3">Connect a channel</a>
+              </div>
+            </div>
+            <div className="hidden justify-center gap-3 lg:flex" aria-hidden="true">
+              {["from-[#2B1A6E] to-[#120A35]", "from-[#3A1450] to-[#170824]", "from-[#1E2266] to-[#0C0E2E]"].map((bg, i) => (
+                <div key={bg} className={`aspect-[9/16] w-28 rounded-2xl bg-gradient-to-b ${bg} shadow-lift ring-1 ring-black/5 ${i === 1 ? "-translate-y-5" : ""}`}>
+                  <div className="mx-auto mt-[62%] h-1.5 w-3/5 rounded-full bg-white/70" />
+                  <div className="mx-auto mt-1.5 h-1.5 w-2/5 rounded-full bg-honey" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
         <div className="card flex flex-col items-center p-12 text-center">
           <FilmIcon width="28" height="28" className="text-ink-400" />
-          <p className="mt-3 text-ink-500">Nothing here yet.</p>
+          <p className="mt-3 text-ink-500">No {filter === "all" ? "" : filter} projects.</p>
         </div>
-      )}
+      ))}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {shown.map((p, i) => <ProjectTile key={p.id} p={p} index={i} />)}
       </div>
