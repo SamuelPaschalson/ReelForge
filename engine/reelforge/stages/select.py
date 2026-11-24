@@ -193,6 +193,29 @@ def generate_candidates(
     return candidates
 
 
+def blended_final(cand: ClipCandidate, cfg: Config) -> float:
+    """Final score: heuristic alone, or blended with the LLM score when present."""
+    h = cand.scores.heuristic.total
+    if cand.scores.llm is not None:
+        return cfg.heuristic_weight * h + cfg.llm_weight * (cand.scores.llm.total / 100.0)
+    return h
+
+
+def apply_llm_scores(
+    candidates: list[ClipCandidate],
+    scores_map: dict[str, tuple],
+    cfg: Config,
+) -> None:
+    """Attach LLM scores (where available) and recompute every candidate's final."""
+    for c in candidates:
+        if c.id in scores_map:
+            llm, title = scores_map[c.id]
+            c.scores.llm = llm
+            if title:
+                c.suggested_title = title
+        c.scores.final = round(blended_final(c, cfg), 4)
+
+
 def _overlaps(a: ClipCandidate, b: ClipCandidate, min_gap: float = 1.0) -> bool:
     return a.start < b.end - min_gap and b.start < a.end - min_gap
 
