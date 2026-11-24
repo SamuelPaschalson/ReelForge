@@ -192,9 +192,13 @@ function PublishPanel({ clip, projectId }) {
 
   if (!accounts.length) {
     return (
-      <div className="py-6 text-center text-sm">
-        <p className="text-ink-600">No accounts connected yet.</p>
-        <a href="#/accounts" className="btn-primary mt-4 px-5 py-2.5 text-sm">Connect YouTube, TikTok or Meta <ArrowRight width="16" height="16" /></a>
+      <div className="flex flex-col items-center px-2 py-8 text-center">
+        <div className="flex -space-x-2">
+          {["youtube", "tiktok", "instagram", "facebook"].map((p) => <PlatformIcon key={p} platform={p} size={40} className="ring-4 ring-paper" />)}
+        </div>
+        <h3 className="mt-5 font-display text-xl font-bold">Connect a channel to post</h3>
+        <p className="mt-2 max-w-xs text-sm text-ink-500">Link YouTube, TikTok, Instagram or Facebook once, then publish or schedule this clip in a click.</p>
+        <a href="#/accounts" className="btn-primary mt-6 px-6 py-3 text-sm">Connect a channel <ArrowRight width="16" height="16" /></a>
       </div>
     );
   }

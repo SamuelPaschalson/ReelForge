@@ -628,3 +628,19 @@ def test_roaming_watermark_disappears_between_spots():
     plan = _plan(watermark_image="logo.png", watermark_motion="roam", watermark_every=6)
     graph, _ = build_filtergraph(plan, True, None, wm_input=1)
     assert "enable='between(t," in graph
+
+
+def test_long_words_shrink_instead_of_overflowing(tmp_path):
+    plan = EditPlan(source_asset="s.mp4", in_=0, out=3)
+    words = [Word(start=0, end=1, text="INCOMPREHENSIBILITIES")]
+    stats = build_ass(words, plan, get_style("impact"), tmp_path / "w.ass")
+    assert stats.fits and stats.shrunk_cues == 1
+    assert r"\fs" in (tmp_path / "w.ass").read_text(encoding="utf-8")
+
+
+def test_extra_picks_never_reuse_an_existing_clip_id():
+    from reelforge.stages.select import filler_candidates
+
+    taken = [ClipCandidate(id=f"clip_{i:02d}", start=i * 20, end=i * 20 + 10, duration=10, selected=True) for i in (1, 2, 4, 6, 7, 8)]
+    extra = filler_candidates([], [SpeechSegment(start=0, end=400)], [], 400.0, taken, 2, Config())
+    assert [c.id for c in extra] == ["clip_09", "clip_10"]

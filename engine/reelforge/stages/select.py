@@ -443,12 +443,14 @@ def filler_candidates(
 
     best = sorted(windows, key=lambda w: (density(w), w[1] - w[0]), reverse=True)[:need]
     best.sort()
+    used = [int(c.id.split("_")[-1]) for c in taken if c.id.split("_")[-1].isdigit()]
+    next_no = max(used, default=0) + 1
     out: list[ClipCandidate] = []
     for k, (s, e) in enumerate(best):
         text = " ".join(w.text.strip() for w in words if w.end > s and w.start < e).strip()
         d = density((s, e))
         out.append(ClipCandidate(
-            id=f"clip_{len(taken) + k + 1:02d}",
+            id=f"clip_{next_no + k:02d}",
             start=round(s, 3), end=round(e, 3), duration=round(e - s, 3),
             transcript=text,
             scores=ClipScores(heuristic=HeuristicScore(speech_density=round(d, 3)), final=round(0.1 + 0.25 * d, 3)),

@@ -517,8 +517,13 @@ export default function ProjectView({ projectId }) {
             <div className="mb-4 flex flex-col gap-3 rounded-xl border border-honey/30 bg-honey/10 px-4 py-3.5 text-sm text-ink-600 sm:flex-row sm:items-center">
               <InfoIcon width="18" height="18" className="hidden shrink-0 text-honey sm:block" />
               <span className="flex-1">
-                <b className="text-ink-800">You asked for {project.options.n}, this video had {clips.length} strong standalone moment{clips.length === 1 ? "" : "s"}.</b>{" "}
-                We skip filler rather than pad the list. Want the full {project.options.n} anyway? We'll add extra picks from the rest of the video, marked as extras.
+                {project.nFailed > 0 ? (
+                  <><b className="text-ink-800">You asked for {project.options.n}. {project.nFailed} clip{project.nFailed === 1 ? "" : "s"} didn't pass our quality check.</b>{" "}
+                  We'll try {project.nFailed === 1 ? "it" : "them"} again, and if that still fails, add extra picks so you get all {project.options.n}.</>
+                ) : (
+                  <><b className="text-ink-800">You asked for {project.options.n}, this video had {clips.length} strong standalone moment{clips.length === 1 ? "" : "s"}.</b>{" "}
+                  We skip filler rather than pad the list. Want the full {project.options.n} anyway? We'll add extra picks from the rest of the video, marked as extras.</>
+                )}
               </span>
               <button onClick={() => act("more", async () => { await api.more(project.id); load(); })} disabled={!!busy}
                 className="btn-primary shrink-0 px-5 py-2.5 text-sm">

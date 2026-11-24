@@ -276,7 +276,7 @@ class JobRunner {
       } else if (code === 0) {
         for (const s of Object.keys(p.stages)) store.markStage(id, s, "done");
         const asked = p.options?.n || 0;
-        const short = p.job !== "rerender" && p.options?.mode !== "parts" && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
+        const short = p.job !== "rerender" && p.options?.mode !== "parts" && !nFailed && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
         const unit = p.options?.mode === "parts" ? "part" : "clip";
         const msg = clips.length ? `Done: ${clips.length} ${unit}${clips.length === 1 ? "" : "s"} ready${short}` : `Done: no ${unit}s found`;
         store.addLog(id, msg);

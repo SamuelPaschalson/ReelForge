@@ -303,9 +303,28 @@ def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, 
         except ValueError:
             previous = {}
 
+    ids = {c.id for c in selected}
+    manifest.clips = sorted((c for c in previous.values() if c.id in ids and c.status == "ready"), key=lambda c: c.id)
+
     # --- Stages 5-9: plan -> reframe -> caption -> render -> qa (per clip) ---
     if render and selected:
         _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous)
+        ready = sum(1 for c in manifest.clips if c.status == "ready")
+        if cfg.fill and ready < cfg.target_clips:
+            extra = filler_candidates(analysis.words, analysis.speech_segments, analysis.scene_cuts,
+                                      analysis.source.duration, selected, cfg.target_clips - ready, cfg)
+            if extra:
+                log(f"[select] adding {len(extra)} extra pick(s) to replace clips that didn't pass quality checks")
+                for c in selected:  # failed clips stay listed as failed, not selected
+                    if any(o.id == c.id and o.status == "failed" for o in manifest.clips):
+                        c.selected = False
+                manifest.clips = [o for o in manifest.clips if o.status != "failed"]
+                _render_clips(extra, analysis, project_dir, cfg, log, manifest, previous)
+                candidates = candidates + extra
+                selected = [c for c in selected if c.selected] + extra
+                manifest.n_selected = len(selected)
+                keep = sorted(candidates, key=lambda c: (c.selected, c.scores.final), reverse=True)[:_CANDIDATES_KEEP]
+                write_atomic(project_dir / "candidates.json", json.dumps([c.model_dump() for c in keep], indent=2))
     else:
         manifest.clips = [ClipOutput(id=c.id, aspect=cfg.aspect, status="planned") for c in selected]
 

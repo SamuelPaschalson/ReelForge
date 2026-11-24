@@ -205,8 +205,17 @@ def build_ass(
             fs_tag = rf"{{\fs{cue_px}}}"
             stats.shrunk_cues += 1
             n_lines = estimate_lines(shown, cue_px, avail, style)
-        longest = max((len(w.text) for w in cue.words), default=0)
-        if longest * cue_px * _char_w(style) > avail:
+        # A single long word ("EVERYTHING" in big caps) can't wrap: shrink the
+        # whole line until it fits instead of letting it run off the frame.
+        longest = max((len(w.text.strip()) for w in cue.words), default=0)
+        word_px = int(avail / max(1.0, longest * _char_w(style)) * 0.97)
+        if longest and word_px < cue_px:
+            if not fs_tag:
+                stats.shrunk_cues += 1  # count each cue once
+            cue_px = max(int(font_px * 0.45), word_px)
+            fs_tag = rf"{{\fs{cue_px}}}"
+            n_lines = estimate_lines(shown, cue_px, avail, style)
+        if longest * cue_px * _char_w(style) > avail * 1.02:
             stats.fits = False
         stats.max_lines = max(stats.max_lines, n_lines)
         if n_lines > style.max_lines + 1:
