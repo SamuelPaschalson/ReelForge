@@ -3,27 +3,18 @@ import { getProject } from "../api.js";
 import StageTimeline from "../components/StageTimeline.jsx";
 import ClipCard from "../components/ClipCard.jsx";
 import ClipModal from "../components/ClipModal.jsx";
-import { PlusIcon, Spinner, FilmIcon } from "../components/Icons.jsx";
+import { PlusIcon, Spinner, FilmIcon, ArrowLeft } from "../components/Icons.jsx";
+import StatusPill from "../components/StatusPill.jsx";
 
-function StatusPill({ status }) {
-  const map = {
-    queued: ["Queued", "text-ink-500 border-line bg-cream-100"],
-    running: ["Processing", "text-clay-600 border-clay/30 bg-clay-100"],
-    done: ["Ready", "text-pine border-pine/25 bg-pine-100"],
-    error: ["Failed", "text-clay-600 border-clay/30 bg-clay-100"],
-  };
-  const [label, cls] = map[status] || map.queued;
+function Shell({ children, onNew, onBack, title, status }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${cls}`}>
-      {status === "running" && <Spinner width="12" height="12" />}
-      {label}
-    </span>
-  );
-}
-
-function Shell({ children, onNew, title, status }) {
-  return (
-    <div className="wrap max-w-5xl pb-24 pt-10">
+    <div className="wrap max-w-5xl pb-24 pt-8">
+      <button
+        onClick={onBack}
+        className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition hover:text-clay"
+      >
+        <ArrowLeft width="18" height="18" /> Back to projects
+      </button>
       <div className="mb-8 flex items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="truncate text-sm text-ink-500">{title}</p>
@@ -38,7 +29,7 @@ function Shell({ children, onNew, title, status }) {
   );
 }
 
-export default function ProjectView({ projectId, onNew }) {
+export default function ProjectView({ projectId, onNew, onBack, onSignIn }) {
   const [project, setProject] = useState(null);
   const [clip, setClip] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -63,16 +54,16 @@ export default function ProjectView({ projectId, onNew }) {
   }, [projectId]);
 
   if (failed) {
-    return <Shell onNew={onNew} title="Project"><div className="card p-8 text-center text-ink-500">Could not load this project.</div></Shell>;
+    return <Shell onNew={onNew} onBack={onBack} title="Project"><div className="card p-8 text-center text-ink-500">Could not load this project.</div></Shell>;
   }
   if (!project) {
-    return <Shell onNew={onNew} title="Loading"><div className="grid place-items-center py-24 text-clay"><Spinner width="28" height="28" /></div></Shell>;
+    return <Shell onNew={onNew} onBack={onBack} title="Loading"><div className="grid place-items-center py-24 text-clay"><Spinner width="28" height="28" /></div></Shell>;
   }
 
   const working = project.status === "queued" || project.status === "running";
 
   return (
-    <Shell onNew={onNew} title={project.source?.name} status={project.status}>
+    <Shell onNew={onNew} onBack={onBack} title={project.source?.name} status={project.status}>
       {working && (
         <div className="card animate-fade-up p-7 sm:p-10">
           <div className="mb-8 text-center">
@@ -113,7 +104,7 @@ export default function ProjectView({ projectId, onNew }) {
             <h2 className="text-xl font-semibold">
               {project.clips.length} {project.clips.length === 1 ? "clip" : "clips"} ready
             </h2>
-            <span className="text-sm text-ink-400">Ranked by score</span>
+            <span className="text-sm text-ink-400">Ranked by virality</span>
           </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {project.clips.map((c, i) => <ClipCard key={c.id} clip={c} index={i} onOpen={setClip} />)}
@@ -121,7 +112,7 @@ export default function ProjectView({ projectId, onNew }) {
         </div>
       )}
 
-      <ClipModal clip={clip} onClose={() => setClip(null)} />
+      <ClipModal clip={clip} projectId={projectId} onClose={() => setClip(null)} onSignIn={onSignIn} />
     </Shell>
   );
 }

@@ -60,7 +60,10 @@ class Config:
     # --- render ---
     aspect: str = "9:16"
     caption_style_id: str = "bold_center"
+    caption_config: dict | None = None  # custom brand-kit caption overrides (per job)
     normalize_audio: bool = True
+    denoise: bool = False        # background-noise reduction (ffmpeg afftdn)
+    trim_silence: bool = False   # tighten each clip's edges to speech
 
     # --- LLM scoring (optional; default provider Claude) ---
     llm_provider: str = "claude"          # claude|openai|gemini

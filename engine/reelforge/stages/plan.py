@@ -31,16 +31,19 @@ def build_plan(
     aspect: str = "9:16",
     caption_style_id: str = DEFAULT_STYLE_ID,
     normalize_audio: bool = True,
+    denoise: bool = False,
+    in_override: float | None = None,
+    out_override: float | None = None,
 ) -> EditPlan:
     out_w, out_h = aspect_dims(aspect)
     return EditPlan(
         source_asset=source_path,
-        in_=candidate.start,
-        out=candidate.end,
+        in_=in_override if in_override is not None else candidate.start,
+        out=out_override if out_override is not None else candidate.end,
         aspect=aspect,
         out_w=out_w,
         out_h=out_h,
         crop_keyframes=[],  # filled by reframe
         caption_style_id=caption_style_id,
-        audio=AudioPlan(normalize_lufs=-14.0 if normalize_audio else None),
+        audio=AudioPlan(normalize_lufs=-14.0 if normalize_audio else None, denoise=denoise),
     )

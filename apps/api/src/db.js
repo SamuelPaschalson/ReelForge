@@ -8,6 +8,7 @@
 
 import mysql from "mysql2/promise";
 import { STAGES } from "./store.js";
+import { encrypt, decrypt } from "./crypto.js";
 
 let pool = null;
 let enabled = false;
@@ -58,10 +59,39 @@ export async function initDb() {
   }
 }
 
+// Add a column only if it's missing (MySQL has no portable ADD COLUMN IF NOT EXISTS).
+async function ensureColumn(table, column, alterSql) {
+  const [cols] = await pool.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [table, column]
+  );
+  if (!cols.length) await pool.query(alterSql);
+}
+
 async function ensureSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id            VARCHAR(32)  NOT NULL PRIMARY KEY,
+      email         VARCHAR(255) NOT NULL,
+      name          VARCHAR(120),
+      password_hash VARCHAR(100),                 -- null for OAuth-only accounts
+      google_id     VARCHAR(64),
+      role          ENUM('superadmin','staff','user') NOT NULL DEFAULT 'user',
+      plan          ENUM('free','creator','pro')      NOT NULL DEFAULT 'free',
+      status        ENUM('active','suspended')        NOT NULL DEFAULT 'active',
+      credits       INT          NOT NULL DEFAULT 150,
+      created_at    BIGINT       NOT NULL,
+      updated_at    BIGINT       NOT NULL,
+      UNIQUE KEY uq_email (email),
+      UNIQUE KEY uq_google (google_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  await ensureColumn("users", "credits", "ALTER TABLE users ADD COLUMN credits INT NOT NULL DEFAULT 150");
   await pool.query(`
     CREATE TABLE IF NOT EXISTS projects (
       id          VARCHAR(32)  NOT NULL PRIMARY KEY,
+      user_id     VARCHAR(32)  NULL,
       status      VARCHAR(16)  NOT NULL,
       source_kind VARCHAR(16)  NOT NULL,
       source_name TEXT,
@@ -72,9 +102,66 @@ async function ensureSchema() {
       n_clips     INT          NOT NULL DEFAULT 0,
       created_at  BIGINT       NOT NULL,
       updated_at  BIGINT       NOT NULL,
-      INDEX idx_created (created_at)
+      INDEX idx_created (created_at),
+      INDEX idx_user (user_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS brand_profiles (
+      id         VARCHAR(32) NOT NULL PRIMARY KEY,
+      user_id    VARCHAR(32) NOT NULL,
+      name       VARCHAR(120) NOT NULL,
+      config     JSON NOT NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_user (user_id),
+      CONSTRAINT fk_brand_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS social_accounts (
+      id           VARCHAR(32)  NOT NULL PRIMARY KEY,
+      user_id      VARCHAR(32)  NOT NULL,
+      platform     VARCHAR(24)  NOT NULL,
+      account_name VARCHAR(255),
+      account_ref  VARCHAR(255),
+      access_token TEXT,
+      refresh_token TEXT,
+      expires_at   BIGINT,
+      created_at   BIGINT       NOT NULL,
+      UNIQUE KEY uq_user_platform (user_id, platform),
+      INDEX idx_user (user_id),
+      CONSTRAINT fk_social_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS publishing_jobs (
+      id           VARCHAR(32)  NOT NULL PRIMARY KEY,
+      user_id      VARCHAR(32)  NOT NULL,
+      project_id   VARCHAR(32)  NOT NULL,
+      clip_key     VARCHAR(16)  NOT NULL,
+      platform     VARCHAR(24)  NOT NULL,
+      status       VARCHAR(16)  NOT NULL,
+      title        TEXT,
+      description  TEXT,
+      privacy      VARCHAR(16),
+      scheduled_at BIGINT,
+      result_url   TEXT,
+      error        TEXT,
+      created_at   BIGINT       NOT NULL,
+      updated_at   BIGINT       NOT NULL,
+      INDEX idx_user (user_id),
+      INDEX idx_due (status, scheduled_at),
+      CONSTRAINT fk_pub_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  // Guarded add for databases created before user ownership existed.
+  const [cols] = await pool.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'user_id'`
+  );
+  if (!cols.length) {
+    await pool.query(`ALTER TABLE projects ADD COLUMN user_id VARCHAR(32) NULL, ADD INDEX idx_user (user_id)`);
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS clips (
       id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -101,13 +188,13 @@ export async function persistProject(p) {
   try {
     await pool.query(
       `INSERT INTO projects
-         (id, status, source_kind, source_name, options, stages, message, error, n_clips, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)
+         (id, user_id, status, source_kind, source_name, options, stages, message, error, n_clips, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
        ON DUPLICATE KEY UPDATE
          status=VALUES(status), stages=VALUES(stages), message=VALUES(message),
          error=VALUES(error), n_clips=VALUES(n_clips), updated_at=VALUES(updated_at)`,
       [
-        p.id, p.status, p.source.kind, p.source.name,
+        p.id, p.userId || null, p.status, p.source.kind, p.source.name,
         JSON.stringify(p.options), JSON.stringify(p.stages),
         p.message || null, p.error || null, p.clips.length,
         p.createdAt, p.updatedAt || Date.now(),
@@ -116,6 +203,196 @@ export async function persistProject(p) {
   } catch (e) {
     console.warn(`[db] persistProject failed: ${e.message}`);
   }
+}
+
+// All of a user's rendered clips across projects (the assets library).
+export async function listUserClips(userId, limit = 300) {
+  if (!enabled) return [];
+  const [rows] = await pool.query(
+    `SELECT c.project_id, c.clip_key, c.title, c.score, c.duration_s, c.aspect, c.has_thumb, c.created_at,
+            p.source_name AS project_name
+       FROM clips c JOIN projects p ON p.id = c.project_id
+      WHERE p.user_id = ? ORDER BY c.created_at DESC LIMIT ?`,
+    [userId, limit]
+  );
+  return rows.map((r) => ({
+    projectId: r.project_id,
+    clipKey: r.clip_key,
+    title: r.title,
+    score: r.score != null ? Number(r.score) : null,
+    duration: r.duration_s != null ? Number(r.duration_s) : null,
+    aspect: r.aspect,
+    hasThumb: !!r.has_thumb,
+    projectName: r.project_name,
+    createdAt: Number(r.created_at),
+  }));
+}
+
+// ---- Users ------------------------------------------------------------------
+export async function createUser(u) {
+  if (!enabled) return null;
+  const now = Date.now();
+  await pool.query(
+    `INSERT INTO users (id, email, name, password_hash, google_id, role, plan, status, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [u.id, u.email, u.name || null, u.passwordHash || null, u.googleId || null,
+     u.role || "user", u.plan || "free", "active", now, now]
+  );
+  return getUserById(u.id);
+}
+
+export async function getUserByEmail(email) {
+  if (!enabled) return null;
+  const [[row]] = await pool.query(`SELECT * FROM users WHERE email=?`, [email]);
+  return row || null;
+}
+export async function getUserById(id) {
+  if (!enabled) return null;
+  const [[row]] = await pool.query(`SELECT * FROM users WHERE id=?`, [id]);
+  return row || null;
+}
+export async function getUserByGoogleId(gid) {
+  if (!enabled) return null;
+  const [[row]] = await pool.query(`SELECT * FROM users WHERE google_id=?`, [gid]);
+  return row || null;
+}
+export async function countUsers() {
+  if (!enabled) return 0;
+  const [[{ c }]] = await pool.query(`SELECT COUNT(*) AS c FROM users`);
+  return c;
+}
+export async function listUsers(limit = 200) {
+  if (!enabled) return [];
+  const [rows] = await pool.query(
+    `SELECT u.*, (SELECT COUNT(*) FROM projects p WHERE p.user_id=u.id) AS n_projects
+       FROM users u ORDER BY u.created_at DESC LIMIT ?`, [limit]
+  );
+  return rows;
+}
+export async function updateUserFields(id, fields) {
+  if (!enabled) return null;
+  const allowed = ["role", "plan", "status", "name", "password_hash", "google_id"];
+  const sets = [], vals = [];
+  for (const k of allowed) {
+    if (k in fields) { sets.push(`${k}=?`); vals.push(fields[k]); }
+  }
+  if (!sets.length) return getUserById(id);
+  sets.push("updated_at=?"); vals.push(Date.now());
+  vals.push(id);
+  await pool.query(`UPDATE users SET ${sets.join(", ")} WHERE id=?`, vals);
+  return getUserById(id);
+}
+
+// ---- Brand profiles (caption/brand presets) ---------------------------------
+function rowToBrand(r) {
+  return { id: r.id, name: r.name, config: typeof r.config === "string" ? JSON.parse(r.config) : r.config, createdAt: Number(r.created_at) };
+}
+export async function listBrandProfiles(userId) {
+  if (!enabled) return [];
+  const [rows] = await pool.query(`SELECT * FROM brand_profiles WHERE user_id=? ORDER BY created_at DESC`, [userId]);
+  return rows.map(rowToBrand);
+}
+export async function createBrandProfile({ id, userId, name, config }) {
+  if (!enabled) return null;
+  await pool.query(
+    `INSERT INTO brand_profiles (id, user_id, name, config, created_at) VALUES (?,?,?,?,?)`,
+    [id, userId, name, JSON.stringify(config), Date.now()]
+  );
+  const [[row]] = await pool.query(`SELECT * FROM brand_profiles WHERE id=?`, [id]);
+  return rowToBrand(row);
+}
+export async function deleteBrandProfile(id, userId) {
+  if (!enabled) return false;
+  const [r] = await pool.query(`DELETE FROM brand_profiles WHERE id=? AND user_id=?`, [id, userId]);
+  return r.affectedRows > 0;
+}
+
+// ---- Social accounts (connected platforms; tokens encrypted at rest) --------
+const safeAccount = (r) => ({
+  id: r.id, platform: r.platform, accountName: r.account_name,
+  accountRef: r.account_ref, expiresAt: r.expires_at ? Number(r.expires_at) : null,
+  createdAt: Number(r.created_at),
+});
+
+export async function upsertSocialAccount(a) {
+  if (!enabled) return null;
+  const now = Date.now();
+  await pool.query(
+    `INSERT INTO social_accounts (id, user_id, platform, account_name, account_ref, access_token, refresh_token, expires_at, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?)
+     ON DUPLICATE KEY UPDATE account_name=VALUES(account_name), account_ref=VALUES(account_ref),
+       access_token=VALUES(access_token), refresh_token=VALUES(refresh_token), expires_at=VALUES(expires_at)`,
+    [a.id, a.userId, a.platform, a.accountName || null, a.accountRef || null,
+     encrypt(a.accessToken), encrypt(a.refreshToken), a.expiresAt || null, now]
+  );
+  const [[row]] = await pool.query(`SELECT * FROM social_accounts WHERE user_id=? AND platform=?`, [a.userId, a.platform]);
+  return safeAccount(row);
+}
+export async function listSocialAccounts(userId) {
+  if (!enabled) return [];
+  const [rows] = await pool.query(`SELECT * FROM social_accounts WHERE user_id=? ORDER BY created_at DESC`, [userId]);
+  return rows.map(safeAccount);
+}
+export async function getSocialAccountWithTokens(userId, platform) {
+  if (!enabled) return null;
+  const [[r]] = await pool.query(`SELECT * FROM social_accounts WHERE user_id=? AND platform=?`, [userId, platform]);
+  if (!r) return null;
+  return { ...safeAccount(r), accessToken: decrypt(r.access_token), refreshToken: decrypt(r.refresh_token) };
+}
+export async function deleteSocialAccount(id, userId) {
+  if (!enabled) return false;
+  const [r] = await pool.query(`DELETE FROM social_accounts WHERE id=? AND user_id=?`, [id, userId]);
+  return r.affectedRows > 0;
+}
+
+// ---- Publishing jobs --------------------------------------------------------
+const pubView = (r) => ({
+  id: r.id, projectId: r.project_id, clipKey: r.clip_key, platform: r.platform,
+  status: r.status, title: r.title, privacy: r.privacy,
+  scheduledAt: r.scheduled_at ? Number(r.scheduled_at) : null,
+  resultUrl: r.result_url, error: r.error, createdAt: Number(r.created_at),
+});
+
+export async function createPublishingJob(j) {
+  if (!enabled) return null;
+  const now = Date.now();
+  await pool.query(
+    `INSERT INTO publishing_jobs (id, user_id, project_id, clip_key, platform, status, title, description, privacy, scheduled_at, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [j.id, j.userId, j.projectId, j.clipKey, j.platform, j.status, j.title || null,
+     j.description || null, j.privacy || "private", j.scheduledAt || null, now, now]
+  );
+  const [[row]] = await pool.query(`SELECT * FROM publishing_jobs WHERE id=?`, [j.id]);
+  return pubView(row);
+}
+export async function listPublishingJobs(userId) {
+  if (!enabled) return [];
+  const [rows] = await pool.query(`SELECT * FROM publishing_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 100`, [userId]);
+  return rows.map(pubView);
+}
+export async function getPublishingJobRaw(id) {
+  if (!enabled) return null;
+  const [[r]] = await pool.query(`SELECT * FROM publishing_jobs WHERE id=?`, [id]);
+  return r || null;
+}
+export async function duePublishingJobs(now) {
+  if (!enabled) return [];
+  const [rows] = await pool.query(
+    `SELECT * FROM publishing_jobs WHERE status IN ('queued','scheduled') AND (scheduled_at IS NULL OR scheduled_at <= ?) LIMIT 5`, [now]
+  );
+  return rows;
+}
+export async function updatePublishingJob(id, fields) {
+  if (!enabled) return;
+  const map = { status: "status", resultUrl: "result_url", error: "error" };
+  const sets = [], vals = [];
+  for (const [k, col] of Object.entries(map)) {
+    if (k in fields) { sets.push(`${col}=?`); vals.push(fields[k]); }
+  }
+  if (!sets.length) return;
+  sets.push("updated_at=?"); vals.push(Date.now());
+  vals.push(id);
+  await pool.query(`UPDATE publishing_jobs SET ${sets.join(", ")} WHERE id=?`, vals);
 }
 
 export async function persistClips(id, clips) {
@@ -153,12 +430,14 @@ export async function loadProject(id) {
   }
 }
 
-export async function loadRecent(limit = 50) {
+export async function loadRecent(limit = 50, userId = null) {
   if (!enabled) return [];
   try {
+    const where = userId ? `WHERE user_id = ?` : ``;
+    const params = userId ? [userId, limit] : [limit];
     const [rows] = await pool.query(
       `SELECT id, status, source_name, n_clips, created_at
-         FROM projects ORDER BY created_at DESC LIMIT ?`, [limit]
+         FROM projects ${where} ORDER BY created_at DESC LIMIT ?`, params
     );
     return rows.map((r) => ({
       id: r.id, status: r.status, name: r.source_name,
@@ -178,6 +457,7 @@ function rowToProject(row, clipRows) {
   const stages = asJson(row.stages);
   return {
     id: row.id,
+    userId: row.user_id || null,
     status: row.status,
     source: { kind: row.source_kind, name: row.source_name },
     options: asJson(row.options),

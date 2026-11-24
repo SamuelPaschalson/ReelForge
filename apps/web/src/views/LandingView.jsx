@@ -13,7 +13,7 @@ const STEPS = [
   ["Download post-ready clips", "Reframed to vertical, captioned, and ranked by how well they'll perform."],
 ];
 
-export default function LandingView({ onCreate, submitting, error }) {
+export default function LandingView({ onCreate, submitting, error, plan, onUpgrade }) {
   const topRef = useRef(null);
   const scrollTop = () =>
     topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -37,7 +37,7 @@ export default function LandingView({ onCreate, submitting, error }) {
         </div>
 
         <div className="mx-auto mt-10 max-w-2xl animate-fade-up" style={{ animationDelay: "120ms" }}>
-          <Uploader onCreate={onCreate} submitting={submitting} error={error} />
+          <Uploader onCreate={onCreate} submitting={submitting} error={error} plan={plan} onUpgrade={onUpgrade} />
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-medium text-ink-400">

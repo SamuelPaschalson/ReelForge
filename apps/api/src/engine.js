@@ -47,6 +47,11 @@ export function runEngine(project) {
     "--caption-style", options.captionStyle,
     "--n", String(options.n),
   ];
+  // spawn() passes argv without a shell, so the JSON string needs no escaping.
+  if (options.caption) args.push("--caption-config", JSON.stringify(options.caption));
+  if (options.language) args.push("--language", options.language);
+  args.push(options.denoise ? "--denoise" : "--no-denoise");
+  args.push(options.trimSilence ? "--trim-silence" : "--no-trim-silence");
 
   updateProject(id, { status: "running" });
   const child = spawn(PYTHON_BIN, args, { cwd: ENGINE_DIR });

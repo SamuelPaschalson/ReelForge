@@ -104,6 +104,20 @@ class CropKeyframe(BaseModel):
     h: int
 
 
+class Panel(BaseModel):
+    """One face panel: a source crop rect placed at a destination rect in the
+    output. Multiple panels compose a multi-speaker split layout."""
+
+    sx: int
+    sy: int
+    sw: int
+    sh: int
+    dx: int
+    dy: int
+    dw: int
+    dh: int
+
+
 class AudioPlan(BaseModel):
     normalize_lufs: Optional[float] = -14.0
     denoise: bool = False
@@ -120,6 +134,7 @@ class EditPlan(BaseModel):
     out_w: int = 1080
     out_h: int = 1920
     crop_keyframes: list[CropKeyframe] = Field(default_factory=list)
+    panels: list[Panel] = Field(default_factory=list)  # multi-speaker layout
     caption_style_id: str = "bold_center"
     audio: AudioPlan = Field(default_factory=AudioPlan)
 

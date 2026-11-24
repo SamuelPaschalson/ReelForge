@@ -60,6 +60,14 @@ def _ingest_url(url: str, project_dir: Path) -> SourceMedia:
         "noplaylist": True,
         "restrictfilenames": True,
     }
+    # yt-dlp needs FFmpeg to merge separate video+audio streams, but it only
+    # looks on PATH. Point it at the same FFmpeg our engine already resolves
+    # (e.g. the WinGet install), so link downloads work without PATH changes.
+    try:
+        from ..media import ffmpeg_bin
+        ydl_opts["ffmpeg_location"] = str(Path(ffmpeg_bin()).parent)
+    except Exception:
+        pass  # fall back to PATH; yt-dlp will report if it still can't find it
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         ydl.extract_info(url, download=True)
 

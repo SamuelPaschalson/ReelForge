@@ -1,8 +1,9 @@
 """Stage 8 — render (FFmpeg).
 
-Executes the EditPlan deterministically: trim -> crop -> scale -> burn captions
--> encode. No pixels are decided by AI here; this stage only carries out the
-plan (SPEC "AI decides what, deterministic rendering decides how").
+Executes the EditPlan deterministically: trim -> compose face panels -> burn
+captions -> encode. The reframe stage produces a panel layout (1-3 face panels);
+here we crop+scale each panel and overlay it onto the output canvas via a single
+filter_complex, then burn the ASS captions and encode.
 
 The ASS file is referenced by basename with the FFmpeg process `cwd` set to the
 clip directory, which sidesteps libass's Windows path-escaping (drive colons).
@@ -20,6 +21,48 @@ from ..schemas import EditPlan
 ProgressFn = Callable[[str], None]
 
 
+def _build_filter(plan: EditPlan, ass_name: str | None) -> tuple[str, str, str]:
+    """Return (filter_complex, video_map_label, audio_map_label)."""
+    ow, oh = plan.out_w, plan.out_h
+
+    # Panels (fall back to a single full-frame crop from legacy keyframes).
+    panels = plan.panels
+    if not panels and plan.crop_keyframes:
+        k = plan.crop_keyframes[0]
+        from ..schemas import Panel
+        panels = [Panel(sx=k.x, sy=k.y, sw=k.w, sh=k.h, dx=0, dy=0, dw=ow, dh=oh)]
+    if not panels:
+        raise RuntimeError("EditPlan has no panels — run reframe first.")
+
+    fc = [f"color=c=black:s={ow}x{oh}[bg]"]
+    for i, p in enumerate(panels):
+        fc.append(f"[0:v]crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=bicubic[p{i}]")
+    prev = "bg"
+    for i, p in enumerate(panels):
+        out = f"c{i}"
+        fc.append(f"[{prev}][p{i}]overlay={p.dx}:{p.dy}:shortest=1[{out}]")
+        prev = out
+    if ass_name:
+        fc.append(f"[{prev}]ass={ass_name}[vout]")
+        vmap = "[vout]"
+    else:
+        vmap = f"[{prev}]"
+
+    # Audio chain inside the same graph (so we don't mix -af with -filter_complex).
+    af = []
+    if plan.audio.denoise:
+        af.append("afftdn=nr=12")
+    if plan.audio.normalize_lufs is not None:
+        af.append(f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11")
+    if af:
+        fc.append(f"[0:a]{','.join(af)}[aout]")
+        amap = "[aout]"
+    else:
+        amap = "0:a?"
+
+    return ";".join(fc), vmap, amap
+
+
 def render_clip(
     plan: EditPlan,
     out_path: Path,
@@ -33,28 +76,22 @@ def render_clip(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     duration = max(0.05, plan.out - plan.in_)
 
-    if not plan.crop_keyframes:
-        raise RuntimeError("EditPlan has no crop keyframes — run reframe first.")
-    k = plan.crop_keyframes[0]
-
-    vf = f"crop={k.w}:{k.h}:{k.x}:{k.y},scale={plan.out_w}:{plan.out_h}"
-    if ass_path is not None:
-        vf += f",ass={ass_path.name}"
+    filter_complex, vmap, amap = _build_filter(plan, ass_path.name if ass_path else None)
 
     cmd = [
         ffmpeg_bin(), "-y",
         "-ss", f"{plan.in_:.3f}",
         "-i", plan.source_asset,
         "-t", f"{duration:.3f}",
-        "-vf", vf,
+        "-filter_complex", filter_complex,
+        "-map", vmap, "-map", amap,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
         "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart", out_path.name,
     ]
-    if plan.audio.normalize_lufs is not None:
-        cmd += ["-af", f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11"]
-    cmd += ["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path.name]
 
-    log(f"ffmpeg crop+scale+caption -> {out_path.name}")
+    log(f"ffmpeg compose {len(plan.panels) or 1} panel(s) -> {out_path.name}")
     proc = subprocess.run(cmd, cwd=str(out_path.parent), capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg render failed: {proc.stderr.strip()[-1000:]}")

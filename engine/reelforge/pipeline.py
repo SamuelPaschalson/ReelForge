@@ -29,7 +29,7 @@ from .stages.render import render_clip
 from .stages.select import apply_llm_scores, generate_candidates, select_clips
 from .llm import score_candidates_llm
 from .stages.transcribe import transcribe
-from .styles import get_style
+from .styles import get_style, style_from_config
 from .text import write_srt
 
 ProgressFn = Callable[[str], None]
@@ -140,6 +140,16 @@ def run_pipeline(
     return manifest
 
 
+def _tighten_to_speech(start, end, speech, pad=0.15):
+    """Trim dead air at a clip's edges by snapping to the speech inside it."""
+    inside = [s for s in speech if s.end > start and s.start < end]
+    if not inside:
+        return start, end
+    ns = max(start, min(s.start for s in inside) - pad)
+    ne = min(end, max(s.end for s in inside) + pad)
+    return (ns, ne) if ne - ns > 1.0 else (start, end)
+
+
 def _render_clips(
     selected: list[ClipCandidate],
     analysis: Analysis,
@@ -149,15 +159,19 @@ def _render_clips(
 ) -> list[ClipOutput]:
     clips_dir = project_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
-    style = get_style(cfg.caption_style_id)
+    style = style_from_config(cfg.caption_config) if cfg.caption_config else get_style(cfg.caption_style_id)
     outputs: list[ClipOutput] = []
 
     for cand in selected:
         out = ClipOutput(id=cand.id, aspect=cfg.aspect, status="rendering")
         try:
+            in_s, out_s = cand.start, cand.end
+            if cfg.trim_silence:
+                in_s, out_s = _tighten_to_speech(cand.start, cand.end, analysis.speech_segments)
             plan = build_plan(
                 cand, analysis.source.path, aspect=cfg.aspect,
                 caption_style_id=cfg.caption_style_id, normalize_audio=cfg.normalize_audio,
+                denoise=cfg.denoise, in_override=in_s, out_override=out_s,
             )
             reframe(analysis.source, plan, progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"))
 

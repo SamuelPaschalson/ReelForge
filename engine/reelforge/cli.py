@@ -34,6 +34,9 @@ def run(
     max_s: float = typer.Option(None, "--max", help="Max clip length (seconds)"),
     aspect: str = typer.Option(None, "--aspect", help="Output aspect (9:16|4:5|1:1|16:9)"),
     caption_style: str = typer.Option(None, "--caption-style", help="bold_center|clean_lower"),
+    caption_config: str = typer.Option(None, "--caption-config", help="JSON brand-kit caption overrides"),
+    denoise: bool = typer.Option(False, "--denoise/--no-denoise", help="Reduce background noise"),
+    trim_silence: bool = typer.Option(False, "--trim-silence/--no-trim-silence", help="Trim dead air at clip edges"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
     project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
@@ -54,6 +57,14 @@ def run(
         cfg.aspect = aspect
     if caption_style:
         cfg.caption_style_id = caption_style
+    if caption_config:
+        import json as _json
+        try:
+            cfg.caption_config = _json.loads(caption_config)
+        except ValueError:
+            _echo("warning: --caption-config was not valid JSON; ignoring")
+    cfg.denoise = denoise
+    cfg.trim_silence = trim_silence
 
     from .pipeline import run_pipeline
 

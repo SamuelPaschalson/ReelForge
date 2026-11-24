@@ -48,6 +48,51 @@ _STYLES: dict[str, CaptionStyle] = {
 
 DEFAULT_STYLE_ID = "bold_center"
 
+# Fonts we expose in the brand kit (widely available to libass on Windows/macOS).
+SAFE_FONTS = {"Arial", "Impact", "Verdana", "Georgia", "Trebuchet MS", "Tahoma", "Courier New"}
+_POSITION_ALIGN = {"bottom": (2, 0.12), "center": (5, 0.0), "top": (8, 0.10)}
+_SIZE_FRAC = {"small": 0.045, "medium": 0.055, "large": 0.068}
+
 
 def get_style(style_id: str | None) -> CaptionStyle:
     return _STYLES.get(style_id or DEFAULT_STYLE_ID, _STYLES[DEFAULT_STYLE_ID])
+
+
+def ass_color(hex_str: str, default: str = "&H00FFFFFF") -> str:
+    """Convert '#RRGGBB' to an ASS '&H00BBGGRR' colour string."""
+    if not isinstance(hex_str, str):
+        return default
+    h = hex_str.lstrip("#")
+    if len(h) != 6 or any(c not in "0123456789abcdefABCDEF" for c in h):
+        return default
+    r, g, b = h[0:2], h[2:4], h[4:6]
+    return f"&H00{b}{g}{r}".upper()
+
+
+def style_from_config(config: dict) -> CaptionStyle:
+    """Build a CaptionStyle from a brand-kit config, starting from a base preset.
+
+    Recognised keys (all optional): preset, font, size (small|medium|large),
+    position (bottom|center|top), textColor (#hex), outlineColor (#hex),
+    uppercase (bool). Unknown/invalid values fall back to the preset.
+    """
+    base = get_style(config.get("preset"))
+    font = config.get("font")
+    pos = config.get("position")
+    size = config.get("size")
+    align, margin = _POSITION_ALIGN.get(pos, (base.alignment, base.margin_v_frac))
+    return CaptionStyle(
+        id="custom",
+        font=font if font in SAFE_FONTS else base.font,
+        size_frac=_SIZE_FRAC.get(size, base.size_frac),
+        primary=ass_color(config.get("textColor"), base.primary),
+        outline_colour=ass_color(config.get("outlineColor"), base.outline_colour),
+        bold=base.bold,
+        outline=base.outline,
+        shadow=base.shadow,
+        alignment=align,
+        margin_v_frac=margin,
+        uppercase=bool(config.get("uppercase", base.uppercase)),
+        max_words_per_cue=base.max_words_per_cue,
+        max_cue_seconds=base.max_cue_seconds,
+    )

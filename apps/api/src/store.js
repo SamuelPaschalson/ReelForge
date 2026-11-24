@@ -9,9 +9,10 @@ const projects = new Map();
 
 export const STAGES = ["ingest", "transcribe", "analyze", "select", "render"];
 
-export function createProject({ id, source, options }) {
+export function createProject({ id, source, options, userId = null }) {
   const project = {
     id,
+    userId,
     source, // { kind: 'upload'|'url', name, input }
     options,
     status: "queued", // queued | running | done | error
