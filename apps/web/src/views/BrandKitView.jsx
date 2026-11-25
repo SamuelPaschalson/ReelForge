@@ -3,6 +3,8 @@ import { api } from "../api.js";
 import { useTick } from "../components/landing/HeroDemo.jsx";
 import { CheckIcon, PlusIcon, Spinner, TrashIcon, EyeIcon } from "../components/Icons.jsx";
 import WatermarkPicker, { DEFAULT_WATERMARK, watermarkPayload } from "../components/WatermarkPicker.jsx";
+import OverlaysEditor, { EMPTY_OVERLAYS, OverlayPreview } from "../components/OverlaysEditor.jsx";
+import { useAuth } from "../auth.js";
 
 const isNone = (v) => String(v || "").toLowerCase() === "none";
 // Watermark settings stored on a kit -> picker state.
@@ -41,7 +43,7 @@ const SIZE_PX = { s: 15, m: 18, l: 22, xl: 27 };
 const SWATCHES = ["#FFFFFF", "#FFA41B", "#FFE14D", "#00E5FF", "#7CFF6B", "#FF2D7A", "#8466FF", "#000000"];
 
 // ------------------------------------------------------------------ preview
-function CaptionPreview({ c, wm }) {
+function CaptionPreview({ c, wm, overlays }) {
   const t = useTick(420);
   const words = ["THIS", "CHANGED", "EVERYTHING", "FOR", "ME"];
   const shown = c.uppercase ? words : words.map((w) => w[0] + w.slice(1).toLowerCase());
@@ -98,6 +100,7 @@ function CaptionPreview({ c, wm }) {
           ))}
         </span>
       </div>
+      <OverlayPreview value={overlays} tick={t} />
       {c.progressBar && !isNone(c.progressColor) && (
         <div className="absolute inset-x-0 bottom-0 h-1.5 bg-white/15">
           <div className="h-full transition-all duration-300" style={{ width: `${progress}%`, background: c.progressColor }} />
@@ -169,6 +172,9 @@ export default function BrandKitView() {
   const [name, setName] = useState("My brand");
   const [cfg, setCfg] = useState(EMPTY);
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
+  const [overlays, setOverlays] = useState(EMPTY_OVERLAYS);
+  const { user, isAdmin } = useAuth();
+  const overlaysLocked = !(user?.plan === "pro" || isAdmin);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
 
@@ -186,6 +192,7 @@ export default function BrandKitView() {
     setName(k.name);
     setCfg({ ...EMPTY, ...k.config, watermark: k.config.watermark || "" });
     setWm(wmFromKit(k.config));
+    setOverlays({ ...EMPTY_OVERLAYS, ...(k.config.overlays || {}) });
     setMsg(null);
   }
 
@@ -194,6 +201,7 @@ export default function BrandKitView() {
     setName(`Brand ${((kits || []).length || 0) + 1}`);
     setCfg(EMPTY);
     setWm(DEFAULT_WATERMARK);
+    setOverlays(EMPTY_OVERLAYS);
     setMsg(null);
   }
 
@@ -205,7 +213,7 @@ export default function BrandKitView() {
     setBusy(true);
     setMsg(null);
     try {
-      const payload = { ...cfg, ...watermarkPayload(wm) };
+      const payload = { ...cfg, ...watermarkPayload(wm), ...(overlaysLocked ? {} : { overlays }) };
       const { kit } = activeId ? await api.updateKit(activeId, { name, config: payload }) : await api.createKit(name, payload);
       await load(kit.id);
       setMsg({ ok: true, text: "Saved. Pick this kit when you generate or restyle clips." });
@@ -310,6 +318,7 @@ export default function BrandKitView() {
           </div>
 
           <WatermarkPicker value={wm} onChange={setWm} />
+          <OverlaysEditor value={overlays} onChange={setOverlays} locked={overlaysLocked} />
 
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
             <button onClick={save} disabled={busy} className="btn-primary px-6 py-3 text-sm">
@@ -324,7 +333,7 @@ export default function BrandKitView() {
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <div className="card p-5">
             <p className="label flex items-center gap-1.5"><EyeIcon width="12" height="12" className="text-clay" /> Live preview</p>
-            <CaptionPreview c={cfg} wm={wm} />
+            <CaptionPreview c={cfg} wm={wm} overlays={overlaysLocked ? null : overlays} />
             <p className="mt-4 text-center text-xs text-ink-400">Preview is approximate; the exported clip is rendered by the engine with these exact settings.</p>
           </div>
         </aside>

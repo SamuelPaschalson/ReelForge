@@ -70,3 +70,26 @@ test("brand kits accept a transparent (none) colour and a full watermark", async
   assert.throws(() => sanitizeKit({ watermarkLogo: "../../etc/passwd" }));
   assert.equal(sanitizeKit({ watermarkMode: "logo" }).watermarkMode, "none"); // no logo uploaded
 });
+
+test("brand overlays are whitelisted and validated", () => {
+  const out = sanitizeKit({
+    overlays: {
+      template: "music",
+      nowPlaying: { on: true, title: "My {show}" + String.fromCharCode(92) + "N", subtitle: "Ep 4", position: "sideways", controls: 1, color: "red" },
+      stickers: [
+        { asset: "abcdefghij1234567.gif", position: "tl", size: "xl", show: "start" },
+        { asset: "../../etc/passwd" },
+        { asset: "abcdefghij1234568.png" }, { asset: "abcdefghij1234569.png" }, { asset: "abcdefghij1234560.png" },
+      ],
+      outro: { asset: "abcdefghij1234561.webp", seconds: 99, bg: "#0b0720" },
+      evil: true,
+    },
+  });
+  const o = out.overlays;
+  assert.equal(o.template, "music");
+  assert.deepEqual(o.nowPlaying, { on: true, title: "My showN", subtitle: "Ep 4", position: "center", controls: true, color: "#FFFFFF" });
+  assert.equal(o.stickers.length, 2); // max 3 considered, the path one dropped
+  assert.deepEqual(o.stickers[0], { asset: "abcdefghij1234567.gif", position: "tl", size: "m", show: "start" });
+  assert.deepEqual(o.outro, { asset: "abcdefghij1234561.webp", seconds: 5, bg: "#0B0720" });
+  assert.equal(o.evil, undefined);
+});
