@@ -173,7 +173,7 @@ export default function App() {
   else if (path === "/signup") view = <AuthView key="signup" mode="signup" params={params} />;
   else if (projectMatch) view = <ProjectView key={projectMatch[1]} projectId={projectMatch[1]} />;
   else if (path === "/projects") view = <ProjectsView />;
-  else if (path === "/new") view = <NewProjectView />;
+  else if (path === "/new") view = <NewProjectView params={params} />;
   else if (path === "/publishing") view = <PublishingView />;
   else if (path === "/accounts") view = <AccountsView params={params} />;
   else if (path === "/settings") view = <SettingsView />;

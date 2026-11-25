@@ -5,6 +5,7 @@ import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
 import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
+import { pendingUpload } from "./CreateHero.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -173,9 +174,12 @@ export default function Uploader({ onCreated, preset = null }) {
     if (preset.n) { setN(preset.n); setCustomN(!COUNTS.includes(preset.n)); }
     if (preset.reframe) setReframe(preset.reframe);
     if (preset.lengthMode) setLengthMode(preset.lengthMode);
+    if (preset.projectMode) setProjectMode(preset.projectMode);
+    if (preset.url) { setMode("link"); setUrl(preset.url); }
+    if (preset.sfx) setSfx(preset.sfx);
     if (preset.progressBar != null) setProgressBar(preset.progressBar);
     if (preset.instruction != null) setInstruction(preset.instruction);
-    setMore(true);
+    setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
 
   const maxMb = health?.limits?.maxUploadMb || 2048;
@@ -263,6 +267,16 @@ export default function Uploader({ onCreated, preset = null }) {
     setCustomMin(Math.floor(each / 60));
     setCustomSec(each % 60);
   };
+
+  // A video picked from the workspace's "Upload a video" button.
+  useEffect(() => {
+    if (pendingUpload.file) {
+      const f = pendingUpload.file;
+      pendingUpload.file = null;
+      setMode("upload");
+      pickFile(f);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function pickFile(f) {
     setFile(f || null);

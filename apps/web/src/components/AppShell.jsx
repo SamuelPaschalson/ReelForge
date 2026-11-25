@@ -30,50 +30,77 @@ const TITLES = {
   "/settings": "Account settings",
 };
 
-function NavLink({ to, label, Icon, active, onClick }) {
+// Floating label shown next to an icon when the sidebar is collapsed.
+function Tip({ children }) {
+  return (
+    <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-xs font-bold text-white opacity-0 shadow-lift transition group-hover:opacity-100">
+      {children}
+    </span>
+  );
+}
+
+function NavLink({ to, label, Icon, active, onClick, compact }) {
   return (
     <a
       href={`#${to}`}
       onClick={onClick}
-      className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+      aria-label={compact ? label : undefined}
+      className={`group relative flex items-center rounded-xl text-sm font-semibold transition ${compact ? "h-11 justify-center" : "gap-3 px-3.5 py-2.5"} ${
         active ? "bg-clay-100 text-clay-600 shadow-soft" : "text-ink-600 hover:bg-cream-100 hover:text-ink"
       }`}
     >
       <Icon width="18" height="18" className={active ? "text-clay-600" : "text-ink-400 group-hover:text-ink-600"} />
-      {label}
+      {compact ? <Tip>{label}</Tip> : label}
     </a>
   );
 }
 
-function SidebarBody({ path, user, isAdmin, workspace, onNavigate }) {
+function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = false, onToggle }) {
   const isActive = (to) => path === to || (to === "/projects" && /^\/p\//.test(path));
   const adminPath = workspace?.adminPath || "admin";
   return (
-    <div className="flex h-full flex-col gap-1 px-4 py-5">
-      <div className="px-1.5 pb-4">
-        <Logo size={30} onClick={() => { onNavigate?.(); navigate("/projects"); }} />
+    <div className={`flex h-full flex-col gap-1 py-5 ${compact ? "px-3" : "px-4"}`}>
+      <div className={`flex items-center pb-4 ${compact ? "flex-col gap-3" : "justify-between px-1.5"}`}>
+        {compact ? (
+          <button type="button" onClick={() => navigate("/projects")} aria-label="ReelForge home" className="grid h-10 w-10 place-items-center">
+            <img src="/brand/mark.png" alt="" className="h-8 w-8" draggable="false" />
+          </button>
+        ) : (
+          <Logo size={30} onClick={() => { onNavigate?.(); navigate("/projects"); }} />
+        )}
+        {onToggle && (
+          <button type="button" onClick={onToggle} aria-label={compact ? "Expand sidebar" : "Collapse sidebar"} title={compact ? "Expand sidebar  [" : "Collapse sidebar  ["}
+            className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 transition hover:bg-cream-100 hover:text-ink">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M9.5 4.5v15" />
+              <path d={compact ? "m13.5 10 2 2-2 2" : "m15.5 10-2 2 2 2"} />
+            </svg>
+          </button>
+        )}
       </div>
 
       <a
         href="#/new"
         onClick={onNavigate}
-        className="btn-primary mb-3 w-full px-4 py-3 text-sm"
+        aria-label="New project"
+        className={`group relative btn-primary mb-3 ${compact ? "h-11 w-full px-0" : "w-full px-4 py-3 text-sm"}`}
       >
-        <PlusIcon width="16" height="16" /> New project
+        <PlusIcon width="16" height="16" /> {compact ? <Tip>New project</Tip> : "New project"}
       </a>
 
       <nav className="grid gap-1">
         {NAV.map(([label, to, Icon]) => (
-          <NavLink key={to} to={to} label={label} Icon={Icon} active={isActive(to)} onClick={onNavigate} />
+          <NavLink key={to} to={to} label={label} Icon={Icon} active={isActive(to)} onClick={onNavigate} compact={compact} />
         ))}
       </nav>
 
       <div className="my-3 h-px bg-line" />
 
       <nav className="grid gap-1">
-        <NavLink to="/billing" label="Plan & billing" Icon={BoltIcon} active={isActive("/billing")} onClick={onNavigate} />
-        <NavLink to="/settings" label="Account settings" Icon={UserIcon} active={isActive("/settings")} onClick={onNavigate} />
-        {isAdmin && (
+        <NavLink to="/billing" label="Plan & billing" Icon={BoltIcon} active={isActive("/billing")} onClick={onNavigate} compact={compact} />
+        <NavLink to="/settings" label="Account settings" Icon={UserIcon} active={isActive("/settings")} onClick={onNavigate} compact={compact} />
+        {isAdmin && compact && <NavLink to={`/${adminPath}`} label="Admin portal" Icon={LayersIcon} active={false} onClick={onNavigate} compact />}
+        {isAdmin && !compact && (
           <a href={`#/${adminPath}`} onClick={onNavigate}
             className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-ink-600 transition hover:bg-cream-100 hover:text-ink">
             <span className="flex items-center gap-3"><LayersIcon width="18" height="18" className="text-ink-400" /> Admin portal</span>
@@ -84,7 +111,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate }) {
 
       <div className="flex-1" />
 
-      {user.plan === "free" && (
+      {user.plan === "free" && !compact && (
         <a href="#/billing" onClick={onNavigate}
           className="mb-3 block overflow-hidden rounded-2xl bg-night p-4 text-cream-50 shadow-lift transition hover:brightness-110">
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-honey">
@@ -94,6 +121,12 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate }) {
         </a>
       )}
 
+      {compact ? (
+        <a href="#/settings" className="group relative mx-auto" aria-label="Account settings">
+          <Avatar name={user.name} size={40} />
+          <Tip>{user.name} · {user.credits?.toLocaleString?.() ?? user.credits} credits</Tip>
+        </a>
+      ) : (
       <div className="flex items-center gap-3 rounded-xl border border-line bg-cream-50 p-2.5">
         <Avatar name={user.name} size={38} />
         <div className="min-w-0 flex-1">
@@ -109,6 +142,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" /></svg>
         </button>
       </div>
+      )}
     </div>
   );
 }
@@ -116,10 +150,16 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate }) {
 export default function AppShell({ path, children }) {
   const { user, isAdmin, workspace } = useAuth();
   const [drawer, setDrawer] = useState(false);
+  const [compact, setCompact] = useState(() => localStorage.getItem("rf_sidebar") === "compact");
+  const toggle = () => setCompact((c) => { localStorage.setItem("rf_sidebar", c ? "full" : "compact"); return !c; });
 
   useEffect(() => setDrawer(false), [path]);
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && setDrawer(false);
+    const onKey = (e) => {
+      if (e.key === "Escape") setDrawer(false);
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable;
+      if (e.key === "[" && !typing && !e.ctrlKey && !e.metaKey) toggle(); // keyboard: [ toggles the sidebar
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -129,10 +169,10 @@ export default function AppShell({ path, children }) {
   const title = TITLES[path] || (/^\/p\//.test(path) ? "Project" : "");
 
   return (
-    <div className="min-h-screen bg-cream lg:pl-72">
-      {/* Fixed sidebar (desktop) */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-72 border-r border-line bg-paper/80 backdrop-blur-xl lg:block">
-        <SidebarBody path={path} user={user} isAdmin={isAdmin} workspace={workspace} />
+    <div className={`min-h-screen bg-cream transition-[padding] duration-300 ${compact ? "lg:pl-[84px]" : "lg:pl-72"}`}>
+      {/* Fixed sidebar (desktop), collapsible to an icon rail */}
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-line bg-paper/80 backdrop-blur-xl transition-[width] duration-300 lg:block ${compact ? "w-[84px]" : "w-72"}`}>
+        <SidebarBody path={path} user={user} isAdmin={isAdmin} workspace={workspace} compact={compact} onToggle={toggle} />
       </aside>
 
       {/* Drawer (mobile) */}
