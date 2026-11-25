@@ -76,9 +76,34 @@ export async function validatePublicUrl(raw, { allowPrivate = config.allowPrivat
   return url.href;
 }
 
+// Tuned to what the app actually loads: self-hosted bundle + Google Fonts,
+// https images (platform avatars), blob media (the clip player). No inline or
+// external scripts are allowed, so an injected <script> can't run even if an
+// XSS sink were ever introduced.
+const CSP = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "form-action 'self'",
+].join("; ");
+
 export function securityHeaders(_req, res, next) {
   res.set("X-Content-Type-Options", "nosniff");
   res.set("Referrer-Policy", "no-referrer");
   res.set("X-Frame-Options", "SAMEORIGIN");
+  res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()");
+  res.set("Content-Security-Policy", CSP);
+  // HSTS only when the deployment is actually served over HTTPS (never on a
+  // plain-HTTP localhost dev box, where it would wrongly pin the browser).
+  if (config.webBaseUrl.startsWith("https://") || config.publicBaseUrl.startsWith("https://")) {
+    res.set("Strict-Transport-Security", "max-age=15552000; includeSubDomains");
+  }
   next();
 }
