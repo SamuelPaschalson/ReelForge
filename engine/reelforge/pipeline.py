@@ -60,6 +60,26 @@ _CANDIDATES_KEEP = 400  # candidates.json is for inspection; keep the top N
 RENDER_VERSION = "4"    # bump when render output changes for the same inputs
 FILLER_REASON = "Extra pick: added because you asked for the full count."
 
+_HOOK_WORDS = ("how ", "why ", "the secret", "most people", "nobody", "the truth",
+               "here's", "here is", "stop ", "never ", "imagine", "the reason", "what if")
+
+
+def _heuristic_reason(text: str, duration: float) -> str:
+    """A plain-language "why this could go viral" when there's no LLM reason,
+    built from signals we can measure: a question or hook opener, a tight length,
+    otherwise a self-contained moment. So the viral reasoning always shows."""
+    head = (text or "").lower()[:90]
+    signals = []
+    if "?" in (text or "")[:90]:
+        signals.append("opens with a question that pulls viewers in")
+    if any(h in head for h in _HOOK_WORDS):
+        signals.append("leads with a strong hook")
+    if 12 <= (duration or 0) <= 60:
+        signals.append("a tight, self-contained length made for Shorts and Reels")
+    if not signals:
+        signals.append("a complete, self-contained moment that stands on its own")
+    return "Could go viral: " + "; ".join(signals[:2]) + "."
+
 
 def _slugify(value: str) -> str:
     value = re.sub(r"[^a-zA-Z0-9]+", "-", value).strip("-").lower()
@@ -561,7 +581,8 @@ def _render_clips(
             out.transcript = (" ".join(w.text for w in src_words if w.end > plan.in_ and w.start < plan.out)
                               if edits.get("words") else cand.transcript)[:1200]
             out.reason = (cand.scores.llm.reason if cand.scores.llm
-                          else FILLER_REASON if cand.filler else None)
+                          else FILLER_REASON if cand.filler
+                          else _heuristic_reason(out.transcript, plan.out - plan.in_))
             out.start = plan.in_
             out.end = plan.out
             out.score = cand.scores.final

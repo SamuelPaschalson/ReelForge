@@ -20,6 +20,7 @@ out/
 /models/
 *.wav
 *.mp4
+*.txt
 *.mkv
 *.webm
 *.mov
@@ -42,4 +43,6 @@ Thumbs.db
 
 tool.txt
 tool1.txt
+tool2.txt
+tool3.txt
 test1.mp4

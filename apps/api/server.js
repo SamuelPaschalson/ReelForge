@@ -75,6 +75,8 @@ function parseOptions(body, plan) {
     denoise: boolOf(b.denoise, false),
     trimSilence: boolOf(b.trimSilence, true),
     captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
+    // Spoken-language for transcription (Whisper): null = auto-detect. Free.
+    language: typeof b.language === "string" && /^[a-z]{2,3}$/.test(b.language) ? b.language : null,
     cleanMetadata: boolOf(b.cleanMetadata, true),
     burnCaptions: boolOf(b.burnCaptions, true),
     normalizeAudio: boolOf(b.normalizeAudio, true),
@@ -91,6 +93,19 @@ function parseOptions(body, plan) {
     // Names/brands the speech model should spell right (comma separated).
     vocabulary: typeof b.vocabulary === "string" ? b.vocabulary.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 300) || null : null,
   };
+}
+
+// Free (and guest) exports always carry the ReelForge watermark; only paid
+// plans (Creator/Pro) may change or remove it. Enforced server-side so the UI
+// can't be bypassed.
+function enforcePlanWatermark(options, user) {
+  const paid = user && (user.plan === "creator" || user.plan === "pro");
+  if (!paid) {
+    options.watermarkMode = "reelforge";
+    options.watermark = null;
+    options.watermarkLogo = null;
+  }
+  return options;
 }
 
 // Clip length band chosen by the user (seconds). null = automatic (15-90s,
@@ -328,6 +343,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   const options = parseOptions(body, req.user ? req.user.plan : "free");
   requireLlmForCaptions(options, req);
   if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
+  enforcePlanWatermark(options, req.user);
   const fp = IdempotencyStore.fingerprint(scope, {
     options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null,
   });
@@ -491,6 +507,7 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   if (kitId === "none") Object.assign(merged, { brandKit: null, brandKitId: null, brandKitName: null });
   else if (kitId && isUserId(req.user)) await applyBrandKit(merged, req.user.id, kitId);
   else Object.assign(merged, { brandKit: p.options.brandKit || null, brandKitId: p.options.brandKitId || null, brandKitName: p.options.brandKitName || null });
+  enforcePlanWatermark(merged, req.user);
   store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
   store.resetForRun(p.id, "rerender");
   jobs.enqueue(p.id);
