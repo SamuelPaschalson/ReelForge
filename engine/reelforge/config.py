@@ -89,6 +89,7 @@ class Config:
     watermark_opacity: float = 0.8
     burn_captions: bool = True
     sfx: str = "off"                       # off | subtle | punchy
+    vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, ReelForge")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)
     caption_animation: str | None = None   # pop|bounce|flip|fade|karaoke|typewriter|none (None: the style's)
     brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)

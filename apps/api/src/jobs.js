@@ -28,6 +28,7 @@ function engineArgs(project) {
   if (project.job === "rerender") {
     const args = ["-m", "reelforge", "rerender", path.join(PROJECTS_DIR, id)];
     pushRenderOpts(args, o, project.ownerId);
+    for (const c of project.rerenderClips || []) args.push("--clip", c); // one edited clip only
     return args;
   }
   const args = [
@@ -38,6 +39,7 @@ function engineArgs(project) {
     "--n", String(o.n),
   ];
   if (o.instruction) args.push("--instruction", o.instruction);
+  if (o.vocabulary) args.push("--vocabulary", o.vocabulary);
   if (o.minLen) args.push("--min", String(o.minLen));
   if (o.maxLen) args.push("--max", String(o.maxLen));
   if (o.fill) args.push("--fill");
@@ -247,7 +249,7 @@ class JobRunner {
     });
     this.running.set(id, child);
     const state = { totalClips: null, stage: null, mode: project.options?.mode || "clips" };
-    store.update(id, { status: "running", startedAt: Date.now(), message: "Starting the engine…" }, { immediate: true });
+    store.update(id, { status: "running", startedAt: Date.now(), message: "Starting the engine…", rerenderClips: null }, { immediate: true });
     store.addLog(id, project.job === "rerender" ? "Re-render started" : "Job started");
 
     const rl = readline.createInterface({ input: child.stdout });

@@ -57,7 +57,7 @@ from .text import write_srt
 ProgressFn = Callable[[str], None]
 
 _CANDIDATES_KEEP = 400  # candidates.json is for inspection; keep the top N
-RENDER_VERSION = "3"    # bump when render output changes for the same inputs
+RENDER_VERSION = "4"    # bump when render output changes for the same inputs
 FILLER_REASON = "Extra pick: added because you asked for the full count."
 
 
@@ -187,7 +187,9 @@ def run_pipeline(
 
     # --- Stage 2: transcribe (cached per source + model) ---
     analysis: Analysis | None = None
-    want_model = f"faster-whisper/{cfg.whisper_model}"
+    from .stages.transcribe import model_tag
+
+    want_model = model_tag(cfg)
     if resume and analysis_path.exists():
         try:
             cached = Analysis.model_validate_json(analysis_path.read_text(encoding="utf-8"))
@@ -202,6 +204,9 @@ def run_pipeline(
         analysis = transcribe(source, project_dir, cfg, progress=lambda m: log(f"[transcribe] {m}"))
         write_atomic(analysis_path, analysis.model_dump_json(indent=2))
     analysis.source = source  # paths may have moved since the cache was written
+    from .stages.transcribe import tidy_words
+
+    analysis.words = tidy_words(analysis.words)  # also fixes transcripts cached before this existed
 
     srt_path = project_dir / "transcript.srt"
     write_srt(analysis.sentences, srt_path)
@@ -378,13 +383,51 @@ def _upsert(manifest: Manifest, out: ClipOutput) -> None:
     manifest.clips.sort(key=lambda c: c.id)
 
 
-def _render_key(plan, cfg: Config, style, lang: str | None) -> str:
+def load_edits(clips_dir: Path, clip_id: str) -> dict:
+    """User edits for one clip: {"start": s, "end": s, "words": {"<ms>": "text"}}.
+    Word keys are the word's start time in the source, in milliseconds."""
+    try:
+        data = json.loads((clips_dir / f"{clip_id}.edits.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def apply_word_edits(words: list, overrides: dict) -> list:
+    """Replace edited words; an empty replacement removes the word."""
+    if not overrides:
+        return words
+    from .schemas import Word
+
+    from bisect import bisect_left
+
+    # Keys are the word's start in ms from the editor; timings may have been
+    # tidied by a few ms since, so match the nearest key within 80 ms.
+    keys = sorted(int(k) for k in overrides if str(k).isdigit())
+    out = []
+    for w in words:
+        ms = w.start * 1000
+        i = bisect_left(keys, ms)
+        near = [k for k in keys[max(0, i - 1): i + 1] if abs(k - ms) <= 80]
+        key = str(min(near, key=lambda k: abs(k - ms))) if near else None
+        if key is not None:
+            text = str(overrides[key]).strip()
+            if not text:
+                continue
+            out.append(Word(start=w.start, end=w.end, text=text))
+        else:
+            out.append(w)
+    return out
+
+
+def _render_key(plan, cfg: Config, style, lang: str | None, edits: dict | None = None) -> str:
     data = {
         "plan": plan.model_dump(mode="json", by_alias=True,
                                 exclude={"crop_keyframes", "panels", "split_ranges", "layout"}),
         "reframe": cfg.reframe_mode,
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang,
+        "edits": edits or {},
         "v": RENDER_VERSION,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
@@ -434,21 +477,28 @@ def _render_clips(
                          caption_style_id=style.id, caption_lang=lang, filler=cand.filler,
                          part_index=cand.part_index, part_total=cand.part_total)
         try:
+            edits = load_edits(clips_dir, cand.id)
+            user_trim = isinstance(edits.get("start"), (int, float)) and isinstance(edits.get("end"), (int, float)) \
+                and 0 <= edits["start"] < edits["end"] <= (analysis.source.duration or 1e9)
+            if user_trim:
+                cand = cand.model_copy(update={"start": float(edits["start"]), "end": float(edits["end"]),
+                                               "duration": float(edits["end"]) - float(edits["start"])})
+            src_words = apply_word_edits(analysis.words, edits.get("words") or {})
             title = mapping.get(cand.suggested_title, cand.suggested_title) if (lang and cand.suggested_title) else None
             plan = build_plan(
                 cand, analysis.source.path, aspect=cfg.aspect,
                 caption_style_id=style.id, normalize_audio=cfg.normalize_audio,
-                words=analysis.words, source_duration=analysis.source.duration,
+                words=src_words, source_duration=analysis.source.duration,
                 lead_pad=cfg.lead_pad_s, tail_pad=cfg.tail_pad_s,
                 effects=_effects_for(cand, cfg, title),
                 denoise=cfg.denoise,
                 # extra picks and sequential parts are time windows, not speech: never trim them
                 trim_silence=cfg.trim_silence and not cand.filler and not cand.part_index,
                 strip_metadata=cfg.clean_metadata,
-                exact=bool(cand.part_index),
+                exact=bool(cand.part_index) or user_trim,
             )
             mp4_path = clips_dir / f"{cand.id}.mp4"
-            key = _render_key(plan, cfg, style, lang)
+            key = _render_key(plan, cfg, style, lang, edits)
             key_path = clips_dir / f"{cand.id}.key"
             prev = previous.get(cand.id)
             if (prev and prev.status == "ready" and mp4_path.exists() and key_path.exists()
@@ -463,16 +513,22 @@ def _render_clips(
                 log(f"[qa {cand.id}] OK (reused)")
                 continue
 
+            speech = [(s.start - plan.in_, s.end - plan.in_) for s in analysis.speech_segments
+                      if s.end > plan.in_ and s.start < plan.out] if analysis.speech_segments else None
             reframe(analysis.source, plan, mode=cfg.reframe_mode, scene_cuts=analysis.scene_cuts,
-                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"))
+                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech)
 
             # Split screen: captions sit on the seam between speakers, never over a face.
             cap_style = style
             if plan.layout == "split" and style.alignment != 5 and cfg.caption_y is None:  # your chosen position wins
                 cap_style = dataclasses.replace(style, alignment=5, margin_v_frac=0.0)
 
-            words = analysis.words
+            words = src_words
             clip_sents = clip_sentences(analysis, plan.in_, plan.out)
+            if edits.get("words"):  # captions/subtitles follow the corrected words
+                from .text import segment_sentences
+
+                clip_sents = segment_sentences([w for w in src_words if w.end > plan.in_ and w.start < plan.out])
             if lang:
                 clip_sents = translated_sentences(clip_sents, mapping)
                 words = synth_words(clip_sents, lang)
@@ -489,7 +545,7 @@ def _render_clips(
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"))
 
             srt_path = clips_dir / f"{cand.id}.srt"
-            orig_sents = clip_sentences(analysis, plan.in_, plan.out)
+            orig_sents = clip_sents if (edits.get("words") and not lang) else clip_sentences(analysis, plan.in_, plan.out)
             write_srt(orig_sents, srt_path, offset=plan.in_, clip_end=plan.out)
             if lang:
                 write_srt(clip_sents, clips_dir / f"{cand.id}.{lang}.srt", offset=plan.in_, clip_end=plan.out)
@@ -502,7 +558,8 @@ def _render_clips(
             out.title = cand.suggested_title
             out.description = cand.description
             out.hashtags = cand.hashtags
-            out.transcript = cand.transcript[:1200]
+            out.transcript = (" ".join(w.text for w in src_words if w.end > plan.in_ and w.start < plan.out)
+                              if edits.get("words") else cand.transcript)[:1200]
             out.reason = (cand.scores.llm.reason if cand.scores.llm
                           else FILLER_REASON if cand.filler else None)
             out.start = plan.in_

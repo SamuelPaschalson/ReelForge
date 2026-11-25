@@ -153,6 +153,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [burnCaptions, setBurnCaptions] = useState(true);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [instruction, setInstruction] = useState("");
+  const [vocabulary, setVocabulary] = useState("");
   const [more, setMore] = useState(false);
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -275,6 +276,7 @@ export default function Uploader({ onCreated, preset = null }) {
           ...watermarkPayload(wm), sfx, burnCaptions, normalizeAudio,
           captionY: capPlace.y, captionAnimation: capPlace.animation,
           instruction: instruction.trim() || null,
+          vocabulary: vocabulary.trim() || null,
         },
         idempotencyKey: keyRef.current,
         onProgress: setUploadPct,
@@ -546,6 +548,12 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />
             </div>
             <CaptionPlacement value={capPlace} onChange={setCapPlace} />
+            <div>
+              <label className="label">Words to get right</label>
+              <input className="input" maxLength={300} value={vocabulary} onChange={(e) => setVocabulary(e.target.value)}
+                placeholder="Names, brands, slang: e.g. ReelForge, Makiyejon, jollof" />
+              <p className="mt-1.5 text-xs text-ink-400">Helps captions spell names and unusual words correctly. You can also fix any word later in a clip's Edit tab.</p>
+            </div>
             <SoundPicker value={sfx} onChange={setSfx} />
             <WatermarkPicker value={wm} onChange={setWm} />
             <div>

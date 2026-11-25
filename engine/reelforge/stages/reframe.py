@@ -49,6 +49,11 @@ _CONFIRM = 2               # samples outside the deadzone before the camera move
 _PAN_S = 0.5               # pan duration
 _HOLD_GAP_S = 2.5          # keep following the last position through short dropouts
 _MAX_KEYFRAMES = 80
+# active speaker
+MOTION_FPS = 6.0           # frames analysed for mouth movement (faces detected every 3rd)
+_MIN_ACTIVITY = 1.6        # mean pixel change in the mouth region that counts as talking
+_SPEAKER_MARGIN = 1.35     # the talker must move clearly more than the others
+_MIN_HOLD_S = 1.5          # hold a speaker at least this long before switching
 # split screen
 _SPLIT_PRESENCE = {"auto": 0.6, "split": 0.3}  # share of a shot's samples with both speakers
 _CLUSTER_GAP = 0.12        # of source width: faces closer than this are one person
@@ -65,6 +70,7 @@ class Face:
     w: float
     h: float
     score: float = 1.0
+    activity: float = 0.0   # mouth-region motion (who is talking), filled during sampling
 
     @property
     def area(self) -> float:
@@ -132,7 +138,7 @@ def detect_faces(cv2, kind, detector, frame, scale: float) -> list[Face]:
 
 
 def _iter_frames_ffmpeg(
-    source_path: str, t_in: float, duration: float, src_w: int, src_h: int
+    source_path: str, t_in: float, duration: float, src_w: int, src_h: int, fps: float = SAMPLE_FPS,
 ) -> Iterator[tuple[float, "object", float]]:
     """Yield (clip-local t, BGR frame, scale-to-source) via an FFmpeg pipe."""
     import numpy as np
@@ -142,7 +148,7 @@ def _iter_frames_ffmpeg(
     cmd = [
         ffmpeg_bin(), "-v", "error", "-ss", f"{t_in:.3f}", "-i", source_path,
         "-t", f"{duration:.3f}", "-an",
-        "-vf", f"fps={SAMPLE_FPS},scale={aw}:{ah}",
+        "-vf", f"fps={fps},scale={aw}:{ah}",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-",
     ]
     frame_bytes = aw * ah * 3
@@ -154,7 +160,7 @@ def _iter_frames_ffmpeg(
             if len(buf) < frame_bytes:
                 break
             frame = np.frombuffer(buf, dtype=np.uint8).reshape(ah, aw, 3)
-            yield k / SAMPLE_FPS, frame, src_w / aw
+            yield k / fps, frame, src_w / aw
             k += 1
     finally:
         proc.stdout.close()
@@ -177,8 +183,34 @@ def _iter_frames_cv2(cv2, source_path: str, t_in: float, duration: float):
 # ---------------------------------------------------------------------------
 # targeting + virtual camera (pure functions, unit tested)
 # ---------------------------------------------------------------------------
+def mouth_energy(cv2, diff, face: Face, scale: float) -> float:
+    """Mean frame-to-frame change in the mouth area of a face (downscaled coords)."""
+    h, w = diff.shape[:2]
+    x0 = int(max(0, (face.cx - 0.32 * face.w) / scale))
+    x1 = int(min(w, (face.cx + 0.32 * face.w) / scale))
+    y0 = int(max(0, (face.cy + 0.12 * face.h) / scale))
+    y1 = int(min(h, (face.cy + 0.55 * face.h) / scale))
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return 0.0
+    return float(diff[y0:y1, x0:x1].mean())
+
+
+def active_speaker(faces: list[Face], speaking: bool) -> Face | None:
+    """The face that is clearly talking, among faces big enough to matter."""
+    if not speaking or len(faces) < 2:
+        return None
+    big = faces[0]
+    cands = sorted((f for f in faces if f.area >= 0.3 * big.area), key=lambda f: f.activity, reverse=True)
+    if len(cands) < 2:
+        return None
+    top, second = cands[0], cands[1]
+    if top.activity >= _MIN_ACTIVITY and top.activity >= _SPEAKER_MARGIN * max(second.activity, 0.1):
+        return top
+    return None
+
+
 def choose_target(
-    faces: list[Face], prev: tuple[float, float] | None, crop_w: float
+    faces: list[Face], prev: tuple[float, float] | None, crop_w: float, speaking: bool = False,
 ) -> tuple[float, float] | None:
     if not faces:
         return None
@@ -190,6 +222,9 @@ def choose_target(
             right = max(big.cx + big.w / 2, second.cx + second.w / 2)
             if right - left <= 0.85 * crop_w:  # both fit: frame the two-shot
                 return (left + right) / 2, (big.cy + second.cy) / 2
+    talker = active_speaker(faces, speaking)
+    if talker is not None:  # follow whoever is talking, not just the biggest face
+        return talker.cx, talker.cy
     if prev is None:
         return big.cx, big.cy
 
@@ -458,6 +493,7 @@ def reframe(
     mode: str = "auto",
     scene_cuts: list[float] | None = None,
     progress: ProgressFn | None = None,
+    speech: list[tuple[float, float]] | None = None,
 ) -> EditPlan:
     def log(msg: str) -> None:
         if progress:
@@ -496,12 +532,17 @@ def reframe(
     if detector is None:
         log("no face detector available, centred crop")
     else:
+        def speaking_at(t: float) -> bool:
+            if speech is None:
+                return True
+            return any(a - 0.2 <= t <= b + 0.2 for a, b in speech)
+
         def run(frames) -> None:
             nonlocal hits
             prev = None
             for t, frame, scale in frames:
                 faces = detect_faces(cv2, kind, detector, frame, scale)
-                tg = choose_target(faces, prev, cw)
+                tg = choose_target(faces, prev, cw, speaking_at(t))
                 if tg is not None:
                     hits += 1
                     prev = tg
@@ -509,8 +550,60 @@ def reframe(
                 raw.append(tg)
                 seen.append(faces)
 
+        def run_motion(frames) -> None:
+            """Detect faces at 2 fps, measure mouth movement at 6 fps in between,
+            so the camera can follow whoever is talking."""
+            nonlocal hits
+            prev = None
+            step = max(1, round(MOTION_FPS / SAMPLE_FPS))
+            pending = None  # [t, faces, energy sums, frame count, scale]
+            prev_gray = None
+
+            switch = {"cand": None, "n": 0, "since": -1e9}
+
+            def finalize(p):
+                nonlocal prev, hits
+                t, faces, sums, n, _ = p
+                for f, e in zip(faces, sums):
+                    f.activity = e / n if n else 0.0
+                tg = choose_target(faces, prev, cw, speaking_at(t))
+                # Speaker switches need two agreeing samples (~1s) and the camera
+                # holds each speaker at least _MIN_HOLD_S: no ping-ponging.
+                if tg is not None and prev is not None and abs(tg[0] - prev[0]) > 0.25 * cw:
+                    c = switch["cand"]
+                    same = c is not None and abs(c[0] - tg[0]) <= 0.15 * cw
+                    switch["cand"], switch["n"] = tg, (switch["n"] + 1 if same else 1)
+                    if switch["n"] < 2 or t - switch["since"] < _MIN_HOLD_S:
+                        tg = prev
+                    else:
+                        switch["since"], switch["cand"], switch["n"] = t, None, 0
+                elif tg is not None:
+                    switch["cand"], switch["n"] = None, 0
+                if tg is not None:
+                    hits += 1
+                    prev = tg
+                times.append(t)
+                raw.append(tg)
+                seen.append(faces)
+
+            for k, (t, frame, scale) in enumerate(frames):
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                if k % step == 0:
+                    if pending:
+                        finalize(pending)
+                    faces = detect_faces(cv2, kind, detector, frame, scale)
+                    pending = [t, faces, [0.0] * len(faces), 0, scale]
+                elif pending and prev_gray is not None and pending[1]:
+                    diff = cv2.absdiff(gray, prev_gray)
+                    for j, f in enumerate(pending[1]):
+                        pending[2][j] += mouth_energy(cv2, diff, f, pending[4])
+                    pending[3] += 1
+                prev_gray = gray
+            if pending:
+                finalize(pending)
+
         try:
-            run(_iter_frames_ffmpeg(source.path, plan.in_, duration, src_w, src_h))
+            run_motion(_iter_frames_ffmpeg(source.path, plan.in_, duration, src_w, src_h, fps=MOTION_FPS))
         except Exception as exc:  # noqa: BLE001 - fall back to cv2 seeking
             log(f"frame pipe failed ({exc}); using OpenCV seek sampling")
             times.clear(); raw.clear(); seen.clear(); hits = 0

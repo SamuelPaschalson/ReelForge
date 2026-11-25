@@ -7,6 +7,7 @@ import { gatedDownload, requireAccount, useAuth } from "../auth.js";
 import { fmtDuration } from "./ClipCard.jsx";
 import PlatformIcon from "./PlatformIcon.jsx";
 import VideoPlayer from "./VideoPlayer.jsx";
+import ClipEditor from "./ClipEditor.jsx";
 import { LanguageSelect } from "./Uploader.jsx";
 import { PlatformBadge, PublishStatus } from "../views/PublishingView.jsx";
 
@@ -25,6 +26,7 @@ export function clipTitle(clip) {
 
 const TABS = [
   ["details", "Details", <svg key="d" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>],
+  ["edit", "Edit", <svg key="e" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></svg>],
   ["publish", "Publish", <ShareIcon key="p" width="16" height="16" />],
 ];
 
@@ -352,7 +354,7 @@ export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) 
             </button>
           </div>
           <div className="px-5 pt-4">
-            <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line">
+            <div role="tablist" className="grid grid-cols-3 gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line">
               {TABS.map(([k, label, icon]) => (
                 <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                   className={`flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-extrabold tracking-tight transition ${tab === k ? "bg-white text-ink shadow-[0_4px_14px_-6px_rgba(15,11,30,0.35)] ring-1 ring-line" : "text-ink-500 hover:text-ink"}`}>
@@ -362,7 +364,7 @@ export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) 
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto p-5">
-            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} />}
+            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} />}
           </div>
         </div>
       </div>

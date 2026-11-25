@@ -87,6 +87,8 @@ function parseOptions(body, plan) {
     ...partsOptions(b, boolOf),
     watermark: typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) || null : null,
     instruction: typeof b.instruction === "string" ? b.instruction.trim().slice(0, 500) || null : null,
+    // Names/brands the speech model should spell right (comma separated).
+    vocabulary: typeof b.vocabulary === "string" ? b.vocabulary.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 300) || null : null,
   };
 }
 
@@ -279,7 +281,8 @@ const GUEST_OK = [
   /^\/events$/,
   /^\/projects$/,
   /^\/projects\/[^/]+$/,
-  /^\/projects\/[^/]+\/(cancel|retry|rerender|more)$/,
+  /^\/projects\/[^/]+\/(cancel|retry|rerender|more|source)$/,
+  /^\/projects\/[^/]+\/clips\/[^/]+\/(editor|edit)$/,
   /^\/projects\/[^/]+\/clips\/[^/]+\/(video|thumb)$/,
 ];
 app.use("/api", (req, res, next) => {
@@ -518,6 +521,80 @@ app.get("/api/watermark/logo/:id", wrap(async (req, res) => {
   if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
   res.set("Cache-Control", "private, max-age=86400");
   res.sendFile(file);
+}));
+
+// ---------------------------------------------------------------- clip editor
+// Trim a clip and fix caption words, then re-render just that clip. Edits are
+// stored next to the clip (clips/<id>.edits.json) and applied by the engine.
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf-8")); } catch { return null; } };
+
+function clipBounds(projectDir, clipId) {
+  const plan = readJson(path.join(projectDir, "clips", `${clipId}.plan.json`));
+  if (plan && Number.isFinite(plan.in) && Number.isFinite(plan.out)) return { start: plan.in, end: plan.out };
+  const cand = (readJson(path.join(projectDir, "candidates.json")) || []).find((c) => c.id === clipId && c.selected);
+  return cand ? { start: cand.start, end: cand.end } : null;
+}
+
+app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId } = req.params;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  const dir = path.join(PROJECTS_DIR, p.id);
+  const analysis = readJson(path.join(dir, "analysis.json"));
+  const bounds = clipBounds(dir, clipId);
+  if (!analysis || !bounds) throw new HttpError(409, "This clip can't be edited yet.");
+  const edits = readJson(path.join(dir, "clips", `${clipId}.edits.json`)) || {};
+  const start = Number.isFinite(edits.start) ? edits.start : bounds.start;
+  const end = Number.isFinite(edits.end) ? edits.end : bounds.end;
+  const duration = analysis.source?.duration || end;
+  const from = Math.max(0, Math.min(start, bounds.start) - 20);
+  const to = Math.min(duration, Math.max(end, bounds.end) + 20);
+  const words = (analysis.words || [])
+    .filter((w) => w.end > from && w.start < to)
+    .map((w) => ({ ms: String(Math.round(w.start * 1000)), start: w.start, end: w.end, text: w.text }));
+  res.json({ clipId, start, end, original: bounds, from, to, duration, words, overrides: edits.words || {}, edited: !!(edits.start || edits.words) });
+}));
+
+app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId } = req.params;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  if (jobs.isActive(p.id)) throw new HttpError(409, "This project is processing. Try again when it finishes.");
+  const dir = path.join(PROJECTS_DIR, p.id);
+  const analysis = readJson(path.join(dir, "analysis.json"));
+  if (!analysis || !clipBounds(dir, clipId)) throw new HttpError(409, "This clip can't be edited yet.");
+  const file = path.join(dir, "clips", `${clipId}.edits.json`);
+  const b = req.body || {};
+  if (b.reset) {
+    fs.rmSync(file, { force: true });
+  } else {
+    const start = Number(b.start);
+    const end = Number(b.end);
+    const duration = analysis.source?.duration || Infinity;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration + 0.01 || end - start < 3) {
+      throw new HttpError(400, "A clip needs to be at least 3 seconds long and inside the video.");
+    }
+    if (end - start > 600) throw new HttpError(400, "A clip can be up to 10 minutes long.");
+    const words = {};
+    for (const [k, v] of Object.entries(b.words && typeof b.words === "object" ? b.words : {}).slice(0, 1000)) {
+      if (/^\d{1,9}$/.test(k) && typeof v === "string") words[k] = v.replace(/[\u0000-\u001f{}\\]/g, "").trim().slice(0, 40);
+    }
+    fs.writeFileSync(file, JSON.stringify({ start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words }));
+  }
+  store.update(p.id, { rerenderClips: [clipId] });
+  store.resetForRun(p.id, "rerender");
+  jobs.enqueue(p.id);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// The original video, for previewing trims (owner only; supports seeking).
+app.get("/api/projects/:id/source", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const analysis = readJson(path.join(PROJECTS_DIR, p.id, "analysis.json"));
+  const file = analysis?.source?.path;
+  if (!file || !fs.existsSync(file)) throw new HttpError(404, "The original video isn't available any more.");
+  res.set("Cache-Control", "private, max-age=3600");
+  res.sendFile(path.resolve(file));
 }));
 
 // ---------------------------------------------------------------- clip files

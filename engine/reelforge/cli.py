@@ -150,6 +150,7 @@ def run(
     normalize: bool = typer.Option(None, "--normalize/--no-normalize", help="Loudness normalisation (default on)"),
     sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
     caption_y: float = typer.Option(None, "--caption-y", help="Caption height: 0 top .. 1 bottom (-1 = style default)"),
+    vocabulary: str = typer.Option(None, "--vocabulary", help="Names/brands to spell right, comma separated"),
     caption_anim: str = typer.Option(None, "--caption-anim", help="pop|bounce|flip|fade|karaoke|typewriter|none|style"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
@@ -182,6 +183,8 @@ def run(
                        denoise, trim, caption_lang, part_label, clean_meta,
                        _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
     _caption_place(cfg, caption_y, caption_anim)
+    if vocabulary:
+        cfg.vocabulary = vocabulary.strip()[:300] or None
     _apply_brand(cfg, brand_kit)
 
     from .pipeline import run_pipeline

@@ -26,6 +26,7 @@ from ..text import ends_sentence
 _PAUSE_BREAK_S = 0.6      # a pause this long always starts a new cue
 _BRIDGE_GAP_S = 0.4       # shorter gaps are bridged so captions don't flicker
 _MIN_CUE_S = 0.25
+CUE_LEAD_S = 0.06         # show each caption a hair early: perfectly on the sound reads as late
 _SAFE_X = 0.07            # horizontal safe margin (fraction of width) each side
 
 
@@ -93,6 +94,10 @@ def group_cues(words: list[Word], style: CaptionStyle) -> list[Cue]:
     for a, b in zip(cues, cues[1:]):  # never overlap after the min-duration bump
         if a.end > b.start:
             a.end = b.start
+    prev_end = 0.0
+    for c in cues:  # small lead-in, never before the previous caption ends
+        c.start = max(prev_end, c.start - CUE_LEAD_S, 0.0)
+        prev_end = c.end
     return cues
 
 

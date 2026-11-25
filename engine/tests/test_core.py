@@ -644,3 +644,58 @@ def test_extra_picks_never_reuse_an_existing_clip_id():
     taken = [ClipCandidate(id=f"clip_{i:02d}", start=i * 20, end=i * 20 + 10, duration=10, selected=True) for i in (1, 2, 4, 6, 7, 8)]
     extra = filler_candidates([], [SpeechSegment(start=0, end=400)], [], 400.0, taken, 2, Config())
     assert [c.id for c in extra] == ["clip_09", "clip_10"]
+
+
+# ------------------------------------------------------- caption sync + edits
+def test_tidy_words_trims_stretched_words_and_overlaps():
+    from reelforge.stages.transcribe import tidy_words
+
+    ws = tidy_words([Word(start=0.0, end=3.5, text="so"), Word(start=3.6, end=4.0, text="anyway"),
+                     Word(start=3.9, end=4.3, text="yes")])
+    assert ws[0].end <= 0.25 + 0.085 * 2 + 1e-6            # "so" no longer lasts 3.5s
+    assert ws[1].end <= ws[2].start and ws[2].start >= ws[1].end
+
+
+def test_captions_appear_slightly_early_but_never_overlap():
+    from reelforge.stages.caption import CUE_LEAD_S
+
+    cues = group_cues(words_from("Hello there. How are you?", start=1.0), get_style("clean_lower"))
+    assert abs(cues[0].start - (1.0 - CUE_LEAD_S)) < 1e-6
+    for a, b in zip(cues, cues[1:]):
+        assert b.start >= a.end
+
+
+def test_vocabulary_changes_the_transcript_cache_key():
+    from reelforge.stages.transcribe import model_tag
+
+    assert model_tag(Config(whisper_model="base")) == "faster-whisper/base"
+    assert model_tag(Config(whisper_model="base", vocabulary="ReelForge, Makiyejon")).startswith("faster-whisper/base+v")
+
+
+def test_word_edits_replace_and_remove_words(tmp_path):
+    from reelforge.pipeline import apply_word_edits, load_edits
+
+    words = [Word(start=1.0, end=1.3, text="tomatic"), Word(start=1.4, end=1.7, text="uh"), Word(start=1.8, end=2.0, text="live")]
+    out = apply_word_edits(words, {"1000": "automatic", "1400": ""})
+    assert [w.text for w in out] == ["automatic", "live"]
+    (tmp_path / "clip_01.edits.json").write_text('{"start": 2.5, "end": 9.0, "words": {"1000": "x"}}', encoding="utf-8")
+    assert load_edits(tmp_path, "clip_01")["end"] == 9.0 and load_edits(tmp_path, "clip_02") == {}
+
+
+# ------------------------------------------------------- active speaker
+def test_camera_follows_whoever_is_talking():
+    from reelforge.stages.reframe import active_speaker
+
+    quiet, talking = Face(400, 400, 200, 220, activity=0.4), Face(1500, 420, 190, 210, activity=4.0)
+    target = choose_target([quiet, talking], prev=(400, 400), crop_w=608, speaking=True)
+    assert target == (1500, 420)                                   # not the bigger, sticky face
+    assert choose_target([quiet, talking], prev=(400, 400), crop_w=608, speaking=False)[0] == 400
+    assert active_speaker([Face(400, 400, 200, 220, activity=2.0), Face(1500, 420, 190, 210, activity=2.1)], True) is None  # too close to call
+
+
+def test_word_edits_survive_small_timing_shifts():
+    from reelforge.pipeline import apply_word_edits
+
+    out = apply_word_edits([Word(start=1.03, end=1.3, text="tomatic")], {"1000": "automatic"})
+    assert out[0].text == "automatic"
+    assert apply_word_edits([Word(start=1.2, end=1.3, text="keep")], {"1000": "x"})[0].text == "keep"

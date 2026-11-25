@@ -59,6 +59,36 @@ def load_model(cfg: Config, log: ProgressFn):
     return model
 
 
+def model_tag(cfg: Config) -> str:
+    """Cache key for a transcript: the model, plus the vocabulary when one is set
+    (changing the vocabulary re-transcribes; otherwise the cache is reused)."""
+    import hashlib
+
+    tag = f"faster-whisper/{cfg.whisper_model}"
+    vocab = (cfg.vocabulary or "").strip()
+    if vocab:
+        tag += "+v" + hashlib.sha1(vocab.lower().encode()).hexdigest()[:8]
+    return tag
+
+
+def tidy_words(words: list[Word]) -> list[Word]:
+    """Fix the timing quirks that make captions feel out of sync: a word that
+    "lasts" through a long pause (Whisper stretches the last word of a phrase),
+    overlapping words, and zero-length words."""
+    out: list[Word] = []
+    for i, w in enumerate(words):
+        letters = sum(ch.isalnum() for ch in w.text) or 1
+        longest = min(1.4, 0.25 + 0.085 * letters)          # nobody says one word for 3 seconds
+        end = min(w.end, w.start + longest)
+        if i + 1 < len(words):
+            end = min(end, max(w.start + 0.05, words[i + 1].start))
+        start = max(w.start, out[-1].end if out else 0.0)
+        if end - start < 0.05:
+            end = start + 0.05
+        out.append(Word(start=round(start, 3), end=round(end, 3), text=w.text))
+    return out
+
+
 def beam_for(model_name: str) -> int:
     """Greedy for the fast tiers (big speed-up, tiny accuracy cost); beam search for the best tiers."""
     return 1 if model_name.split(".")[0] in {"tiny", "base"} else 3
@@ -98,6 +128,9 @@ def transcribe(
         beam_size=beam,
         condition_on_previous_text=False,  # avoids runaway repetition loops on long audio
     )
+    vocab = (cfg.vocabulary or "").strip()
+    if vocab:
+        common["hotwords"] = vocab[:300]   # bias toward names/brands the user listed
 
     def run(segments) -> list[Word]:
         out: list[Word] = []
@@ -130,6 +163,7 @@ def transcribe(
         segments, info = model.transcribe(audio, **common)
         words = run(segments)
     words.sort(key=lambda w: w.start)
+    words = tidy_words(words)
 
     sentences = segment_sentences(words)
     language = getattr(info, "language", None) or cfg.language
@@ -138,7 +172,7 @@ def transcribe(
     return Analysis(
         source=source,
         language=language,
-        model=f"faster-whisper/{cfg.whisper_model}",
+        model=model_tag(cfg),
         words=words,
         sentences=sentences,
     )
