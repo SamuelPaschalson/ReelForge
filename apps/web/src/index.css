@@ -61,7 +61,7 @@
   /* Full-width page container with generous, responsive gutters. */
   .wrap { @apply mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-10 2xl:px-14; }
 
-  /* Frosted glass everywhere — cards read as light panels over the warm canvas. */
+  /* Frosted glass everywhere: cards read as light panels over the warm canvas. */
   .card {
     @apply rounded-xl2 border border-white/60 bg-paper/70 shadow-soft backdrop-blur-md;
   }
@@ -220,3 +220,13 @@
 .spotlight-dark::after { background: radial-gradient(460px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.09), transparent 45%); }
 .spotlight:hover::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .spotlight::after { display: none; } }
+
+/* ---------------------------------------------------------------- caption preview animations */
+@keyframes rf-cap-pop { 0% { transform: scale(.75); opacity: 0; } 55% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes rf-cap-bounce { 0% { transform: scale(.6); opacity: 0; } 45% { transform: scale(1.18); opacity: 1; } 70% { transform: scale(.94); } 100% { transform: scale(1); } }
+@keyframes rf-cap-flip { 0% { transform: rotateX(75deg); opacity: 0; } 100% { transform: rotateX(0); opacity: 1; } }
+@keyframes rf-cap-fade { 0% { opacity: 0; } 100% { opacity: 1; } }
+.rf-cap-pop { animation: rf-cap-pop .32s cubic-bezier(.2,1.2,.4,1) both; }
+.rf-cap-bounce { animation: rf-cap-bounce .45s cubic-bezier(.2,1.4,.4,1) both; }
+.rf-cap-flip { animation: rf-cap-flip .35s ease-out both; transform-origin: 50% 100%; }
+.rf-cap-fade { animation: rf-cap-fade .35s ease both; }

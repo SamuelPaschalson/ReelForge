@@ -4,6 +4,7 @@ import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
+import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -150,6 +151,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [sfx, setSfx] = useState("off");
   const [capPlace, setCapPlace] = useState({ y: null, animation: null });
+  const [hoverStyle, setHoverStyle] = useState(null);
   const [burnCaptions, setBurnCaptions] = useState(true);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [instruction, setInstruction] = useState("");
@@ -277,7 +279,7 @@ export default function Uploader({ onCreated, preset = null }) {
     // key below ties the resumed submit to this one).
     if (!user) {
       setError(null);
-      requireAccount("Create a free account to generate your clips — your video keeps going right after.")
+      requireAccount("Create a free account to generate your clips. Your video keeps going right after.")
         .then(() => submitRef.current?.())
         .catch(() => {});
       return;
@@ -396,7 +398,7 @@ export default function Uploader({ onCreated, preset = null }) {
 
       {!hasInput && (
         <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
-          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to set up your clips — layout, captions, length and more.
+          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to set up your clips: layout, captions, length and more.
         </p>
       )}
 
@@ -546,9 +548,20 @@ export default function Uploader({ onCreated, preset = null }) {
         </Field>
         <Field label="Caption style">
           {STYLES.map(([id, label]) => (
-            <Chip key={id} active={captionStyle === id} onClick={() => setCaptionStyle(id)}>{label}</Chip>
+            <span key={id} onMouseEnter={() => setHoverStyle(id)} onMouseLeave={() => setHoverStyle(null)}>
+              <Chip active={captionStyle === id} onClick={() => { setCaptionStyle(id); setMore(true); }} title={STYLE_LOOKS[id]?.desc}>{label}</Chip>
+            </span>
           ))}
         </Field>
+        <div className="-mt-2 flex items-center gap-3 rounded-xl2 border border-line bg-cream-50 p-3">
+          <CaptionPreview styleId={hoverStyle || captionStyle} animation={capPlace.animation} y={capPlace.y} />
+          <p className="text-sm text-ink-600">
+            <b className="text-ink">{STYLE_LOOKS[hoverStyle || captionStyle]?.label}</b>
+            {hoverStyle && hoverStyle !== captionStyle ? <span className="text-ink-400"> (preview)</span> : null}
+            <br /><span className="text-ink-500">{STYLE_LOOKS[hoverStyle || captionStyle]?.desc}</span>
+            <br /><span className="text-xs text-ink-400">Hover a style to preview it. Fine-tune position and animation under Effects &amp; AI options.</span>
+          </p>
+        </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Framing">
             {FRAMING.map(([id, label, hint]) => (
@@ -583,7 +596,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />
             </div>
-            <CaptionPlacement value={capPlace} onChange={setCapPlace} />
+            <CaptionPlacement value={capPlace} onChange={setCapPlace} styleId={captionStyle} previewStyle={hoverStyle} captions={burnCaptions} />
             <div>
               <label className="label">Words to get right</label>
               <input className="input" maxLength={300} value={vocabulary} onChange={(e) => setVocabulary(e.target.value)}

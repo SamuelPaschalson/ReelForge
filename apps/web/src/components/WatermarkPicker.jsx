@@ -168,7 +168,7 @@ export default function WatermarkPicker({ value, onChange }) {
 
 // ---------------------------------------------------------------- sound effects
 // Plays a browser-synthesised preview that matches the engine's sounds.
-function playPreview(mode) {
+export function playPreview(mode) {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return;
   const ctx = new Ctx();

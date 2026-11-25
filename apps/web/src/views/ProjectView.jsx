@@ -9,6 +9,17 @@ import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
 import { LanguageSelect } from "../components/Uploader.jsx";
 import ConfirmAction from "../components/ConfirmAction.jsx";
 import CaptionPlacement from "../components/CaptionPlacement.jsx";
+import { STYLE_LOOKS } from "../components/CaptionPreview.jsx";
+import { playPreview } from "../components/WatermarkPicker.jsx";
+
+const EFFECT_HINTS = {
+  hook: "Animated title over the first seconds (written by AI).",
+  progress: "A thin bar along the bottom that fills as the clip plays.",
+  fade: "Soft picture and sound fade at the end, so clips never cut off abruptly.",
+  trim: "Starts on the first word and ends on the last. No awkward silence.",
+  noise: "Cleans hum, hiss and room noise from the voice.",
+  captions: "Burn captions into the video. Off gives a clean video plus a subtitle file.",
+};
 
 // Retry: gradient pill, the arrow turns on hover and spins while restarting.
 function RetryButton({ onClick, busy, disabled, big = false }) {
@@ -172,6 +183,7 @@ function RestylePanel({ project, onDone, workspace }) {
   const [sfx, setSfx] = useState(o.sfx || "off");
   const [burnCaptions, setBurnCaptions] = useState(o.burnCaptions !== false);
   const [capPlace, setCapPlace] = useState({ y: o.captionY ?? null, animation: o.captionAnimation ?? null });
+  const [hoverStyle, setHoverStyle] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
@@ -209,24 +221,30 @@ function RestylePanel({ project, onDone, workspace }) {
       </div>
       <div className="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         <div><p className="label">Aspect</p><div className="flex flex-wrap gap-2">{chips(ASPECTS.map((a) => [a, a]), aspect, setAspect)}</div></div>
-        <div><p className="label">Captions</p><div className="flex flex-wrap gap-2">{chips(STYLES, captionStyle, setCaptionStyle)}</div></div>
+        <div><p className="label">Captions</p><div className="flex flex-wrap gap-2" onMouseLeave={() => setHoverStyle(null)}>
+          {STYLES.map(([id, label]) => (
+            <button key={id} onClick={() => setCaptionStyle(id)} onMouseEnter={() => setHoverStyle(id)} title={STYLE_LOOKS[id]?.desc}
+              className={`chip ${captionStyle === id ? "chip-on" : "chip-off"}`}>{label}</button>
+          ))}
+        </div></div>
         <div><p className="label">Framing</p><div className="flex flex-wrap gap-2">{chips(FRAMING, reframe, setReframe)}</div></div>
         <div>
           <p className="label">Effects</p>
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => setHookTitle((v) => !v)} className={`chip ${hookTitle ? "chip-on" : "chip-off"}`}>Hook title</button>
-            <button onClick={() => setProgressBar((v) => !v)} className={`chip ${progressBar ? "chip-on" : "chip-off"}`}>Progress bar</button>
-            <button onClick={() => setFadeOut((v) => !v)} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`}>Fade out</button>
-            <button onClick={() => setTrimSilence((v) => !v)} className={`chip ${trimSilence ? "chip-on" : "chip-off"}`}>Trim dead air</button>
-            <button onClick={() => setDenoise((v) => !v)} className={`chip ${denoise ? "chip-on" : "chip-off"}`}>Reduce noise</button>
-            <button onClick={() => setBurnCaptions((v) => !v)} className={`chip ${burnCaptions ? "chip-on" : "chip-off"}`}>Captions</button>
+            <button onClick={() => setHookTitle((v) => !v)} className={`chip ${hookTitle ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.hook}>Hook title</button>
+            <button onClick={() => setProgressBar((v) => !v)} className={`chip ${progressBar ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.progress}>Progress bar</button>
+            <button onClick={() => setFadeOut((v) => !v)} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.fade}>Fade out</button>
+            <button onClick={() => setTrimSilence((v) => !v)} className={`chip ${trimSilence ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.trim}>Trim dead air</button>
+            <button onClick={() => setDenoise((v) => !v)} className={`chip ${denoise ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.noise}>Reduce noise</button>
+            <button onClick={() => setBurnCaptions((v) => !v)} className={`chip ${burnCaptions ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.captions}>Captions</button>
           </div>
         </div>
       </div>
-      <div className="mt-5"><CaptionPlacement value={capPlace} onChange={setCapPlace} /></div>
+      <div className="mt-5"><CaptionPlacement value={capPlace} onChange={setCapPlace} styleId={captionStyle} previewStyle={hoverStyle} captions={burnCaptions} /></div>
       <div className="mt-5">
         <p className="label">Sound effects</p>
-        <div className="flex flex-wrap gap-2">{chips([["off", "Off"], ["subtle", "Subtle"], ["punchy", "Punchy"]], sfx, setSfx)}</div>
+        <div className="flex flex-wrap gap-2">{chips([["off", "Off"], ["subtle", "Subtle"], ["punchy", "Punchy"]], sfx, (k) => { setSfx(k); if (k !== "off") playPreview(k); })}
+          <span className="self-center text-xs text-ink-400">Choosing one plays a sample.</span></div>
       </div>
       <div className="mt-5 max-w-sm">
         <p className="label">Caption language {workspace && !workspace.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}</p>
