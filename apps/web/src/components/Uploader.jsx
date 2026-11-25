@@ -6,6 +6,7 @@ import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } fro
 import CaptionPlacement from "./CaptionPlacement.jsx";
 import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
 import { pendingUpload } from "./CreateHero.jsx";
+import { normalizeLink } from "../linkUrl.js";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -200,7 +201,8 @@ export default function Uploader({ onCreated, preset = null }) {
     return null;
   }, [file, maxMb]);
 
-  const validUrl = /^https?:\/\/\S+\.\S+/i.test(url.trim());
+  const link = normalizeLink(url);
+  const validUrl = !!link;
   const { user } = useAuth();
   const allowedModels = user?.models || ["base"];
   const [kits, setKits] = useState([]);
@@ -318,7 +320,7 @@ export default function Uploader({ onCreated, preset = null }) {
     try {
       const { id } = await createProject({
         file: mode === "upload" ? file : null,
-        url: url.trim(),
+        url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
           denoise, trimSilence, captionLang: captionLang || null, cleanMetadata,

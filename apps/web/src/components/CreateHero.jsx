@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { navigate } from "../router.js";
 import { ArrowRight, LinkIcon, UploadIcon } from "./Icons.jsx";
+import { normalizeLink } from "../linkUrl.js";
 
 // Top of the workspace: paste a link or upload, plus one-tap tool shortcuts
 // that open the uploader already set up for that job.
@@ -24,12 +25,13 @@ const TOOLS = [
 export default function CreateHero() {
   const [url, setUrl] = useState("");
   const fileRef = useRef(null);
-  const valid = /^https?:\/\/\S+\.\S+/i.test(url.trim());
+  const link = normalizeLink(url);
+  const valid = !!link;
   const go = (tool) => {
     if (tool === "brand") return navigate("/brand");
     const q = new URLSearchParams();
     if (tool) q.set("tool", tool);
-    if (valid) q.set("url", url.trim());
+    if (valid) q.set("url", link);
     navigate(`/new${q.toString() ? `?${q}` : ""}`);
   };
 
