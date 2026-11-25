@@ -104,7 +104,12 @@ export default function ProjectView({ projectId, onNew, onBack, onSignIn }) {
             <h2 className="text-xl font-semibold">
               {project.clips.length} {project.clips.length === 1 ? "clip" : "clips"} ready
             </h2>
-            <span className="text-sm text-ink-400">Ranked by virality</span>
+            <div className="flex items-center gap-4 text-sm">
+              {project.transcriptUrl && (
+                <a href={project.transcriptUrl} className="font-medium text-clay-600 hover:underline">Download transcript</a>
+              )}
+              <span className="text-ink-400">Ranked by virality</span>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {project.clips.map((c, i) => <ClipCard key={c.id} clip={c} index={i} onOpen={setClip} />)}

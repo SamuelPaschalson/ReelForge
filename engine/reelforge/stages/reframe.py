@@ -28,7 +28,7 @@ ProgressFn = Callable[[str], None]
 
 SAMPLE_INTERVAL = 0.5     # seconds between face samples
 MAX_SAMPLES = 90
-HEAD_SCALE = 4.6          # crop height ≈ face height × this (head + shoulders)
+HEAD_SCALE = 3.8          # crop height ≈ face height × this (head + shoulders)
 FACE_Y = 0.40            # face sits this fraction from the panel top
 CLUSTER_GAP = 0.10       # new person when x-centers differ by > this × width
 MIN_PRESENCE = 0.15      # a person must appear in ≥ this fraction of detections
@@ -167,7 +167,8 @@ def _layout(people, src_w, src_h, out_w, out_h):
     ]
 
 
-def reframe(source: SourceMedia, plan: EditPlan, progress: ProgressFn | None = None) -> EditPlan:
+def reframe(source: SourceMedia, plan: EditPlan, progress: ProgressFn | None = None,
+            multi_speaker: bool = True) -> EditPlan:
     def log(msg):
         if progress:
             progress(msg)
@@ -214,6 +215,11 @@ def reframe(source: SourceMedia, plan: EditPlan, progress: ProgressFn | None = N
         plan.panels = [_centered_panel(src_w, src_h, out_w, out_h)]
         log("faces too scattered — centered crop")
         return plan
+
+    # Lower tiers get a single face-tracked crop; higher tiers get the split layout.
+    if not multi_speaker:
+        people = people[:1]
+        log("single-speaker crop (tier)")
 
     plan.panels = _layout(people, src_w, src_h, out_w, out_h)
     log(f"{len(people)} speaker panel(s) ({kind})")

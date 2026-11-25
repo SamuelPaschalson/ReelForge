@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { listProjects } from "../api.js";
+import { listProjects, deleteProject } from "../api.js";
 import StatusPill from "../components/StatusPill.jsx";
-import { PlusIcon, FilmIcon, ArrowRight, Spinner } from "../components/Icons.jsx";
+import { PlusIcon, FilmIcon, TrashIcon, ArrowRight, Spinner } from "../components/Icons.jsx";
 
 function timeAgo(ms) {
   const s = Math.floor((Date.now() - ms) / 1000);
@@ -37,32 +37,50 @@ function Cover({ cover, name }) {
   );
 }
 
-function ProjectRow({ p, onOpen }) {
+function ProjectRow({ p, onOpen, onDelete, deleting }) {
   return (
-    <button
-      onClick={() => onOpen(p.id)}
-      className="group flex w-full items-center gap-4 rounded-xl2 border border-line bg-paper p-3 pr-4 text-left shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-    >
-      <Cover cover={p.cover} name={p.name} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-ink">{p.name || "Untitled video"}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
-          <StatusPill status={p.status} />
-          <span>{p.nClips} {p.nClips === 1 ? "clip" : "clips"}</span>
-          <span className="text-ink-400">· {timeAgo(p.createdAt)}</span>
+    <div className="group flex items-center gap-4 rounded-xl2 border border-line bg-paper p-3 pr-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">
+      <button onClick={() => onOpen(p.id)} className="flex min-w-0 flex-1 items-center gap-4 text-left">
+        <Cover cover={p.cover} name={p.name} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-ink">{p.name || "Untitled video"}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+            <StatusPill status={p.status} />
+            <span>{p.nClips} {p.nClips === 1 ? "clip" : "clips"}</span>
+            <span className="text-ink-400">· {timeAgo(p.createdAt)}</span>
+          </div>
         </div>
-      </div>
-      <span className="shrink-0 text-ink-400 transition group-hover:translate-x-0.5 group-hover:text-clay">
-        <ArrowRight width="20" height="20" />
-      </span>
-    </button>
+      </button>
+      <button
+        onClick={() => onDelete(p)}
+        disabled={deleting}
+        title="Delete project"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-400 transition hover:bg-clay-100 hover:text-clay-600 disabled:opacity-50"
+      >
+        {deleting ? <Spinner width="16" height="16" /> : <TrashIcon width="18" height="18" />}
+      </button>
+    </div>
   );
 }
 
 export default function DashboardView({ onOpen, onNew }) {
   const [projects, setProjects] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const timer = useRef(null);
+
+  async function handleDelete(p) {
+    if (!window.confirm(`Delete "${p.name || "this project"}" and its clips? This can't be undone.`)) return;
+    setDeletingId(p.id);
+    try {
+      await deleteProject(p.id);
+      setProjects((ps) => (ps || []).filter((x) => x.id !== p.id));
+    } catch (e) {
+      window.alert(e.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -129,7 +147,9 @@ export default function DashboardView({ onOpen, onNew }) {
 
       {!failed && projects?.length > 0 && (
         <div className="grid gap-3">
-          {projects.map((p) => <ProjectRow key={p.id} p={p} onOpen={onOpen} />)}
+          {projects.map((p) => (
+            <ProjectRow key={p.id} p={p} onOpen={onOpen} onDelete={handleDelete} deleting={deletingId === p.id} />
+          ))}
         </div>
       )}
     </div>

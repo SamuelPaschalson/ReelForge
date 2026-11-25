@@ -31,6 +31,13 @@ export async function getProject(id) {
   return res.json();
 }
 
+export async function deleteProject(id) {
+  const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Could not delete project");
+  return data;
+}
+
 export async function listProjects() {
   const res = await fetch("/api/projects");
   if (!res.ok) throw new Error("Could not load projects");

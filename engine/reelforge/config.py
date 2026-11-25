@@ -100,6 +100,19 @@ class Config:
         return cfg
 
     @property
+    def tier(self) -> str:
+        """Model tier → distinct feature set (Flash < Pro < Max)."""
+        return {
+            "base": "flash", "tiny": "flash", "tiny.en": "flash",
+            "small": "pro",
+            "medium": "max", "large-v3": "max", "large": "max",
+        }.get(self.whisper_model, "flash")
+
+    @property
+    def multi_speaker(self) -> bool:
+        return self.tier in ("pro", "max")
+
+    @property
     def llm_enabled(self) -> bool:
         """True when the configured provider has a usable key."""
         if self.llm_provider == "claude":

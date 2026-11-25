@@ -205,6 +205,21 @@ export async function persistProject(p) {
   }
 }
 
+// Delete one project (cascades its clips) + its publishing jobs.
+export async function deleteProjectDb(id) {
+  if (!enabled) return;
+  await pool.query(`DELETE FROM publishing_jobs WHERE project_id=?`, [id]);
+  await pool.query(`DELETE FROM projects WHERE id=?`, [id]);
+}
+
+// Bulk cleanup: remove every project + clip + publishing job (keeps accounts).
+export async function clearAllProjects() {
+  if (!enabled) return 0;
+  await pool.query(`DELETE FROM publishing_jobs`);
+  const [r] = await pool.query(`DELETE FROM projects`);
+  return r.affectedRows;
+}
+
 // All of a user's rendered clips across projects (the assets library).
 export async function listUserClips(userId, limit = 300) {
   if (!enabled) return [];

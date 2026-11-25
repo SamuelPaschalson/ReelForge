@@ -31,6 +31,10 @@ export function getProject(id) {
   return projects.get(id);
 }
 
+export function removeProject(id) {
+  projects.delete(id);
+}
+
 export function listProjects() {
   return [...projects.values()].sort((a, b) => b.createdAt - a.createdAt);
 }

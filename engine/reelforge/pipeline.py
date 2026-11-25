@@ -168,12 +168,17 @@ def _render_clips(
             in_s, out_s = cand.start, cand.end
             if cfg.trim_silence:
                 in_s, out_s = _tighten_to_speech(cand.start, cand.end, analysis.speech_segments)
+            # Max tier also cleans audio automatically and exports at 1080p; the
+            # other tiers export 720p (much smaller files, the social default).
+            denoise = cfg.denoise or cfg.tier == "max"
+            res = "1080" if cfg.tier == "max" else "720"
             plan = build_plan(
                 cand, analysis.source.path, aspect=cfg.aspect,
                 caption_style_id=cfg.caption_style_id, normalize_audio=cfg.normalize_audio,
-                denoise=cfg.denoise, in_override=in_s, out_override=out_s,
+                denoise=denoise, res=res, in_override=in_s, out_override=out_s,
             )
-            reframe(analysis.source, plan, progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"))
+            reframe(analysis.source, plan, multi_speaker=cfg.multi_speaker,
+                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"))
 
             ass_path = clips_dir / f"{cand.id}.ass"
             build_ass(analysis.words, plan, style, ass_path)

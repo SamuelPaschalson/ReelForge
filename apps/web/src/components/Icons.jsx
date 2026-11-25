@@ -132,6 +132,11 @@ export const SendIcon = (p) => (
     <path d="M21 3 10.5 13.5M21 3l-6.5 18-4-8-8-4L21 3Z" />
   </svg>
 );
+export const TrashIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m2 0v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7m4 4v6m4-6v6" />
+  </svg>
+);
 export const GridIcon = (p) => (
   <svg {...base} width="20" height="20" {...p}>
     <rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" />

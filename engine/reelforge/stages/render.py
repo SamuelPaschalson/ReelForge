@@ -78,6 +78,12 @@ def render_clip(
 
     filter_complex, vmap, amap = _build_filter(plan, ass_path.name if ass_path else None)
 
+    # Smaller files: CRF quality target with a VBV ceiling. CRF keeps simple
+    # clips small; the ceiling caps dense scenes near the social-standard size.
+    if plan.out_h >= 1920:
+        crf, maxrate, bufsize = "22", "3200k", "6400k"
+    else:
+        crf, maxrate, bufsize = "24", "1500k", "3000k"
     cmd = [
         ffmpeg_bin(), "-y",
         "-ss", f"{plan.in_:.3f}",
@@ -85,13 +91,14 @@ def render_clip(
         "-t", f"{duration:.3f}",
         "-filter_complex", filter_complex,
         "-map", vmap, "-map", amap,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "160k",
+        "-c:v", "libx264", "-preset", "fast", "-crf", crf,
+        "-maxrate", maxrate, "-bufsize", bufsize,
+        "-profile:v", "high", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart", out_path.name,
     ]
 
-    log(f"ffmpeg compose {len(plan.panels) or 1} panel(s) -> {out_path.name}")
+    log(f"ffmpeg compose {len(plan.panels) or 1} panel(s) @ {plan.out_w}x{plan.out_h} crf{crf} -> {out_path.name}")
     proc = subprocess.run(cmd, cwd=str(out_path.parent), capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg render failed: {proc.stderr.strip()[-1000:]}")

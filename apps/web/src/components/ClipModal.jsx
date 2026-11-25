@@ -44,6 +44,11 @@ export default function ClipModal({ clip, projectId, onClose, onSignIn }) {
               Publish <ArrowRight width="16" height="16" />
             </button>
           </div>
+          {clip.captionsUrl && (
+            <a href={clip.captionsUrl} className="mt-2 block text-center text-xs font-medium text-ink-500 hover:text-clay">
+              Download captions (.srt)
+            </a>
+          )}
         </div>
       </div>
 

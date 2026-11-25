@@ -6,10 +6,11 @@ import cookieParser from "cookie-parser";
 import { nanoid } from "nanoid";
 import path from "node:path";
 
-import { UPLOADS_DIR } from "./src/paths.js";
-import { createProject, getProject, listProjects, STAGES } from "./src/store.js";
+import fs from "node:fs";
+import { UPLOADS_DIR, PROJECTS_DIR } from "./src/paths.js";
+import { createProject, getProject, listProjects, removeProject, STAGES } from "./src/store.js";
 import { runEngine, clipFile } from "./src/engine.js";
-import { initDb, persistProject, loadProject, loadRecent, updateUserFields, listUserClips } from "./src/db.js";
+import { initDb, persistProject, loadProject, loadRecent, updateUserFields, listUserClips, deleteProjectDb } from "./src/db.js";
 import { optionalAuth, authRequired, clampModel, publicUser } from "./src/auth.js";
 import authRouter from "./src/authRoutes.js";
 import adminRouter from "./src/adminRoutes.js";
@@ -49,6 +50,7 @@ function clipView(projectId, c) {
     videoUrl: `${base}/video`,
     thumbUrl: c.hasThumb ? `${base}/thumb` : null,
     downloadUrl: `${base}/download`,
+    captionsUrl: `${base}/captions`,
   };
 }
 
@@ -62,6 +64,7 @@ function projectView(p) {
     message: p.message,
     error: p.error,
     createdAt: p.createdAt,
+    transcriptUrl: fs.existsSync(path.join(PROJECTS_DIR, p.id, "transcript.srt")) ? `/api/projects/${p.id}/transcript` : null,
     clips: p.clips.map((c) => clipView(p.id, c)),
   };
 }
@@ -170,16 +173,40 @@ app.get("/api/projects/:id", async (req, res) => {
   res.json(projectView(p));
 });
 
+// Delete a project (DB rows + files on disk).
+app.delete("/api/projects/:id", authRequired, async (req, res) => {
+  const p = getProject(req.params.id) || (await loadProject(req.params.id));
+  if (!p) return res.status(404).json({ error: "Not found" });
+  if (p.userId && p.userId !== req.user.id && !isStaff(req.user)) {
+    return res.status(403).json({ error: "You can't delete this project." });
+  }
+  await deleteProjectDb(req.params.id);
+  removeProject(req.params.id);
+  if (/^[A-Za-z0-9_-]+$/.test(req.params.id)) {
+    try { fs.rmSync(path.join(PROJECTS_DIR, req.params.id), { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+  res.json({ ok: true });
+});
+
 function sendClip(req, res, ext, { download = false } = {}) {
   const file = clipFile(req.params.id, req.params.clipId, ext);
   if (!file) return res.status(404).json({ error: "Not found" });
-  if (download) return res.download(file, `${req.params.id}-${req.params.clipId}.mp4`);
+  if (download) return res.download(file, `${req.params.id}-${req.params.clipId}${ext}`);
   res.sendFile(file); // express handles Range requests for video seeking
 }
 
 app.get("/api/projects/:id/clips/:clipId/video", (req, res) => sendClip(req, res, ".mp4"));
 app.get("/api/projects/:id/clips/:clipId/thumb", (req, res) => sendClip(req, res, ".jpg"));
 app.get("/api/projects/:id/clips/:clipId/download", (req, res) => sendClip(req, res, ".mp4", { download: true }));
+app.get("/api/projects/:id/clips/:clipId/captions", (req, res) => sendClip(req, res, ".srt", { download: true }));
+
+// Full project transcript (SRT).
+app.get("/api/projects/:id/transcript", (req, res) => {
+  if (!/^[A-Za-z0-9_-]+$/.test(req.params.id)) return res.status(400).json({ error: "Bad id" });
+  const file = path.join(PROJECTS_DIR, req.params.id, "transcript.srt");
+  if (!fs.existsSync(file)) return res.status(404).json({ error: "Not found" });
+  res.download(file, `${req.params.id}-transcript.srt`);
+});
 
 await initDb();
 startScheduler(); // picks up scheduled publishing jobs (no-op without a DB)
