@@ -53,7 +53,7 @@ function ScoresDemo() {
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
             <div
-              className={`h-full origin-left animate-bar-grow rounded-full ${s > 50 ? "bg-gradient-to-r from-clay to-honey" : "bg-white/20"}`}
+              className={`h-full origin-left animate-bar-grow rounded-full ${s > 50 ? "bg-clay" : "bg-white/20"}`}
               style={{ width: `${s}%`, animationDelay: `${i * 150}ms` }}
             />
           </div>

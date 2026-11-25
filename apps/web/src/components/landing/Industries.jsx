@@ -13,7 +13,7 @@ export const INDUSTRIES = [
     pains: ["Hour-long episodes nobody has time to scrub", "Two or three people on camera, constantly switching"],
     wins: ["Debates, hot takes and stories surfaced automatically", "Two-shot framing when hosts share the screen", "Episode → 10 clips → scheduled across platforms"],
     preset: { captionStyle: "karaoke", aspect: "9:16", n: 10, reframe: "auto", instruction: "surprising opinions, funny stories and strong disagreements", progressBar: true },
-    hooks: ["WE WERE WRONG ABOUT THIS", "HE SAID WHAT?", "THE PART NOBODY CLIPS"], hue: "#C9C2FF", bg: "from-[#2B1A6E] to-[#120A35]",
+    hooks: ["WE WERE WRONG ABOUT THIS", "HE SAID WHAT?", "THE PART NOBODY CLIPS"], hue: "#C9C2FF", bg: "bg-[#2B1A6E]",
   },
   {
     id: "education", label: "Coaches & educators",
@@ -21,7 +21,7 @@ export const INDUSTRIES = [
     pains: ["Courses and lives full of gold nobody rewatches", "Long explanations that need a sharp opener"],
     wins: ["Frameworks and actionable tips pulled out as standalone lessons", "Hook titles that promise the takeaway", "Consistent branded captions + watermark"],
     preset: { captionStyle: "bold_center", aspect: "9:16", n: 8, reframe: "auto", instruction: "actionable tips, frameworks and clear step-by-step advice", progressBar: true },
-    hooks: ["THE 3-STEP FRAMEWORK", "STOP DOING THIS", "HERE'S THE FIX"], hue: "#FF7AB6", bg: "from-[#3A1450] to-[#170824]",
+    hooks: ["THE 3-STEP FRAMEWORK", "STOP DOING THIS", "HERE'S THE FIX"], hue: "#FF7AB6", bg: "bg-[#3A1450]",
   },
   {
     id: "agencies", label: "Marketing agencies",
@@ -29,7 +29,7 @@ export const INDUSTRIES = [
     pains: ["Every client wants daily shorts", "Editing hours eat the retainer margin"],
     wins: ["Batch a client's long-form into a month of posts", "Client handle as watermark, their caption style", "Connect each client's accounts and schedule"],
     preset: { captionStyle: "clean_lower", aspect: "9:16", n: 12, reframe: "auto", instruction: "customer wins, product benefits and quotable founder moments", progressBar: false },
-    hooks: ["HOW WE 3X'D DEMOS", "THE OFFER THAT WORKED", "FOUNDER STORY"], hue: "#FFB547", bg: "from-[#1E2266] to-[#0C0E2E]",
+    hooks: ["HOW WE 3X'D DEMOS", "THE OFFER THAT WORKED", "FOUNDER STORY"], hue: "#FFB547", bg: "bg-[#1E2266]",
   },
   {
     id: "churches", label: "Churches & ministries",
@@ -37,7 +37,7 @@ export const INDUSTRIES = [
     pains: ["Sermons are long, attention spans are short", "Small media teams, big volunteer turnover"],
     wins: ["Key scripture and moments of encouragement found for you", "Readable boxed subtitles for every age group", "Midweek posts scheduled in one sitting"],
     preset: { captionStyle: "boxed", aspect: "9:16", n: 6, reframe: "auto", instruction: "encouraging moments, key scripture and memorable illustrations", progressBar: false },
-    hooks: ["YOU ARE NOT FORGOTTEN", "WHAT FAITH REALLY MEANS", "A WORD FOR THIS WEEK"], hue: "#C9B8F0", bg: "from-[#251f38] to-[#110e1b]",
+    hooks: ["YOU ARE NOT FORGOTTEN", "WHAT FAITH REALLY MEANS", "A WORD FOR THIS WEEK"], hue: "#C9B8F0", bg: "bg-[#251f38]",
   },
   {
     id: "saas", label: "SaaS & webinars",
@@ -45,7 +45,7 @@ export const INDUSTRIES = [
     pains: ["Webinars die after the live session", "Screen shares wreck vertical crops"],
     wins: ["Customer pain points and product insights clipped automatically", "Screen recordings kept whole with blurred-fill framing", "Square 1:1 for LinkedIn feeds"],
     preset: { captionStyle: "clean_lower", aspect: "1:1", n: 8, reframe: "auto", instruction: "customer pain points, product insights and clear explanations", progressBar: true },
-    hooks: ["WHY TEAMS SWITCH", "THE METRIC THAT MATTERS", "LIVE DEMO MOMENT"], hue: "#8FB8F5", bg: "from-[#16233a] to-[#0b111c]",
+    hooks: ["WHY TEAMS SWITCH", "THE METRIC THAT MATTERS", "LIVE DEMO MOMENT"], hue: "#8FB8F5", bg: "bg-[#16233a]",
   },
   {
     id: "realestate", label: "Real estate",
@@ -53,7 +53,7 @@ export const INDUSTRIES = [
     pains: ["Market updates are long, buyers scroll fast", "No time to edit between showings"],
     wins: ["Market stats and buyer tips turned into short explainers", "4:5 for Instagram feed, 9:16 for Reels", "Weekly posting schedule set once"],
     preset: { captionStyle: "bold_center", aspect: "4:5", n: 6, reframe: "auto", instruction: "market updates, buyer and seller tips, neighbourhood highlights", progressBar: false },
-    hooks: ["RATES JUST CHANGED", "FIRST-TIME BUYER MISTAKE", "THIS STREET IS HOT"], hue: "#F0B28C", bg: "from-[#3a2418] to-[#1b110c]",
+    hooks: ["RATES JUST CHANGED", "FIRST-TIME BUYER MISTAKE", "THIS STREET IS HOT"], hue: "#F0B28C", bg: "bg-[#3a2418]",
   },
   {
     id: "fitness", label: "Fitness & sports",
@@ -61,7 +61,7 @@ export const INDUSTRIES = [
     pains: ["Movement makes static crops miss the action", "Great cues buried in long sessions"],
     wins: ["Face tracking that follows the coach as they move", "Karaoke captions for watch-without-sound viewers", "Daily posts from one recorded session"],
     preset: { captionStyle: "karaoke", aspect: "9:16", n: 10, reframe: "crop", instruction: "coaching cues, motivation and common form mistakes", progressBar: true },
-    hooks: ["FIX YOUR FORM", "ONE MORE REP", "THE MISTAKE EVERYONE MAKES"], hue: "#9EE0B8", bg: "from-[#143223] to-[#0a1811]",
+    hooks: ["FIX YOUR FORM", "ONE MORE REP", "THE MISTAKE EVERYONE MAKES"], hue: "#9EE0B8", bg: "bg-[#143223]",
   },
   {
     id: "media", label: "News & commentary",
@@ -69,7 +69,7 @@ export const INDUSTRIES = [
     pains: ["Speed matters more than polish", "Long shows, one headline moment"],
     wins: ["Headline-worthy quotes found in minutes", "Boxed subtitles readable over any footage", "Publish to every platform at once"],
     preset: { captionStyle: "boxed", aspect: "9:16", n: 8, reframe: "auto", instruction: "headline-worthy quotes, strong claims and breaking points", progressBar: false },
-    hooks: ["“THIS CHANGES EVERYTHING”", "THE KEY QUOTE", "WHAT THEY DIDN'T SAY"], hue: "#F29B8E", bg: "from-[#3a1a18] to-[#1b0c0b]",
+    hooks: ["“THIS CHANGES EVERYTHING”", "THE KEY QUOTE", "WHAT THEY DIDN'T SAY"], hue: "#F29B8E", bg: "bg-[#3a1a18]",
   },
 ];
 
@@ -78,7 +78,7 @@ function ClipMock({ hook, hue, bg, i }) {
   const words = hook.split(" ");
   const active = (t + i) % words.length;
   return (
-    <div className={`relative aspect-[9/16] overflow-hidden rounded-2xl bg-gradient-to-b ${bg} shadow-lift ring-1 ring-black/10 ${i === 1 ? "md:-translate-y-6" : ""}`}>
+    <div className={`relative aspect-[9/16] overflow-hidden rounded-2xl ${bg} shadow-lift ring-1 ring-black/10 ${i === 1 ? "md:-translate-y-6" : ""}`}>
       <div className="absolute inset-x-[10%] bottom-0"><Speaker hue={hue} className="w-full" /></div>
       <span className="absolute left-2 top-2 rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur">Score {94 - i * 4}</span>
       <p className="absolute inset-x-2 top-[26%] text-center font-hero text-[13px] font-extrabold leading-tight text-white [text-shadow:0_2px_0_rgba(0,0,0,0.7)]">

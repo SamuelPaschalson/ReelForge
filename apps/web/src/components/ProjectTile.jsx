@@ -101,7 +101,7 @@ export default function ProjectTile({ p, index = 0, onDeleted }) {
                 <span className="tabular-nums">{Math.round(p.progress || 0)}%</span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-white/20">
-                <div className="h-full rounded-full bg-gradient-to-r from-clay via-magenta to-honey transition-all duration-700" style={{ width: `${Math.max(3, p.progress || 0)}%` }} />
+                <div className="h-full rounded-full bg-clay transition-all duration-700" style={{ width: `${Math.max(3, p.progress || 0)}%` }} />
               </div>
             </div>
           )}

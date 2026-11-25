@@ -136,7 +136,7 @@ export default function BentoFooter() {
           {/* Back to top */}
           <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             className="group relative flex min-h-[140px] items-end justify-between overflow-hidden rounded-[1.75rem] p-6 text-left text-white transition duration-300 hover:shadow-[0_24px_60px_-20px_rgba(255,45,122,0.6)] lg:col-span-3"
-            style={{ backgroundImage: "linear-gradient(135deg, #6C47FF 0%, #B04BFF 55%, #FF2D7A 100%)" }}>
+            style={{ backgroundColor: "#6C47FF" }}>
             <span aria-hidden="true" className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full bg-white/15 blur-0 transition duration-500 group-hover:scale-125" />
             <span>
               <span className="block font-hero text-xl font-extrabold tracking-tight">Back to top</span>

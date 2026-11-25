@@ -78,7 +78,7 @@ function Hero() {
       <div className="wrap relative grid items-center gap-14 pt-14 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
         <div ref={textRef} className="text-center will-change-transform lg:text-left">
           <button onClick={() => scrollTo("features")} className="group inline-flex animate-fade-up items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-3 text-xs font-medium text-cream-100/80 transition hover:border-clay/50">
-            <span className="rounded-full bg-gradient-to-r from-magenta to-honey px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">New</span>
+            <span className="rounded-full bg-magenta px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">New</span>
             Auto-publish to YouTube, TikTok, Instagram &amp; Facebook
             <ArrowRight width="13" height="13" className="transition group-hover:translate-x-0.5" />
           </button>
@@ -157,11 +157,11 @@ function HowItWorks() {
       </div>
       <div className="relative mt-14 grid gap-6 md:grid-cols-4">
         <div className="pointer-events-none absolute left-[12%] right-[12%] top-8 hidden h-[3px] overflow-hidden rounded-full bg-line md:block">
-          <div ref={lineRef} className="h-full origin-left rounded-full bg-gradient-to-r from-clay via-magenta to-honey" style={{ transform: reducedMotion() ? "none" : "scaleX(0)" }} />
+          <div ref={lineRef} className="h-full origin-left rounded-full bg-clay" style={{ transform: reducedMotion() ? "none" : "scaleX(0)" }} />
         </div>
         {STEPS.map(({ Icon, title, body }, i) => (
           <Reveal key={title} delay={i * 120} variant="pop" className="relative text-center">
-            <span className={`relative mx-auto grid h-16 w-16 place-items-center rounded-2xl shadow-soft ring-1 transition-all duration-500 ${active >= i || reducedMotion() ? "bg-gradient-to-br from-clay to-magenta text-white ring-clay/30 shadow-clay" : "bg-paper text-clay ring-line"}`}>
+            <span className={`relative mx-auto grid h-16 w-16 place-items-center rounded-2xl shadow-soft ring-1 transition-all duration-500 ${active >= i || reducedMotion() ? "bg-clay text-white ring-clay/30 shadow-clay" : "bg-paper text-clay ring-line"}`}>
               <Icon width="26" height="26" />
               <span className="absolute -right-2 -top-2 grid h-6 w-6 place-items-center rounded-full bg-ink text-[11px] font-bold text-cream-50">{i + 1}</span>
             </span>
@@ -270,7 +270,7 @@ export default function LandingView({ onCreated }) {
       {/* The actual tool, overlapping the hero */}
       <section id="start" className="wrap relative z-10 -mt-28 scroll-mt-24">
         <div className="mx-auto max-w-3xl">
-          <div className="rounded-[1.9rem] bg-gradient-to-b from-clay/40 via-line to-line p-px shadow-[0_40px_80px_-40px_rgba(28,26,23,0.45)]">
+          <div className="rounded-[1.9rem] bg-line p-px shadow-[0_40px_80px_-40px_rgba(28,26,23,0.45)]">
             <div className="rounded-[1.85rem] bg-cream-50 p-2">
               {preset && (
                 <p className="mx-3 mb-1 mt-2 flex items-center gap-2 text-xs font-medium text-clay-600">

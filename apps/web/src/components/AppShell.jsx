@@ -55,6 +55,48 @@ function NavLink({ to, label, Icon, active, onClick, compact }) {
   );
 }
 
+// Credits included per plan each month (mirrors PLANS in apps/api/src/auth.js).
+const PLAN_CREDITS = { free: 150, creator: 1000, pro: 5000 };
+
+function AccountCard({ user, onNavigate }) {
+  const total = PLAN_CREDITS[user.plan] || 150;
+  const credits = Number(user.credits) || 0;
+  const pct = Math.max(0, Math.min(100, (credits / total) * 100));
+  const low = pct < 20;
+  return (
+    <div className="rounded-2xl border border-line bg-white p-3">
+      <div className="flex items-center gap-2.5">
+        <Avatar name={user.name} size={34} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold text-ink">{user.name}</p>
+          <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-ink-400">{user.planLabel} plan</p>
+        </div>
+        <button
+          onClick={async () => { onNavigate?.(); await logout(); navigate("/"); }}
+          title="Log out" aria-label="Log out"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-cream-100 hover:text-ink"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" /></svg>
+        </button>
+      </div>
+      <div className="mt-3">
+        <div className="flex items-baseline justify-between text-xs">
+          <span className="font-semibold text-ink-500">Credits</span>
+          <span className="tabular-nums"><b className="text-ink">{credits.toLocaleString()}</b><span className="text-ink-400"> / {total.toLocaleString()}</span></span>
+        </div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-cream-200">
+          <div className={`h-full rounded-full ${low ? "bg-magenta" : "bg-ink"}`} style={{ width: `${pct}%` }} />
+        </div>
+        {(low || user.plan === "free") && (
+          <a href="#/billing" onClick={onNavigate} className="mt-2 inline-block text-xs font-bold text-clay-600 hover:underline">
+            {low ? "Top up credits" : "Upgrade for more credits"}
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = false, onToggle }) {
   const isActive = (to) => path === to || (to === "/projects" && /^\/p\//.test(path));
   const adminPath = workspace?.adminPath || "admin";
@@ -127,21 +169,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
           <Tip>{user.name} · {user.credits?.toLocaleString?.() ?? user.credits} credits</Tip>
         </a>
       ) : (
-      <div className="flex items-center gap-3 rounded-xl border border-line bg-cream-50 p-2.5">
-        <Avatar name={user.name} size={38} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink">{user.name}</p>
-          <p className="truncate text-xs text-ink-400">{user.planLabel} · {user.credits?.toLocaleString?.() ?? user.credits} credits</p>
-        </div>
-        <button
-          onClick={async () => { onNavigate?.(); await logout(); navigate("/"); }}
-          title="Log out"
-          aria-label="Log out"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-magenta-100 hover:text-magenta"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" /></svg>
-        </button>
-      </div>
+      <AccountCard user={user} onNavigate={onNavigate} />
       )}
     </div>
   );

@@ -469,7 +469,7 @@ export default function Uploader({ onCreated, preset = null }) {
                   </p>
                   <div className="mt-3 flex gap-1" aria-hidden="true">
                     {Array.from({ length: Math.min(plan.n, 24) }, (_, i) => (
-                      <span key={i} className="grid h-7 flex-1 place-items-center rounded-md bg-gradient-to-br from-clay to-magenta text-[10px] font-extrabold text-white">{plan.n <= 12 ? i + 1 : ""}</span>
+                      <span key={i} className="grid h-7 flex-1 place-items-center rounded-md bg-clay text-[10px] font-extrabold text-white">{plan.n <= 12 ? i + 1 : ""}</span>
                     ))}
                   </div>
                   {suggestions.length > 0 && (

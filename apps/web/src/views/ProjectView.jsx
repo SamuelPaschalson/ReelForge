@@ -25,7 +25,7 @@ const EFFECT_HINTS = {
 function RetryButton({ onClick, busy, disabled, big = false }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-clay via-[#8b4dff] to-magenta font-bold text-white shadow-clay transition hover:shadow-[0_18px_40px_-14px_rgba(255,45,122,0.7)] active:scale-95 disabled:opacity-70 ${big ? "px-6 py-3 text-[15px]" : "px-5 py-2.5 text-sm"}`}>
+      className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-clay font-bold text-white shadow-clay transition hover:shadow-[0_18px_40px_-14px_rgba(255,45,122,0.7)] active:scale-95 disabled:opacity-70 ${big ? "px-6 py-3 text-[15px]" : "px-5 py-2.5 text-sm"}`}>
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-white/25 opacity-0 transition-all duration-700 group-hover:left-[110%] group-hover:opacity-100" />
       <RefreshIcon width={big ? 18 : 16} height={big ? 18 : 16} className={`transition-transform duration-500 ${busy ? "animate-spin" : "group-hover:-rotate-180"}`} />
       {busy ? "Restarting…" : "Try again"}
@@ -89,15 +89,8 @@ function Ring({ pct }) {
   return (
     <div className="relative h-28 w-28 shrink-0 sm:h-32 sm:w-32">
       <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-        <defs>
-          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#6C47FF" />
-            <stop offset="0.6" stopColor="#B04BFF" />
-            <stop offset="1" stopColor="#FF2D7A" />
-          </linearGradient>
-        </defs>
         <circle cx="50" cy="50" r={r} fill="none" stroke="#E2DEF0" strokeWidth="8" />
-        <circle cx="50" cy="50" r={r} fill="none" stroke="url(#ringGrad)" strokeWidth="8" strokeLinecap="round"
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#6C47FF" strokeWidth="8" strokeLinecap="round"
           strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.02, pct / 100))} className="transition-[stroke-dashoffset] duration-700 ease-out" />
       </svg>
       <span className="absolute inset-0 grid place-items-center font-display text-2xl font-bold tabular-nums sm:text-3xl">{pct}%</span>
@@ -365,7 +358,7 @@ export default function ProjectView({ projectId }) {
       {/* ------------------------------------------------ header */}
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-start gap-4">
-          <span className="hidden h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-clay to-magenta text-white shadow-clay sm:grid">
+          <span className="hidden h-14 w-14 shrink-0 place-items-center rounded-2xl bg-clay text-white shadow-clay sm:grid">
             <FilmIcon width="24" height="24" />
           </span>
           <div className="min-w-0">

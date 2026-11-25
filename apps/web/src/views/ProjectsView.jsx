@@ -94,8 +94,8 @@ export default function ProjectsView() {
               </div>
             </div>
             <div className="hidden justify-center gap-3 lg:flex" aria-hidden="true">
-              {["from-[#2B1A6E] to-[#120A35]", "from-[#3A1450] to-[#170824]", "from-[#1E2266] to-[#0C0E2E]"].map((bg, i) => (
-                <div key={bg} className={`aspect-[9/16] w-28 rounded-2xl bg-gradient-to-b ${bg} shadow-lift ring-1 ring-black/5 ${i === 1 ? "-translate-y-5" : ""}`}>
+              {["bg-[#2B1A6E]", "bg-[#3A1450]", "bg-[#1E2266]"].map((bg, i) => (
+                <div key={bg} className={`aspect-[9/16] w-28 rounded-2xl ${bg} shadow-lift ring-1 ring-black/5 ${i === 1 ? "-translate-y-5" : ""}`}>
                   <div className="mx-auto mt-[62%] h-1.5 w-3/5 rounded-full bg-white/70" />
                   <div className="mx-auto mt-1.5 h-1.5 w-2/5 rounded-full bg-honey" />
                 </div>

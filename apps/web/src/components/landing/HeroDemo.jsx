@@ -35,9 +35,9 @@ const SEGMENTS = [
 ];
 
 const CLIPS = [
-  { hue: "#C9C2FF", bg: "from-[#2B1A6E] to-[#120A35]", words: ["NOBODY", "TELLS", "YOU", "THIS", "PART", "ABOUT", "GROWTH"], score: 94, platform: "YouTube", icon: "youtube" },
-  { hue: "#FF7AB6", bg: "from-[#3A1450] to-[#170824]", words: ["THE", "FIRST", "THREE", "SECONDS", "DECIDE", "EVERYTHING"], score: 89, platform: "TikTok", icon: "tiktok" },
-  { hue: "#FFB547", bg: "from-[#1E2266] to-[#0C0E2E]", words: ["I", "WAS", "WRONG", "ABOUT", "CONSISTENCY", "FOR", "YEARS"], score: 86, platform: "Reels", icon: "instagram" },
+  { hue: "#C9C2FF", bg: "bg-[#2B1A6E]", words: ["NOBODY", "TELLS", "YOU", "THIS", "PART", "ABOUT", "GROWTH"], score: 94, platform: "YouTube", icon: "youtube" },
+  { hue: "#FF7AB6", bg: "bg-[#3A1450]", words: ["THE", "FIRST", "THREE", "SECONDS", "DECIDE", "EVERYTHING"], score: 89, platform: "TikTok", icon: "tiktok" },
+  { hue: "#FFB547", bg: "bg-[#1E2266]", words: ["I", "WAS", "WRONG", "ABOUT", "CONSISTENCY", "FOR", "YEARS"], score: 86, platform: "Reels", icon: "instagram" },
 ];
 
 function Karaoke({ words, tick }) {
@@ -136,7 +136,7 @@ export default function HeroDemo() {
             return (
               <div
                 key={c.platform}
-                className={`relative aspect-[9/16] overflow-hidden rounded-xl bg-gradient-to-b ${c.bg} ring-1 ring-white/10 transition-all duration-500 ${i < found ? "opacity-100" : "translate-y-3 opacity-30"}`}
+                className={`relative aspect-[9/16] overflow-hidden rounded-xl ${c.bg} ring-1 ring-white/10 transition-all duration-500 ${i < found ? "opacity-100" : "translate-y-3 opacity-30"}`}
               >
                 <div className="absolute inset-x-[8%] bottom-0"><Speaker hue={c.hue} className="w-full" /></div>
                 <span className="absolute left-1.5 top-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur">Score {c.score}</span>

@@ -2,12 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { logout, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 
+// A steady, flat colour per person (same name, same colour).
+const AVATAR_COLORS = ["#6C47FF", "#0F766E", "#C2410C", "#1D4ED8", "#BE185D", "#15803D", "#7C3AED", "#0B0720"];
+export function avatarColor(name = "") {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
 export function Avatar({ name = "", size = 36, className = "" }) {
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
   return (
     <span
       className={`inline-grid shrink-0 place-items-center rounded-full font-display font-bold text-white ${className}`}
-      style={{ width: size, height: size, fontSize: size * 0.38, backgroundImage: "linear-gradient(135deg,#6C47FF,#B04BFF 55%,#FF2D7A)" }}
+      style={{ width: size, height: size, fontSize: size * 0.38, backgroundColor: avatarColor(name) }}
       aria-hidden="true"
     >
       {initials}
@@ -79,7 +87,7 @@ export default function UserMenu({ user, dark = false }) {
           <button role="menuitem" className={item} onClick={() => go("/brand")}>Brand kit</button>
           <button role="menuitem" className={item} onClick={() => go("/analytics")}>Analytics</button>
           <button role="menuitem" className={item} onClick={() => go("/billing")}>
-            Plan & billing {user.plan === "free" && <span className="rounded-full bg-gradient-to-r from-magenta to-honey px-2 py-0.5 text-[10px] font-bold text-white">Upgrade</span>}
+            Plan & billing {user.plan === "free" && <span className="rounded-full bg-magenta px-2 py-0.5 text-[10px] font-bold text-white">Upgrade</span>}
           </button>
           <button role="menuitem" className={item} onClick={() => go("/settings")}>Account settings</button>
           {isStaff && (
