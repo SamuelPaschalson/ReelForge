@@ -23,7 +23,7 @@ import { PROJECTS_DIR } from "../paths.js";
 import { q } from "../db.js";
 import { accounts } from "./accounts.js";
 import { PublishError } from "./http.js";
-import youtube from "./youtube.js";
+import youtube, { isYouTubeShort } from "./youtube.js";
 import tiktok from "./tiktok.js";
 import meta from "./meta.js";
 
@@ -57,9 +57,8 @@ export function composeText(platform, { title, description, hashtags = [] }, cli
   const t = (title || clip.title || "").trim();
   const d = (description || "").trim();
   if (platform === "youtube") {
-    const vertical = !clip.aspect || clip.aspect === "9:16";
     let yt = t || "New clip";
-    if (vertical && !/#shorts/i.test(yt) && yt.length <= 92) yt = `${yt} #Shorts`;
+    if (isYouTubeShort(clip) && !/#shorts/i.test(yt) && yt.length <= 92) yt = `${yt} #Shorts`;
     return { title: yt.slice(0, 100), description: [d, tags.join(" ")].filter(Boolean).join("\n\n").slice(0, 4900) };
   }
   const caption = [t, d, tags.join(" ")].filter(Boolean).join("\n\n").slice(0, 2200);
@@ -289,7 +288,7 @@ class PublishService extends EventEmitter {
       file,
       size: fs.statSync(file).size,
       duration: j.duration,
-      text: composeText(j.platform, j, { title: j.clipTitle, aspect: j.aspect }),
+      text: composeText(j.platform, j, { title: j.clipTitle, aspect: j.aspect, duration: j.duration }),
       tokens: async () => accounts.tokens(account),
       accessToken: async () => {
         let tok = accounts.tokens(account);

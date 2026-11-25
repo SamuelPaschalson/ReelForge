@@ -1,6 +1,7 @@
 import { PlayIcon, DownloadIcon, GaugeIcon, ClockIcon } from "./Icons.jsx";
 import { withToken } from "../api.js";
 import { gatedDownload } from "../auth.js";
+import PlatformIcon from "./PlatformIcon.jsx";
 
 export function fmtDuration(s) {
   if (s == null) return "";
@@ -11,7 +12,29 @@ export function fmtDuration(s) {
 
 const ASPECT_CLASS = { "9:16": "aspect-[9/16]", "4:5": "aspect-[4/5]", "1:1": "aspect-square", "16:9": "aspect-video" };
 
-export default function ClipCard({ clip, index, onOpen }) {
+const PLATFORM_NAME = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", facebook: "Facebook" };
+
+// Small platform marks for where this clip has gone out.
+function PostedBadges({ posted }) {
+  if (!posted?.length) return null;
+  return (
+    <div className="absolute right-2.5 top-2.5 flex -space-x-1.5">
+      {posted.map((p) => {
+        const name = PLATFORM_NAME[p.platform] || p.platform;
+        const label = p.state === "posted" ? `Posted to ${name}` : p.state === "scheduled" ? `Scheduled on ${name}` : `Posting to ${name}…`;
+        const icon = <PlatformIcon platform={p.platform} size={22} title={label} className={`shadow ring-2 ring-black/30 ${p.state === "posted" ? "" : "opacity-60 grayscale-[40%]"}`} />;
+        return p.state === "posted" && p.url ? (
+          <a key={p.platform} href={p.url} target="_blank" rel="noreferrer" aria-label={label} onClick={(e) => e.stopPropagation()}
+            className="relative transition hover:z-10 hover:-translate-y-0.5">{icon}</a>
+        ) : (
+          <span key={p.platform} className="relative" aria-label={label}>{icon}</span>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function ClipCard({ clip, index, onOpen, posted }) {
   const score = clip.score != null ? Math.round(clip.score * 100) : null;
   return (
     <div
@@ -70,9 +93,11 @@ export default function ClipCard({ clip, index, onOpen }) {
         </div>
       </button>
 
+      <PostedBadges posted={posted} />
+
       <a
         href={withToken(clip.downloadUrl)}
-        className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur transition hover:bg-clay group-hover:opacity-100"
+        className={`absolute right-3 ${posted?.length ? "top-12" : "top-3"} grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur transition hover:bg-clay group-hover:opacity-100`}
         title="Download"
         onClick={(e) => { e.stopPropagation(); e.preventDefault(); gatedDownload(withToken(clip.downloadUrl)); }}
       >

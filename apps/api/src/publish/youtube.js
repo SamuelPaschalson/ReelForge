@@ -15,6 +15,14 @@ import fs from "node:fs/promises";
 import { config } from "../config.js";
 import { PublishError, request } from "./http.js";
 
+// YouTube treats vertical or square videos up to 3 minutes as Shorts; a 16:9
+// (or longer) clip is posted as a regular video.
+export function isYouTubeShort(clip = {}) {
+  const shape = !clip.aspect || ["9:16", "4:5", "1:1"].includes(clip.aspect);
+  return shape && !(Number(clip.duration) > 180);
+}
+
+
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/youtube/v3";
@@ -28,7 +36,7 @@ const withExpiry = (t) => ({ ...t, expires_at: Date.now() + (t.expires_in || 360
 
 export default {
   platform: "youtube",
-  label: "YouTube Shorts",
+  label: "YouTube",
   privacyOptions: ["public", "unlisted", "private"],
   defaultPrivacy: "private",
   setupHint: "Set YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET (Google Cloud → OAuth client, YouTube Data API v3 enabled).",
@@ -167,7 +175,7 @@ function done(videoId, job) {
   return {
     status: scheduled ? "scheduled_remote" : "published",
     remoteId: videoId,
-    url: `https://youtube.com/shorts/${videoId}`,
+    url: isYouTubeShort(job) ? `https://youtube.com/shorts/${videoId}` : `https://youtube.com/watch?v=${videoId}`,
     note: scheduled ? `YouTube will publish it at ${new Date(job.scheduleAt).toLocaleString()}` : null,
   };
 }

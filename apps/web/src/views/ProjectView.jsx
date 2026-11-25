@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, useLiveEvents, withToken } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
@@ -255,10 +255,26 @@ function RestylePanel({ project, onDone, workspace }) {
   );
 }
 
-function ClipGrid({ clips, onOpen }) {
+// clipId -> [{ platform, state: "posted" | "scheduled" | "posting", url }], one per platform.
+const LIVE_STATES = { published: "posted", scheduled_remote: "scheduled", scheduled: "scheduled", queued: "posting", uploading: "posting", processing: "posting", retrying: "posting" };
+const STATE_RANK = { posted: 3, scheduled: 2, posting: 1 };
+function postedByClip(jobs) {
+  const out = {};
+  for (const j of jobs || []) {
+    const state = LIVE_STATES[j.status];
+    if (!state || !j.clipId) continue;
+    const list = (out[j.clipId] ||= []);
+    const cur = list.find((x) => x.platform === j.platform);
+    if (!cur) list.push({ platform: j.platform, state, url: j.result?.url || null });
+    else if (STATE_RANK[state] > STATE_RANK[cur.state]) Object.assign(cur, { state, url: j.result?.url || cur.url });
+  }
+  return out;
+}
+
+function ClipGrid({ clips, onOpen, posted = {} }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-      {clips.map((c, i) => <ClipCard key={c.id} clip={c} index={i} onOpen={onOpen} />)}
+      {clips.map((c, i) => <ClipCard key={c.id} clip={c} index={i} onOpen={onOpen} posted={posted[c.id]} />)}
     </div>
   );
 }
@@ -293,10 +309,20 @@ export default function ProjectView({ projectId }) {
   }, [projectId]);
   useEffect(load, [load]);
 
+  // Where each clip has been posted (badges on the clip cards).
+  const [pubJobs, setPubJobs] = useState([]);
+  const loadPublished = useCallback(() => {
+    if (isGuest) return;
+    api.publishJobs(projectId).then((d) => setPubJobs(Array.isArray(d) ? d : d?.jobs || [])).catch(() => {});
+  }, [projectId, isGuest]);
+  useEffect(loadPublished, [loadPublished]);
+  const posted = useMemo(() => postedByClip(pubJobs), [pubJobs]);
+
   const live = useLiveEvents({
     detail: (p) => p.id === projectId && setProject(p),
     removed: ({ id }) => id === projectId && navigate("/projects"),
-  }, { project: projectId });
+    publish: (j) => j.projectId === projectId && setPubJobs((list) => [j, ...list.filter((x) => x.id !== j.id)]),
+  }, { project: projectId, onOpen: loadPublished });
 
   const working = project && (project.status === "queued" || project.status === "running");
   const now = useNow(working);
@@ -459,7 +485,7 @@ export default function ProjectView({ projectId }) {
                   {clips.length} {partsMode ? (clips.length === 1 ? "part" : "parts") : clips.length === 1 ? "clip" : "clips"} ready so far
                   {project.totalClips ? <span className="ml-2 text-sm font-medium text-ink-400">of {project.totalClips}</span> : null}
                 </h2>
-                <ClipGrid clips={clips} onOpen={setOpenClip} />
+                <ClipGrid clips={clips} onOpen={setOpenClip} posted={posted} />
               </section>
             )}
           </div>
@@ -547,13 +573,14 @@ export default function ProjectView({ projectId }) {
               </button>
             </div>
           )}
-          <ClipGrid clips={clips} onOpen={setOpenClip} />
+          <ClipGrid clips={clips} onOpen={setOpenClip} posted={posted} />
         </section>
       )}
 
       <ClipModal
         clip={currentClip}
         projectId={project.id}
+        sourceTitle={project.source?.title || ""}
         onClose={() => setOpenClip(null)}
         onPrev={clipIndex > 0 ? () => setOpenClip(clips[clipIndex - 1]) : null}
         onNext={clipIndex >= 0 && clipIndex < clips.length - 1 ? () => setOpenClip(clips[clipIndex + 1]) : null}

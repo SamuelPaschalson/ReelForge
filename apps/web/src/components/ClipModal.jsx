@@ -6,6 +6,7 @@ import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
 import { gatedDownload, requireAccount, useAuth } from "../auth.js";
 import { fmtDuration } from "./ClipCard.jsx";
 import PlatformIcon from "./PlatformIcon.jsx";
+import { draftPost } from "../postDraft.js";
 import VideoPlayer from "./VideoPlayer.jsx";
 import ClipEditor from "./ClipEditor.jsx";
 import { LanguageSelect } from "./Uploader.jsx";
@@ -141,15 +142,16 @@ function Details({ clip, projectId }) {
   );
 }
 
-function PublishPanel({ clip, projectId }) {
+function PublishPanel({ clip, projectId, sourceTitle }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [selected, setSelected] = useState({});
-  const [title, setTitle] = useState(clip.title || "");
-  const [description, setDescription] = useState(clip.description || "");
-  const [hashtags, setHashtags] = useState((clip.hashtags || []).join(" "));
-  // YouTube keyword tags (comma-separated), seeded from the clip's hashtags.
-  const [ytTags, setYtTags] = useState((clip.hashtags || []).map((h) => h.replace(/^#/, "")).join(", "));
+  // Pre-filled from the AI's suggestions, or drafted from the clip itself.
+  const draft = useMemo(() => draftPost(clip, { sourceTitle, aspect: clip.aspect }), [clip, sourceTitle]);
+  const [title, setTitle] = useState(draft.title);
+  const [description, setDescription] = useState(draft.description);
+  const [hashtags, setHashtags] = useState(draft.hashtags.join(" "));
+  const [ytTags, setYtTags] = useState(draft.tags.join(", "));
   const [privacy, setPrivacy] = useState({ youtube: "private", tiktok: "SELF_ONLY" });
   const [tiktokMode, setTiktokMode] = useState("draft");
   const [when, setWhen] = useState("");
@@ -234,6 +236,10 @@ function PublishPanel({ clip, projectId }) {
           ))}
         </div>
       </div>
+      <p className="flex items-start gap-1.5 rounded-xl bg-cream-100 px-3 py-2 text-xs text-ink-500">
+        <InfoIcon width="14" height="14" className="mt-px shrink-0 text-clay" />
+        {draft.fromAi ? "Written by AI from this clip. Edit anything before you post." : "Drafted from what's said in this clip. Edit anything before you post."}
+      </p>
       <div>
         <label className="label">Title / hook</label>
         <input className="input" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -317,7 +323,7 @@ function GuestPublish() {
   );
 }
 
-export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) {
+export default function ClipModal({ clip, projectId, sourceTitle, onClose, onPrev, onNext }) {
   const [tab, setTab] = useState("details");
   const { isGuest } = useAuth();
 
@@ -382,7 +388,7 @@ export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) 
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto p-5">
-            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} />}
+            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} sourceTitle={sourceTitle} />}
           </div>
         </div>
       </div>
