@@ -186,6 +186,9 @@ function RestylePanel({ project, onDone, workspace }) {
     try {
       await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
       onDone();
+      // The progress card is at the top of the page: take the user there so the
+      // re-render is visibly happening (the panel itself closes).
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError(e.message);
     } finally {
@@ -230,7 +233,7 @@ function RestylePanel({ project, onDone, workspace }) {
         <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={workspace?.languages} disabled={workspace && !workspace.llm} />
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-        {error && <p className="mr-auto text-sm text-magenta">{error}</p>}
+        {error && <p role="alert" className="mr-auto w-full rounded-xl border border-magenta/30 bg-magenta-100 px-4 py-3 text-sm font-semibold text-magenta sm:w-auto">{error}</p>}
         <button onClick={onDone} className="btn-ghost">Close</button>
         <button onClick={go} disabled={!changed || busy} className="btn-primary px-5 py-2.5 text-sm">
           {busy ? <Spinner width="16" height="16" /> : <RefreshIcon width="16" height="16" />} Re-render clips
