@@ -20,68 +20,16 @@
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <style>
-      /* First-paint preloader — shown until React mounts, then faded out from
-         main.jsx. Inlined so it appears instantly, before any JS/CSS loads. */
-      #rf-preloader {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 22px;
-        background: #0B0720;
-        transition: opacity 0.5s ease;
-      }
-      #rf-preloader.rf-done {
-        opacity: 0;
-        pointer-events: none;
-      }
-      #rf-preloader .rf-logo {
-        width: 160px;
-        height: auto;
-        animation: rf-pulse 1.8s ease-in-out infinite;
-      }
-      #rf-preloader .rf-bar {
-        position: relative;
-        width: 180px;
-        height: 4px;
-        border-radius: 999px;
-        overflow: hidden;
-        background: rgba(255, 255, 255, 0.1);
-      }
-      #rf-preloader .rf-bar::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        height: 100%;
-        width: 40%;
-        border-radius: 999px;
-        background: linear-gradient(90deg, #6c47ff, #b04bff 55%, #ff2d7a);
-        animation: rf-slide 1.1s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-      }
-      @keyframes rf-pulse {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.72; transform: scale(0.97); }
-      }
-      @keyframes rf-slide {
-        0% { left: -40%; }
-        100% { left: 100%; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        #rf-preloader .rf-logo { animation: none; }
-        #rf-preloader .rf-bar::after { animation-duration: 2.4s; }
-      }
-    </style>
+    <link rel="stylesheet" href="/preloader.css" />
   </head>
   <body>
     <div id="root"></div>
     <div id="rf-preloader" role="status" aria-label="Loading ReelForge">
+      <div class="rf-stage" aria-hidden="true">
+        <div class="rf-wide"><span class="rf-wave"></span><span class="rf-head"></span></div>
+        <div class="rf-cards"><span class="rf-card"></span><span class="rf-card"></span><span class="rf-card"></span></div>
+      </div>
       <img class="rf-logo" src="/brand/logo-light.png" alt="ReelForge" />
-      <div class="rf-bar"></div>
     </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

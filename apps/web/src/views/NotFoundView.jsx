@@ -5,9 +5,9 @@ import { navigate } from "../router.js";
 
 // A timeline that "plays" into a missing clip: the page that didn't make the cut.
 const TRACKS = [
-  { label: "V1", color: "from-clay to-clay-500", blocks: [[0, 18], [19, 15], [52, 22], [75, 25]] },
-  { label: "T1", color: "from-magenta to-[#FF5C97]", blocks: [[2, 12], [21, 10], [54, 14], [78, 19]] },
-  { label: "A1", color: "from-honey to-[#FFC15C]", wave: true, blocks: [[0, 34], [52, 48]] },
+  { label: "V1", color: "bg-clay", blocks: [[0, 18], [19, 15], [52, 22], [75, 25]] },
+  { label: "T1", color: "bg-magenta", blocks: [[2, 12], [21, 10], [54, 14], [78, 19]] },
+  { label: "A1", color: "bg-honey", wave: true, blocks: [[0, 34], [52, 48]] },
 ];
 const GAP = [34, 18]; // where the playhead stops
 
@@ -42,7 +42,7 @@ function Timeline({ path }) {
             <div key={t.label} className="relative h-8 rounded-md bg-white/[0.04] sm:h-9">
               <span className="absolute -left-9 top-1/2 w-7 -translate-y-1/2 text-center font-mono text-[10px] font-bold text-cream-100/40">{t.label}</span>
               {t.blocks.map(([x, w]) => (
-                <span key={x} className={`absolute inset-y-0.5 overflow-hidden rounded-[5px] bg-gradient-to-r ${t.color}`} style={{ left: `${x}%`, width: `${w}%` }}>
+                <span key={x} className={`absolute inset-y-0.5 overflow-hidden rounded-[5px] ${t.color}`} style={{ left: `${x}%`, width: `${w}%` }}>
                   {t.wave && <Wave />}
                 </span>
               ))}
@@ -100,17 +100,17 @@ export default function NotFoundView({ path = "" }) {
         </p>
 
         <h1 className="mx-auto mt-6 flex animate-fade-up items-center justify-center gap-1 font-hero text-[clamp(6rem,22vw,15rem)] font-extrabold leading-[0.85] tracking-tighter" aria-label="404">
-          <span className="nf-digit bg-gradient-to-b from-white to-white/55 bg-clip-text text-transparent">4</span>
+          <span className="nf-digit text-white">4</span>
           {/* The 0 is a play button that won't play */}
           <span className="relative grid aspect-square w-[0.78em] place-items-center">
-            <span className="nf-ring absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,#6C47FF,#FF2D7A,#FFA41B,#6C47FF)] p-[0.075em]">
+            <span className="nf-ring absolute inset-0 rounded-full bg-clay p-[0.075em]">
               <span className="block h-full w-full rounded-full bg-night" />
             </span>
             <svg viewBox="0 0 24 24" className="relative w-[0.3em] translate-x-[0.03em] text-white" aria-hidden="true">
               <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" fill="currentColor" />
             </svg>
           </span>
-          <span className="nf-digit bg-gradient-to-b from-white to-white/55 bg-clip-text text-transparent [animation-delay:120ms]">4</span>
+          <span className="nf-digit text-white [animation-delay:120ms]">4</span>
         </h1>
 
         <h2 className="mt-6 animate-fade-up font-display text-3xl font-extrabold tracking-tight sm:text-5xl [animation-delay:80ms]">

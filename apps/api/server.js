@@ -78,6 +78,8 @@ function parseOptions(body, plan) {
     // Spoken-language for transcription (Whisper): null = auto-detect. Free.
     language: typeof b.language === "string" && /^[a-z]{2,3}$/.test(b.language) ? b.language : null,
     cleanMetadata: boolOf(b.cleanMetadata, true),
+    // Link downloads: max height fetched (smaller = faster, less disk).
+    quality: ["1080", "720", "480"].includes(String(b.quality)) ? String(b.quality) : "1080",
     burnCaptions: boolOf(b.burnCaptions, true),
     normalizeAudio: boolOf(b.normalizeAudio, true),
     sfx: ["off", "subtle", "punchy"].includes(b.sfx) ? b.sfx : "off",

@@ -4,6 +4,9 @@ import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
+import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
+import { pendingUpload } from "./CreateHero.jsx";
+import { normalizeLink } from "../linkUrl.js";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -120,11 +123,20 @@ function Toggle({ on, onChange, label, hint }) {
 
 const fmtSize = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
 
+// Download quality for links. Lower = smaller and faster (a 3 h talk is about
+// 2.4 GB at 1080p, 1.1 GB at 720p, 0.7 GB at 480p).
+const QUALITIES = [
+  ["1080", "1080p", "Sharpest clips. Largest download."],
+  ["720", "720p", "About half the download. Still sharp on phones."],
+  ["480", "480p", "Smallest and fastest. Clips look softer."],
+];
+
 export default function Uploader({ onCreated, preset = null }) {
   const health = useHealth();
   const [mode, setMode] = useState("upload");
   const [file, setFile] = useState(null);
   const [url, setUrl] = useState("");
+  const [quality, setQuality] = useState("1080");
   const [aspect, setAspect] = useState("9:16");
   const [captionStyle, setCaptionStyle] = useState("bold_center");
   const [model, setModel] = useState("base");
@@ -151,6 +163,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [sfx, setSfx] = useState("off");
   const [capPlace, setCapPlace] = useState({ y: null, animation: null });
+  const [hoverStyle, setHoverStyle] = useState(null);
   const [burnCaptions, setBurnCaptions] = useState(true);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [instruction, setInstruction] = useState("");
@@ -172,9 +185,12 @@ export default function Uploader({ onCreated, preset = null }) {
     if (preset.n) { setN(preset.n); setCustomN(!COUNTS.includes(preset.n)); }
     if (preset.reframe) setReframe(preset.reframe);
     if (preset.lengthMode) setLengthMode(preset.lengthMode);
+    if (preset.projectMode) setProjectMode(preset.projectMode);
+    if (preset.url) { setMode("link"); setUrl(preset.url); }
+    if (preset.sfx) setSfx(preset.sfx);
     if (preset.progressBar != null) setProgressBar(preset.progressBar);
     if (preset.instruction != null) setInstruction(preset.instruction);
-    setMore(true);
+    setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
 
   const maxMb = health?.limits?.maxUploadMb || 2048;
@@ -186,7 +202,8 @@ export default function Uploader({ onCreated, preset = null }) {
     return null;
   }, [file, maxMb]);
 
-  const validUrl = /^https?:\/\/\S+\.\S+/i.test(url.trim());
+  const link = normalizeLink(url);
+  const validUrl = !!link;
   const { user } = useAuth();
   const allowedModels = user?.models || ["base"];
   const [kits, setKits] = useState([]);
@@ -263,6 +280,16 @@ export default function Uploader({ onCreated, preset = null }) {
     setCustomSec(each % 60);
   };
 
+  // A video picked from the workspace's "Upload a video" button.
+  useEffect(() => {
+    if (pendingUpload.file) {
+      const f = pendingUpload.file;
+      pendingUpload.file = null;
+      setMode("upload");
+      pickFile(f);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   function pickFile(f) {
     setFile(f || null);
     setError(null);
@@ -278,7 +305,7 @@ export default function Uploader({ onCreated, preset = null }) {
     // key below ties the resumed submit to this one).
     if (!user) {
       setError(null);
-      requireAccount("Create a free account to generate your clips — your video keeps going right after.")
+      requireAccount("Create a free account to generate your clips. Your video keeps going right after.")
         .then(() => submitRef.current?.())
         .catch(() => {});
       return;
@@ -294,10 +321,11 @@ export default function Uploader({ onCreated, preset = null }) {
     try {
       const { id } = await createProject({
         file: mode === "upload" ? file : null,
-        url: url.trim(),
+        url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
           denoise, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : { mode: "clips", ...lengthBand }),
@@ -391,13 +419,22 @@ export default function Uploader({ onCreated, preset = null }) {
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-400 focus:outline-none"
             />
           </div>
-          <p className="mt-2 text-xs text-ink-400">The server downloads the video. Only use links you have the rights to.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-semibold text-ink-500">Download quality</span>
+            {QUALITIES.map(([q, label, hint]) => (
+              <button key={q} type="button" title={hint} onClick={() => setQuality(q)}
+                className={`chip ${quality === q ? "chip-on" : "chip-off"}`}>{label}</button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-ink-400">
+            {QUALITIES.find(([q]) => q === quality)?.[2]} Only use links you have the rights to.
+          </p>
         </div>
       )}
 
       {!hasInput && (
         <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
-          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to set up your clips — layout, captions, length and more.
+          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to set up your clips: layout, captions, length and more.
         </p>
       )}
 
@@ -454,7 +491,7 @@ export default function Uploader({ onCreated, preset = null }) {
                   </p>
                   <div className="mt-3 flex gap-1" aria-hidden="true">
                     {Array.from({ length: Math.min(plan.n, 24) }, (_, i) => (
-                      <span key={i} className="grid h-7 flex-1 place-items-center rounded-md bg-gradient-to-br from-clay to-magenta text-[10px] font-extrabold text-white">{plan.n <= 12 ? i + 1 : ""}</span>
+                      <span key={i} className="grid h-7 flex-1 place-items-center rounded-md bg-clay text-[10px] font-extrabold text-white">{plan.n <= 12 ? i + 1 : ""}</span>
                     ))}
                   </div>
                   {suggestions.length > 0 && (
@@ -547,9 +584,20 @@ export default function Uploader({ onCreated, preset = null }) {
         </Field>
         <Field label="Caption style">
           {STYLES.map(([id, label]) => (
-            <Chip key={id} active={captionStyle === id} onClick={() => setCaptionStyle(id)}>{label}</Chip>
+            <span key={id} onMouseEnter={() => setHoverStyle(id)} onMouseLeave={() => setHoverStyle(null)}>
+              <Chip active={captionStyle === id} onClick={() => { setCaptionStyle(id); setMore(true); }} title={STYLE_LOOKS[id]?.desc}>{label}</Chip>
+            </span>
           ))}
         </Field>
+        <div className="-mt-2 flex items-center gap-3 rounded-xl2 border border-line bg-cream-50 p-3">
+          <CaptionPreview styleId={hoverStyle || captionStyle} animation={capPlace.animation} y={capPlace.y} />
+          <p className="text-sm text-ink-600">
+            <b className="text-ink">{STYLE_LOOKS[hoverStyle || captionStyle]?.label}</b>
+            {hoverStyle && hoverStyle !== captionStyle ? <span className="text-ink-400"> (preview)</span> : null}
+            <br /><span className="text-ink-500">{STYLE_LOOKS[hoverStyle || captionStyle]?.desc}</span>
+            <br /><span className="text-xs text-ink-400">Hover a style to preview it. Fine-tune position and animation under Effects &amp; AI options.</span>
+          </p>
+        </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -561,7 +609,7 @@ export default function Uploader({ onCreated, preset = null }) {
           <div className={burnCaptions ? "" : "pointer-events-none opacity-50"}>
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">Subtitle language</p>
             <LanguageSelect value={speechLang} onChange={setSpeechLang} languages={health?.languages} className="w-full" />
-            <p className="mt-1.5 text-xs text-ink-400">Auto-detects the spoken language, or pick one. Generated directly in that language — no AI key needed.</p>
+            <p className="mt-1.5 text-xs text-ink-400">Detected automatically. Pick the spoken language if it gets it wrong.</p>
           </div>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
@@ -598,7 +646,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />
             </div>
-            <CaptionPlacement value={capPlace} onChange={setCapPlace} />
+            <CaptionPlacement value={capPlace} onChange={setCapPlace} styleId={captionStyle} previewStyle={hoverStyle} captions={burnCaptions} />
             <div>
               <label className="label">Words to get right</label>
               <input className="input" maxLength={300} value={vocabulary} onChange={(e) => setVocabulary(e.target.value)}

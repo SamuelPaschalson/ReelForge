@@ -69,7 +69,7 @@ export default function BillingView({ params }) {
           const featured = p.id === "creator";
           return (
             <div key={p.id} className={`relative flex flex-col rounded-xl3 p-7 transition ${featured ? "bg-night text-cream-50 shadow-lift ring-1 ring-clay/40" : "card"}`}>
-              {featured && <span className="absolute -top-3 left-7 rounded-full bg-gradient-to-r from-magenta to-honey px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">Most popular</span>}
+              {featured && <span className="absolute -top-3 left-7 rounded-full bg-magenta px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">Most popular</span>}
               <h2 className="font-display text-2xl font-bold">{p.label}</h2>
               <div className="mt-4 flex items-end gap-1.5">
                 <span className="font-hero text-5xl font-extrabold tracking-tight">{PRICE[p.id]}</span>

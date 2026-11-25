@@ -235,7 +235,7 @@ export default function VideoPlayer({
       )}
       {!playing && !waiting && (
         <button type="button" onClick={toggle} aria-label={ended ? "Replay" : "Play"}
-          className="absolute grid h-[72px] w-[72px] place-items-center rounded-full bg-gradient-to-br from-clay via-magenta to-honey text-white shadow-[0_18px_40px_-10px_rgba(255,45,122,0.75)] ring-4 ring-white/15 transition hover:scale-105 active:scale-95">
+          className="absolute grid h-[72px] w-[72px] place-items-center rounded-full bg-clay text-white shadow-[0_18px_40px_-10px_rgba(255,45,122,0.75)] ring-4 ring-white/15 transition hover:scale-105 active:scale-95">
           <Svg icon={ended ? I.replay : I.play} size={ended ? 30 : 34} />
         </button>
       )}
@@ -270,7 +270,7 @@ export default function VideoPlayer({
           <div className={`relative w-full overflow-hidden rounded-full bg-white/20 transition-[height] ${scrubbing || hover ? "h-[6px]" : "h-[4px]"}`}>
             <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${bufPct}%` }} />
             {hover && <div className="absolute inset-y-0 left-0 bg-white/25" style={{ width: `${hover.f * 100}%` }} />}
-            <div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-clay via-magenta to-honey" style={{ width: `${pct}%` }} />
+            <div className="absolute inset-y-0 left-0 rounded-full bg-clay" style={{ width: `${pct}%` }} />
           </div>
           <span
             className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_4px_rgba(255,45,122,0.35)] transition-transform ${scrubbing || hover ? "scale-100" : "scale-0 group-focus-visible/bar:scale-100"}`}

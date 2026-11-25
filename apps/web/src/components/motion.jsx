@@ -181,7 +181,7 @@ export function ScrollProgress() {
   }, []);
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[70] h-[3px]">
-      <div ref={ref} className="h-full origin-left bg-gradient-to-r from-clay via-magenta to-honey" style={{ transform: "scaleX(0)" }} />
+      <div ref={ref} className="h-full origin-left bg-clay" style={{ transform: "scaleX(0)" }} />
     </div>
   );
 }

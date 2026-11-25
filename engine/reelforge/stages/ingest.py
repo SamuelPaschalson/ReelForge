@@ -77,6 +77,7 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     base_opts = {
         "quiet": True,
         "no_warnings": True,
+        "noprogress": True,
         "noplaylist": True,
         "restrictfilenames": True,
         "socket_timeout": 30,
@@ -91,7 +92,20 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
         base_opts["ffmpeg_location"] = str(Path(ffmpeg_bin()).parent)
     except Exception:
         pass  # fall back to PATH
-    with yt_dlp.YoutubeDL(base_opts) as ydl:
+    opts = {
+        **base_opts,
+        "outtmpl": str(project_dir / "source.%(ext)s"),
+        "format": download_format(h),
+        "merge_output_format": "mp4",
+        "max_filesize": cfg.max_download_mb * 1024 * 1024,
+        # Plain HTTPS downloads in 10 MB ranges dodge YouTube's per-request
+        # throttling; fragments (HLS fallback) are fetched in parallel.
+        "http_chunk_size": 10 * 1024 * 1024,
+        "concurrent_fragment_downloads": 4,
+    }
+    # One metadata request: checks the link and resolves which streams will
+    # be fetched (and their sizes) before a single byte is downloaded.
+    with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     if info is None:
         raise RuntimeError("Could not read that link.")
@@ -105,29 +119,20 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
             f"That video is {duration / 3600:.1f} h; the limit is {cfg.max_source_s / 3600:.1f} h."
         )
 
-    last_pct = [-10]
+    # Progress covers video + audio as one bar; half-downloads of a stream we
+    # no longer pick are removed (they can be GBs).
+    parts = info.get("requested_formats") or [info]
+    sizes = [f.get("filesize") or f.get("filesize_approx") or 0 for f in parts]
+    total = sum(sizes) if all(sizes) else 0
+    if total > cfg.max_download_mb * 1024 * 1024:
+        raise ValueError(
+            f"That video is about {_fmt_bytes(total)} to download; the limit is "
+            f"{_fmt_bytes(cfg.max_download_mb * 1024 * 1024)}."
+        )
+    _drop_stale_partials(project_dir, {str(f.get("format_id")) for f in parts})
 
-    def hook(d: dict) -> None:
-        if d.get("status") != "downloading" or not progress:
-            return
-        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-        if total:
-            pct = int(100 * (d.get("downloaded_bytes") or 0) / total)
-            if pct >= last_pct[0] + 10:
-                last_pct[0] = pct
-                progress(f"download progress {pct}%")
-
-    opts = {
-        **base_opts,
-        "outtmpl": str(project_dir / "source.%(ext)s"),
-        "format": (
-            f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/"
-            f"b[height<={h}]/bv*+ba/b"
-        ),
-        "merge_output_format": "mp4",
-        "max_filesize": cfg.max_download_mb * 1024 * 1024,
-        "progress_hooks": [hook],
-    }
+    tracker = DownloadProgress(total, progress)
+    opts["progress_hooks"] = [tracker.hook]
     if progress:
         progress(f"downloading: {(info.get('title') or url)[:80]}")
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -145,6 +150,108 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     source.source_url = url
     source.title = info.get("title")
     return source
+
+
+def download_format(h: int) -> str:
+    """yt-dlp format choice: H.264 over plain HTTPS first.
+
+    YouTube also offers "Premium"/HLS (m3u8) streams at 2-3x the bitrate, cut
+    into thousands of fragments: a 3 h talk is 5.5 GB that way versus 2.2 GB
+    as one H.264 file, and slower per byte. H.264 also decodes fastest in the
+    rest of the pipeline. Anything else stays as a fallback.
+    """
+    http = "[protocol^=http]"
+    return (
+        f"bv*[height<={h}][vcodec^=avc1]{http}+ba[ext=m4a]{http}/"
+        f"bv*[height<={h}]{http}+ba{http}/"
+        f"b[height<={h}]{http}/"
+        f"bv*[height<={h}]+ba/b[height<={h}]/bv*+ba/b"
+    )
+
+
+def _drop_stale_partials(project_dir: Path, keep_ids: set[str]) -> None:
+    """Remove half-downloaded streams of a format we no longer pick (they can be GBs)."""
+    for p in project_dir.glob("source.*"):
+        if not (p.name.endswith(".part") or p.name.endswith(".ytdl") or ".part-Frag" in p.name):
+            continue
+        fid = p.name.split(".")[1] if p.name.count(".") >= 2 else ""
+        if fid.startswith("f") and fid[1:] in keep_ids:
+            continue  # same stream: yt-dlp resumes it
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def _fmt_bytes(n: float) -> str:
+    return f"{n / 1024 ** 3:.2f} GB" if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} MB"
+
+
+def _fmt_eta(s: float) -> str:
+    if s >= 3600:
+        return f"about {int(s // 3600)} h {int(s % 3600 // 60)} min left"
+    if s >= 90:
+        return f"about {round(s / 60)} min left"
+    return "less than a minute left"
+
+
+class DownloadProgress:
+    """One progress bar across the video and audio streams, with size, speed and ETA.
+
+    Emits `download progress P% <done> of <total>, <speed>, <eta>` at most every
+    2 s (or each whole percent change of 2+), so the UI never sits at 0% while
+    a big file is coming down.
+    """
+
+    def __init__(self, total: int, progress: ProgressFn | None, clock=None):
+        import time
+        self.total = total
+        self.progress = progress
+        self.clock = clock or time.monotonic
+        self.finished = 0  # bytes of streams already complete
+        self.current: dict[str, int] = {}
+        self.last_pct = -2
+        self.last_t = -1e9
+        self.samples: list[tuple[float, int]] = []  # (time, bytes) for a steady speed
+
+    def hook(self, d: dict) -> None:
+        name = d.get("filename") or d.get("tmpfilename") or ""
+        if d.get("status") == "finished":
+            self.finished += d.get("total_bytes") or d.get("downloaded_bytes") or self.current.get(name, 0)
+            self.current.pop(name, None)
+            return
+        if d.get("status") != "downloading" or not self.progress:
+            return
+        self.current[name] = d.get("downloaded_bytes") or 0
+        done = self.finished + sum(self.current.values())
+        total = self.total
+        if not total:  # sizes unknown up front: this stream's own estimate, or fragments
+            total = self.finished + (d.get("total_bytes") or d.get("total_bytes_estimate") or 0)
+        if total and done <= total:
+            pct = int(100 * done / total)
+        elif d.get("fragment_count"):
+            pct = int(100 * (d.get("fragment_index") or 0) / d["fragment_count"])
+        else:
+            pct = 0
+        now = self.clock()
+        # Speed over the last ~8 s: yt-dlp's own figure restarts with every
+        # 10 MB chunk and swings between KB/s and 10 MB/s.
+        self.samples.append((now, done))
+        while len(self.samples) > 2 and now - self.samples[1][0] >= 8:
+            self.samples.pop(0)
+        t0, b0 = self.samples[0]
+        speed = (done - b0) / (now - t0) if now - t0 >= 1 else None
+        if pct < self.last_pct + 2 and now - self.last_t < 2:
+            return
+        self.last_pct, self.last_t = pct, now
+        bits = []
+        if total:
+            bits.append(f"{_fmt_bytes(done)} of {_fmt_bytes(total)}")
+        if speed:
+            bits.append(f"{speed / 1024 ** 2:.1f} MB/s")
+            if total and total > done:
+                bits.append(_fmt_eta((total - done) / speed))
+        self.progress(f"download progress {min(pct, 99)}% " + ", ".join(bits))
 
 
 def _find_downloaded(project_dir: Path) -> Path | None:

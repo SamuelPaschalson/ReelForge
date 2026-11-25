@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, useLiveEvents } from "../api.js";
 import ProjectTile from "../components/ProjectTile.jsx";
+import CreateHero from "../components/CreateHero.jsx";
 import { PlusIcon, Spinner, FilmIcon } from "../components/Icons.jsx";
 
 // Project list kept live by the global SSE feed (statuses + progress update in place).
@@ -44,9 +45,10 @@ export default function ProjectsView() {
 
   return (
     <div className="wrap pb-20 pt-6 sm:pt-8">
+      <CreateHero />
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="page-title">Projects</h1>
+          <h1 className="font-display text-xl font-extrabold tracking-tight">Your projects</h1>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-500">
             {!live && projects && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-400"><Spinner width="12" height="12" /> Reconnecting…</span>}
             <span>{counts.all} project{counts.all === 1 ? "" : "s"}</span>
@@ -54,7 +56,6 @@ export default function ProjectsView() {
             {counts.active > 0 && <span className="font-semibold text-clay-600">{counts.active} processing now</span>}
           </p>
         </div>
-        <a href="#/new" className="btn-primary px-5 py-2.5 text-sm"><PlusIcon width="16" height="16" /> New project</a>
       </div>
       {all.length > 0 && (
         <div role="tablist" aria-label="Filter projects" className="mb-6 inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-white p-1 shadow-soft">
@@ -93,8 +94,8 @@ export default function ProjectsView() {
               </div>
             </div>
             <div className="hidden justify-center gap-3 lg:flex" aria-hidden="true">
-              {["from-[#2B1A6E] to-[#120A35]", "from-[#3A1450] to-[#170824]", "from-[#1E2266] to-[#0C0E2E]"].map((bg, i) => (
-                <div key={bg} className={`aspect-[9/16] w-28 rounded-2xl bg-gradient-to-b ${bg} shadow-lift ring-1 ring-black/5 ${i === 1 ? "-translate-y-5" : ""}`}>
+              {["bg-[#2B1A6E]", "bg-[#3A1450]", "bg-[#1E2266]"].map((bg, i) => (
+                <div key={bg} className={`aspect-[9/16] w-28 rounded-2xl ${bg} shadow-lift ring-1 ring-black/5 ${i === 1 ? "-translate-y-5" : ""}`}>
                   <div className="mx-auto mt-[62%] h-1.5 w-3/5 rounded-full bg-white/70" />
                   <div className="mx-auto mt-1.5 h-1.5 w-2/5 rounded-full bg-honey" />
                 </div>
