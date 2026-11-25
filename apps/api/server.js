@@ -932,8 +932,18 @@ app.put("/api/admin/settings", requireRole("superadmin"), wrap(async (req, res) 
 
 // ---------------------------------------------------------------- static web (production)
 if (fs.existsSync(path.join(WEB_DIST, "index.html"))) {
-  app.use(express.static(WEB_DIST, { index: false, maxAge: "1h" }));
-  app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(WEB_DIST, "index.html")));
+  // /podcast-clips -> podcast-clips.html; "/" is the app (hash routes after it).
+  app.use(express.static(WEB_DIST, { index: false, maxAge: "1h", extensions: ["html"] }));
+  const seoRoutes = new Set((() => {
+    try { return JSON.parse(fs.readFileSync(path.join(WEB_DIST, "seo-routes.json"), "utf-8")); } catch { return []; }
+  })());
+  const notFoundPage = path.join(WEB_DIST, "404.html");
+  app.get(/^\/(?!api\/).*/, (req, res) => {
+    const p = req.path.replace(/\/+$/, "") || "/";
+    if (p === "/" || seoRoutes.has(p) || !seoRoutes.size) return res.sendFile(path.join(WEB_DIST, p === "/" ? "index.html" : `${p.slice(1)}.html`), (err) => err && res.sendFile(path.join(WEB_DIST, "index.html")));
+    if (fs.existsSync(notFoundPage)) return res.status(404).sendFile(notFoundPage);
+    res.status(404).sendFile(path.join(WEB_DIST, "index.html"));
+  });
 }
 
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));

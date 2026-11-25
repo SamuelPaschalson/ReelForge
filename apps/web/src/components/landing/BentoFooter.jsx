@@ -28,9 +28,17 @@ const COLUMNS = [
     ["Channels", "#/accounts", "route"],
     ["Brand kit", "#/brand", "route"],
   ]],
+  ["Tools", [
+    ["Podcast clips", "/podcast-clips", "route"],
+    ["YouTube Shorts maker", "/youtube-shorts-maker", "route"],
+    ["TikTok clip maker", "/tiktok-clip-maker", "route"],
+    ["Sermon clips", "/sermon-clips", "route"],
+    ["Auto captions", "/auto-captions", "route"],
+    ["All features", "/features", "route"],
+  ]],
   ["Legal", [
-    ["Privacy Policy", "#/privacy", "route"],
-    ["Terms of Service", "#/terms", "route"],
+    ["Privacy Policy", "/privacy", "route"],
+    ["Terms of Service", "/terms", "route"],
     ["Cookie settings", null, "cookies"],
   ]],
 ];
@@ -92,7 +100,7 @@ export default function BentoFooter() {
 
           {/* Link columns */}
           <Tile className="lg:col-span-7">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4">
               {COLUMNS.map(([title, links]) => (
                 <nav key={title} aria-label={title}>
                   <Kicker>{title}</Kicker>
@@ -158,8 +166,8 @@ export default function BentoFooter() {
         <div className="mt-2 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-cream-100/45 sm:flex-row">
           <p>© {new Date().getFullYear()} ReelForge. All rights reserved.</p>
           <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-semibold">
-            <a href="#/privacy" className="transition hover:text-cream-50">Privacy</a>
-            <a href="#/terms" className="transition hover:text-cream-50">Terms</a>
+            <a href="/privacy" className="transition hover:text-cream-50">Privacy</a>
+            <a href="/terms" className="transition hover:text-cream-50">Terms</a>
             <button type="button" onClick={openCookieSettings} className="transition hover:text-cream-50">Cookie settings</button>
           </nav>
         </div>

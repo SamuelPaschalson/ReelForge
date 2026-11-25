@@ -159,6 +159,8 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
   const [error, setError] = useState(null);
   const keyRef = useRef(null);
   const postsRef = useRef(null);
+  const hideKey = `rf_posts_hidden_${projectId}_${clip.id}`;
+  const [hiddenAt, setHiddenAt] = useState(() => Number(localStorage.getItem(hideKey)) || 0);
 
   useEffect(() => {
     api.accounts().then((d) => {
@@ -224,11 +226,19 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
 
   const posted = jobs.filter((j) => j.status === "published");
   const inFlight = jobs.filter((j) => !["published", "failed", "canceled"].includes(j.status));
+  // Dismissed until something changes (a new post, or a status update).
+  const latest = Math.max(0, ...jobs.map((j) => j.updatedAt || j.createdAt || 0));
+  const showPosts = jobs.length > 0 && latest > hiddenAt;
   return (
     <div className="space-y-4 text-sm">
-      {jobs.length > 0 && (
-        <div ref={postsRef} className="scroll-mt-4 rounded-2xl border border-line bg-cream-50 p-3">
-          <p className="mb-2 font-display text-sm font-bold text-ink">
+      {showPosts && (
+        <div ref={postsRef} className="relative scroll-mt-4 rounded-2xl border border-line bg-cream-50 p-3">
+          <button type="button" aria-label="Dismiss" title="Dismiss"
+            onClick={() => { localStorage.setItem(hideKey, String(latest)); setHiddenAt(latest); }}
+            className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full text-ink-400 transition hover:bg-cream-200 hover:text-ink">
+            <XIcon width="14" height="14" />
+          </button>
+          <p className="mb-2 pr-8 font-display text-sm font-bold text-ink">
             {inFlight.length ? "Posting now…" : posted.length ? `Posted to ${posted.length} channel${posted.length === 1 ? "" : "s"}` : "This clip's posts"}
           </p>
           <ul className="space-y-2">

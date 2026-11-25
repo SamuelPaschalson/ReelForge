@@ -107,7 +107,7 @@ const PRIVACY = [
 
 const TERMS = [
   ["agreement", "Agreement", (
-    <p>These Terms of Service ("Terms") are an agreement between you and {ENTITY} for your use of ReelForge (the "Service"). By using the Service you agree to these Terms and to our <a href="#/privacy" className="font-semibold text-clay-600 hover:underline">Privacy Policy</a>. If you use ReelForge for an organization, you confirm you're authorized to accept these Terms for it.</p>
+    <p>These Terms of Service ("Terms") are an agreement between you and {ENTITY} for your use of ReelForge (the "Service"). By using the Service you agree to these Terms and to our <a href="/privacy" className="font-semibold text-clay-600 hover:underline">Privacy Policy</a>. If you use ReelForge for an organization, you confirm you're authorized to accept these Terms for it.</p>
   )],
   ["account", "Your account", (
     <ul>
@@ -213,8 +213,8 @@ export default function LegalView({ doc = "privacy" }) {
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_80%_at_15%_0%,rgba(108,71,255,0.4),transparent_70%),radial-gradient(40%_60%_at_95%_20%,rgba(255,45,122,0.22),transparent_70%)]" />
         <div className="wrap relative py-14 sm:py-20">
           <div className="inline-flex rounded-full border border-white/15 bg-white/5 p-1 text-sm font-bold">
-            <a href="#/privacy" className={`rounded-full px-4 py-1.5 transition ${isPrivacy ? "bg-white text-ink" : "text-cream-100/70 hover:text-cream-50"}`}>Privacy</a>
-            <a href="#/terms" className={`rounded-full px-4 py-1.5 transition ${!isPrivacy ? "bg-white text-ink" : "text-cream-100/70 hover:text-cream-50"}`}>Terms</a>
+            <a href="/privacy" className={`rounded-full px-4 py-1.5 transition ${isPrivacy ? "bg-white text-ink" : "text-cream-100/70 hover:text-cream-50"}`}>Privacy</a>
+            <a href="/terms" className={`rounded-full px-4 py-1.5 transition ${!isPrivacy ? "bg-white text-ink" : "text-cream-100/70 hover:text-cream-50"}`}>Terms</a>
           </div>
           <h1 className="mt-6 font-hero text-4xl font-extrabold tracking-tight text-cream-50 sm:text-6xl">{isPrivacy ? "Privacy Policy" : "Terms of Service"}</h1>
           <p className="mt-4 max-w-2xl text-cream-100/70">

@@ -35,8 +35,11 @@ import { navigate } from "./router.js";
 //   #/settings      account settings   (signed in)
 //   #/<ADMIN_PATH>  admin login + portal (secret path from apps/api/.env)
 
+// Public pages also live at real paths (/privacy, /terms) for search engines.
+const PATH_ROUTES = new Set(["/privacy", "/terms"]);
 function parseHash() {
-  const raw = window.location.hash.replace(/^#/, "") || "/";
+  const plain = window.location.pathname.replace(/\.html$/, "").replace(/\/+$/, "");
+  const raw = window.location.hash.replace(/^#/, "") || (PATH_ROUTES.has(plain) ? plain : "/");
   const [pathPart, query = ""] = raw.split("?");
   return { path: pathPart || "/", params: new URLSearchParams(query) };
 }
@@ -307,8 +310,8 @@ export default function App() {
             <Logo size={24} onClick={() => navigate("/")} />
             <p className="text-center">© {new Date().getFullYear()} ReelForge. All rights reserved.</p>
             <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-semibold text-ink-500">
-              <a href="#/privacy" className="underline-offset-4 hover:text-ink hover:underline">Privacy</a>
-              <a href="#/terms" className="underline-offset-4 hover:text-ink hover:underline">Terms</a>
+              <a href="/privacy" className="underline-offset-4 hover:text-ink hover:underline">Privacy</a>
+              <a href="/terms" className="underline-offset-4 hover:text-ink hover:underline">Terms</a>
               <button type="button" onClick={openCookieSettings} className="underline-offset-4 hover:text-ink hover:underline">Cookie settings</button>
             </nav>
           </div>
