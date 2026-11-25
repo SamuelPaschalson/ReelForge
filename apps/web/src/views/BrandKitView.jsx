@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { useTick } from "../components/landing/HeroDemo.jsx";
-import { CheckIcon, PlusIcon, Spinner, TrashIcon, EyeIcon } from "../components/Icons.jsx";
+import { CheckIcon, PlusIcon, Spinner, TrashIcon, EyeIcon, ChevronDown, LockIcon } from "../components/Icons.jsx";
 import WatermarkPicker, { DEFAULT_WATERMARK, watermarkPayload } from "../components/WatermarkPicker.jsx";
 import OverlaysEditor, { EMPTY_OVERLAYS, OverlayPreview } from "../components/OverlaysEditor.jsx";
 import { useAuth } from "../auth.js";
@@ -153,6 +153,37 @@ function ColorPick({ value, onChange }) {
   );
 }
 
+// A section of the kit editor that opens and closes; closed, it shows a
+// one-line summary of its settings so nothing is hidden by surprise.
+export function Section({ title, badge, hint, summary, open, onToggle, children }) {
+  return (
+    <div className={`rounded-2xl border bg-white transition ${open ? "border-clay/30 shadow-soft" : "border-line hover:border-clay/30"}`}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-4 text-left sm:px-5">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 font-display text-[15px] font-bold text-ink">{title}{badge}</span>
+          <span className="mt-1 flex min-h-[18px] items-center gap-1.5 truncate text-xs text-ink-400">{open ? hint : summary}</span>
+        </span>
+        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition ${open ? "bg-clay-100 text-clay-600" : "bg-cream-100 text-ink-400"}`}>
+          <ChevronDown width="16" height="16" className={`transition duration-300 ${open ? "rotate-180" : ""}`} />
+        </span>
+      </button>
+      <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+        <div className="overflow-hidden">
+          <div className="space-y-6 border-t border-line px-4 pb-6 pt-5 sm:px-5">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const Dot = ({ c }) => (
+  <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-line"
+    style={isNone(c) ? { backgroundImage: "linear-gradient(135deg, #fff 45%, #FF2D7A 45% 55%, #fff 55%)" } : { background: c }} />
+);
+const WM_LABEL = { none: "No watermark", reelforge: "ReelForge logo", logo: "Your logo", text: "Text" };
+const SIZE_LABEL = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
+const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : "");
+
 function Toggle({ on, onChange, label }) {
   return (
     <button type="button" onClick={() => onChange(!on)} className="flex items-center gap-2.5 text-sm font-semibold text-ink-600">
@@ -173,6 +204,14 @@ export default function BrandKitView() {
   const [cfg, setCfg] = useState(EMPTY);
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [overlays, setOverlays] = useState(EMPTY_OVERLAYS);
+  const [openSec, setOpenSec] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("rf_bk_sections")) || { look: true }; } catch { return { look: true }; }
+  });
+  const toggleSec = (k) => setOpenSec((o) => {
+    const n = { ...o, [k]: !o[k] };
+    localStorage.setItem("rf_bk_sections", JSON.stringify(n));
+    return n;
+  });
   const { user, isAdmin } = useAuth();
   const overlaysLocked = !(user?.plan === "pro" || isAdmin);
   const [busy, setBusy] = useState(false);
@@ -273,54 +312,92 @@ export default function BrandKitView() {
         </aside>
 
         {/* editor */}
-        <section className="card space-y-6 p-5 sm:p-7">
-          <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-            <div>
-              <label className="label">Kit name</label>
-              <input className="input py-3" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+        <section className="min-w-0">
+          <div className="card mb-4 p-5 sm:p-6">
+            <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div>
+                <label className="label">Kit name</label>
+                <input className="input py-3" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+              </div>
+              {active && !active.isDefault && <button onClick={makeDefault} className="btn-ghost">Make default</button>}
+              {active?.isDefault && <span className="badge h-fit border-pine/25 bg-pine-100 py-1.5 text-pine"><CheckIcon width="11" height="11" /> Default kit</span>}
             </div>
-            {active && !active.isDefault && <button onClick={makeDefault} className="btn-ghost">Make default</button>}
-            {active?.isDefault && <span className="badge h-fit border-pine/25 bg-pine-100 py-1.5 text-pine"><CheckIcon width="11" height="11" /> Default kit</span>}
+            <div className="mt-5">
+              <p className="label">Starting style <span className="normal-case tracking-normal text-ink-400">pick one, then fine-tune below</span></p>
+              <Seg value={cfg.preset} options={PRESETS} onChange={applyPreset} />
+            </div>
           </div>
 
-          <Group label="Starting style"><Seg value={cfg.preset} options={PRESETS} onChange={applyPreset} /></Group>
+          <div className="space-y-3">
+            <Section title="Caption look" open={!!openSec.look} onToggle={() => toggleSec("look")}
+              hint="Font, size, where captions sit and how they move"
+              summary={`${cfg.font} · ${SIZE_LABEL[cfg.size] || cfg.size} · ${cap(cfg.position)} · ${cap(cfg.animation)}${cfg.uppercase ? " · Uppercase" : ""}${cfg.boxed ? " · Boxed" : ""}`}>
+              <div className="grid gap-6 md:grid-cols-2">
+                <Group label="Font">
+                  <select className="input py-2.5" value={cfg.font} onChange={(e) => set("font")(e.target.value)} style={{ fontFamily: `"${cfg.font}"` }}>
+                    {fonts.map((f) => <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>{f}</option>)}
+                  </select>
+                </Group>
+                <Group label="Size"><Seg value={cfg.size} options={[["s", "S"], ["m", "M"], ["l", "L"], ["xl", "XL"]]} onChange={set("size")} /></Group>
+                <Group label="Position"><Seg value={cfg.position} options={[["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]} onChange={set("position")} /></Group>
+                <Group label="Animation"><Seg value={cfg.animation} options={[["pop", "Pop"], ["bounce", "Bounce"], ["flip", "Flip"], ["karaoke", "Karaoke"], ["typewriter", "Typewriter"], ["fade", "Fade"], ["none", "None"]]} onChange={set("animation")} /></Group>
+              </div>
+              <div className="flex flex-wrap gap-x-6 gap-y-3">
+                <Toggle on={cfg.uppercase} onChange={set("uppercase")} label="UPPERCASE" />
+                <Toggle on={cfg.boxed} onChange={set("boxed")} label="Boxed captions" />
+              </div>
+            </Section>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <Group label="Font">
-              <select className="input py-2.5" value={cfg.font} onChange={(e) => set("font")(e.target.value)} style={{ fontFamily: `"${cfg.font}"` }}>
-                {fonts.map((f) => <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>{f}</option>)}
-              </select>
-            </Group>
-            <Group label="Size"><Seg value={cfg.size} options={[["s", "S"], ["m", "M"], ["l", "L"], ["xl", "XL"]]} onChange={set("size")} /></Group>
-            <Group label="Position"><Seg value={cfg.position} options={[["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]} onChange={set("position")} /></Group>
-            <Group label="Animation"><Seg value={cfg.animation} options={[["pop", "Pop"], ["bounce", "Bounce"], ["flip", "Flip"], ["karaoke", "Karaoke"], ["typewriter", "Typewriter"], ["fade", "Fade"], ["none", "None"]]} onChange={set("animation")} /></Group>
+            <Section title="Colours" open={!!openSec.colours} onToggle={() => toggleSec("colours")}
+              hint="Text, outline or box, karaoke highlight and progress bar"
+              summary={<><Dot c={cfg.textColor} /> Text <Dot c={cfg.boxed ? cfg.boxColor : cfg.outlineColor} /> {cfg.boxed ? "Box" : "Outline"} <Dot c={cfg.highlightColor} /> Highlight <Dot c={cfg.progressColor} /> Bar</>}>
+              <div className="grid gap-6 md:grid-cols-2">
+                <Group label="Text colour"><ColorPick value={cfg.textColor} onChange={set("textColor")} /></Group>
+                <Group label={cfg.boxed ? "Box colour" : "Outline colour"}>
+                  <ColorPick value={cfg.boxed ? cfg.boxColor : cfg.outlineColor} onChange={set(cfg.boxed ? "boxColor" : "outlineColor")} />
+                </Group>
+                <Group label="Highlight colour (karaoke word)"><ColorPick value={cfg.highlightColor} onChange={set("highlightColor")} /></Group>
+                <Group label="Progress bar colour"><ColorPick value={cfg.progressColor} onChange={set("progressColor")} /></Group>
+              </div>
+              {isNone(cfg.textColor) && isNone(cfg.outlineColor) && (
+                <p className="rounded-xl border border-honey/40 bg-honey/10 px-4 py-2.5 text-sm text-ink-600">
+                  Text and outline can't both be None, or the captions would be invisible. We'll use white text.
+                </p>
+              )}
+            </Section>
+
+            <Section title="Extras" open={!!openSec.extras} onToggle={() => toggleSec("extras")}
+              hint="A title card at the start and a progress bar along the bottom"
+              summary={`Hook title ${cfg.hookTitle ? "on" : "off"} · Progress bar ${cfg.progressBar ? "on" : "off"}`}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-line p-4">
+                  <Toggle on={cfg.hookTitle} onChange={set("hookTitle")} label="Hook title card" />
+                  <p className="mt-2 text-xs text-ink-400">A bold title over the first seconds that tells viewers why to keep watching.</p>
+                </div>
+                <div className="rounded-xl border border-line p-4">
+                  <Toggle on={cfg.progressBar} onChange={set("progressBar")} label="Progress bar" />
+                  <p className="mt-2 text-xs text-ink-400">A thin bar along the bottom that fills as the clip plays.</p>
+                </div>
+              </div>
+            </Section>
+
+            <Section title="Watermark" open={!!openSec.watermark} onToggle={() => toggleSec("watermark")}
+              hint="Our logo, your logo, your handle as text, or none"
+              summary={`${WM_LABEL[wm.mode] || "No watermark"}${wm.mode !== "none" ? ` · ${wm.position === "smart" ? "Smart position" : wm.position.toUpperCase()}${wm.motion !== "static" ? ` · ${cap(wm.motion)}` : ""}` : ""}`}>
+              <WatermarkPicker value={wm} onChange={setWm} />
+            </Section>
+
+            <Section title="Overlays" open={!!openSec.overlays} onToggle={() => toggleSec("overlays")}
+              badge={<span className="rounded-full bg-clay-100 px-2 py-0.5 text-[10px] font-bold text-clay-600">Pro</span>}
+              hint="Now-playing card, stickers and an outro card on every clip"
+              summary={overlaysLocked
+                ? <><LockIcon width="12" height="12" /> Available on Pro</>
+                : [overlays.nowPlaying?.on && "Now-playing card", overlays.stickers?.length && `${overlays.stickers.length} sticker${overlays.stickers.length === 1 ? "" : "s"}`, overlays.outro && "Outro card"].filter(Boolean).join(" · ") || "None yet"}>
+              <OverlaysEditor value={overlays} onChange={setOverlays} locked={overlaysLocked} bare />
+            </Section>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <Group label="Text colour"><ColorPick value={cfg.textColor} onChange={set("textColor")} /></Group>
-            <Group label={cfg.boxed ? "Box colour" : "Outline colour"}>
-              <ColorPick value={cfg.boxed ? cfg.boxColor : cfg.outlineColor} onChange={set(cfg.boxed ? "boxColor" : "outlineColor")} />
-            </Group>
-            <Group label="Highlight colour (karaoke word)"><ColorPick value={cfg.highlightColor} onChange={set("highlightColor")} /></Group>
-            <Group label="Progress bar colour"><ColorPick value={cfg.progressColor} onChange={set("progressColor")} /></Group>
-          </div>
-
-          {isNone(cfg.textColor) && isNone(cfg.outlineColor) && (
-            <p className="rounded-xl border border-honey/40 bg-honey/10 px-4 py-2.5 text-sm text-ink-600">
-              Text and outline can't both be None, or the captions would be invisible. We'll use white text.
-            </p>
-          )}
-          <div className="flex flex-wrap gap-x-6 gap-y-3">
-            <Toggle on={cfg.uppercase} onChange={set("uppercase")} label="UPPERCASE" />
-            <Toggle on={cfg.boxed} onChange={set("boxed")} label="Boxed captions" />
-            <Toggle on={cfg.progressBar} onChange={set("progressBar")} label="Progress bar" />
-            <Toggle on={cfg.hookTitle} onChange={set("hookTitle")} label="Hook title card" />
-          </div>
-
-          <WatermarkPicker value={wm} onChange={setWm} />
-          <OverlaysEditor value={overlays} onChange={setOverlays} locked={overlaysLocked} />
-
-          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
+          <div className="sticky bottom-4 z-10 mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-paper/95 p-3 shadow-lift backdrop-blur">
             <button onClick={save} disabled={busy} className="btn-primary px-6 py-3 text-sm">
               {busy ? <Spinner width="16" height="16" /> : <CheckIcon width="16" height="16" />} {activeId ? "Save changes" : "Create kit"}
             </button>

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { LockIcon, Spinner, UploadIcon } from "./Icons.jsx";
+import { ChevronDown, LockIcon, Spinner, UploadIcon } from "./Icons.jsx";
 
 // Brand overlays (Pro): a "now playing" card, up to 3 stickers (GIFs keep
 // moving) and an outro card. Templates fill in a sensible start so nobody
@@ -17,6 +17,7 @@ const TEMPLATES = [
 const SPOTS = [["tl", "Top left"], ["tc", "Top"], ["tr", "Top right"], ["ml", "Left"], ["c", "Centre"], ["mr", "Right"], ["bl", "Bottom left"], ["bc", "Bottom"], ["br", "Bottom right"]];
 const COLORS = ["#FFFFFF", "#FFE14D", "#FFA41B", "#00E5FF", "#FF2D7A", "#8466FF"];
 const BGS = ["#000000", "#0B0720", "#FFFFFF", "#6C47FF", "#FF2D7A"];
+const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : "");
 export const assetUrl = (id) => (id ? `/api/brand/assets/${id}` : null);
 
 function Seg({ value, options, onChange }) {
@@ -85,7 +86,32 @@ function UploadButton({ label, onUploaded, small }) {
   );
 }
 
-export default function OverlaysEditor({ value, onChange, locked }) {
+// One collapsible part of the overlays (now playing, stickers, outro).
+function Part({ title, hint, summary, on, open, onToggle, action, children }) {
+  return (
+    <div className={`rounded-xl border transition ${open ? "border-clay/30" : "border-line"}`}>
+      <div className="flex items-center gap-3 px-3 py-3">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${on ? "bg-pine" : "bg-cream-200"}`} aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block text-sm font-bold text-ink">{title}</span>
+            <span className="block truncate text-xs text-ink-400">{open ? hint : summary}</span>
+          </span>
+        </button>
+        {action}
+        <button type="button" onClick={onToggle} aria-label={open ? `Close ${title}` : `Open ${title}`}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-ink-400 hover:bg-cream-100">
+          <ChevronDown width="15" height="15" className={`transition duration-300 ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+      {open && <div className="space-y-3 border-t border-line px-3 pb-4 pt-3">{children}</div>}
+    </div>
+  );
+}
+
+export default function OverlaysEditor({ value, onChange, locked, bare = false }) {
+  const [part, setPart] = useState(null); // which part is open
+  const flip = (k) => setPart((p) => (p === k ? null : k));
   const v = { ...EMPTY_OVERLAYS, ...(value || {}) };
   const np = v.nowPlaying || { on: false };
   const set = (patch) => onChange({ ...v, ...patch });
@@ -101,18 +127,22 @@ export default function OverlaysEditor({ value, onChange, locked }) {
   }
 
   return (
-    <div className="rounded-xl2 border border-line bg-white p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="label mb-0 flex items-center gap-2">Overlays <span className="rounded-full bg-clay-100 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-clay-600">Pro</span></p>
-        {locked && (
-          <a href="#/billing" className="inline-flex items-center gap-1.5 text-xs font-semibold text-clay-600 hover:underline">
-            <LockIcon width="12" height="12" /> Upgrade to Pro to use overlays
-          </a>
-        )}
-      </div>
-      <p className="mt-1 text-xs text-ink-500">A now-playing card, stickers (GIFs keep moving) and an outro card, added to every clip made with this kit.</p>
+    <div className={bare ? "" : "rounded-xl2 border border-line bg-white p-4"}>
+      {!bare && (
+        <>
+          <p className="label mb-0 flex items-center gap-2">Overlays <span className="rounded-full bg-clay-100 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-clay-600">Pro</span></p>
+          <p className="mt-1 text-xs text-ink-500">A now-playing card, stickers (GIFs keep moving) and an outro card, added to every clip made with this kit.</p>
+        </>
+      )}
+      {locked && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-clay/25 bg-clay-100/50 px-4 py-3">
+          <p className="flex items-center gap-2 text-sm text-ink-600"><LockIcon width="14" height="14" className="text-clay" /> Overlays are part of the Pro plan.</p>
+          <a href="#/billing" className="btn-primary px-4 py-2 text-xs">Upgrade to Pro</a>
+        </div>
+      )}
 
-      <div className={`mt-4 space-y-5 ${locked ? "pointer-events-none select-none opacity-50" : ""}`} aria-disabled={locked}>
+      <div className={`space-y-4 ${bare ? "" : "mt-4"} ${locked ? "pointer-events-none select-none opacity-50" : ""}`} aria-disabled={locked}>
+        <p className="text-xs font-bold uppercase tracking-wider text-ink-400">Start from a template</p>
         <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {TEMPLATES.map(([k, label, hint]) => (
             <button key={k} type="button" onClick={() => applyTemplate(k)}
@@ -123,11 +153,14 @@ export default function OverlaysEditor({ value, onChange, locked }) {
           ))}
         </div>
 
+        <p className="pt-1 text-xs font-bold uppercase tracking-wider text-ink-400">Or set each part</p>
         {/* now playing */}
-        <div className="space-y-3 rounded-xl border border-line p-3">
-          <label className="flex items-center gap-2.5 text-sm font-bold text-ink">
+        <Part title="Now-playing card" on={!!np.on} open={part === "np"} onToggle={() => flip("np")}
+          hint="Live audio bars, a title, a progress line and optional player buttons"
+          summary={np.on ? `${np.title || "Each clip's title"} · ${cap(np.position || "center")}${np.controls ? " · Buttons" : ""}` : "Off"}>
+          <label className="flex items-center gap-2.5 text-sm font-semibold text-ink">
             <input type="checkbox" checked={!!np.on} onChange={(e) => setNp({ on: e.target.checked })} className="h-4 w-4 accent-[#6C47FF]" />
-            Now-playing card <span className="text-xs font-normal text-ink-400">live audio bars, title and a progress line</span>
+            Show the now-playing card
           </label>
           {np.on && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -153,16 +186,15 @@ export default function OverlaysEditor({ value, onChange, locked }) {
               </label>
             </div>
           )}
-        </div>
+        </Part>
 
         {/* stickers */}
-        <div className="space-y-3 rounded-xl border border-line p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-bold text-ink">Stickers <span className="text-xs font-normal text-ink-400">up to 3 · PNG, JPG, WebP or animated GIF</span></p>
-            {v.stickers.length < 3 && (
-              <UploadButton small label="Add sticker" onUploaded={(id) => set({ stickers: [...v.stickers, { asset: id, position: "br", size: "m", show: "always" }] })} />
-            )}
-          </div>
+        <Part title="Stickers" on={v.stickers.length > 0} open={part === "st"} onToggle={() => flip("st")}
+          hint="Up to 3 images or animated GIFs, e.g. your handle or follow badges"
+          summary={v.stickers.length ? `${v.stickers.length} sticker${v.stickers.length === 1 ? "" : "s"}` : "None"}>
+          {v.stickers.length < 3 && (
+            <UploadButton small label="Add sticker" onUploaded={(id) => set({ stickers: [...v.stickers, { asset: id, position: "br", size: "m", show: "always" }] })} />
+          )}
           {v.stickers.map((s, i) => (
             <div key={s.asset} className="flex flex-wrap items-center gap-3 rounded-lg bg-cream-50 p-2">
               <img src={assetUrl(s.asset)} alt="" className="h-12 w-12 rounded-md bg-[#2b2540] object-contain" />
@@ -172,14 +204,13 @@ export default function OverlaysEditor({ value, onChange, locked }) {
               <button type="button" onClick={() => set({ stickers: v.stickers.filter((_, j) => j !== i) })} className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta">Remove</button>
             </div>
           ))}
-        </div>
+        </Part>
 
         {/* outro */}
-        <div className="space-y-3 rounded-xl border border-line p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-bold text-ink">Outro card <span className="text-xs font-normal text-ink-400">an end screen after each clip · image or GIF</span></p>
-            <UploadButton small label={v.outro ? "Replace" : "Upload"} onUploaded={(id) => set({ outro: { seconds: 2.5, bg: "#000000", ...(v.outro || {}), asset: id } })} />
-          </div>
+        <Part title="Outro card" on={!!v.outro} open={part === "ou"} onToggle={() => flip("ou")}
+          hint="An end screen after each clip: an image or GIF, 2 to 5 seconds"
+          summary={v.outro ? `${v.outro.seconds}s end card` : "None"}>
+          <UploadButton small label={v.outro ? "Replace image" : "Upload image or GIF"} onUploaded={(id) => set({ outro: { seconds: 2.5, bg: "#000000", ...(v.outro || {}), asset: id } })} />
           {v.outro && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg bg-cream-50 p-2">
               <img src={assetUrl(v.outro.asset)} alt="" className="h-16 w-9 rounded-md object-contain" style={{ background: v.outro.bg }} />
@@ -194,7 +225,7 @@ export default function OverlaysEditor({ value, onChange, locked }) {
               <button type="button" onClick={() => set({ outro: null })} className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta">Remove</button>
             </div>
           )}
-        </div>
+        </Part>
       </div>
     </div>
   );
