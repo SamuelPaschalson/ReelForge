@@ -324,7 +324,7 @@ export default function Uploader({ onCreated, preset = null }) {
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
           denoise, trimSilence, captionLang: captionLang || null, cleanMetadata,
-          ...(mode === "url" ? { quality } : {}),
+          ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : { mode: "clips", ...lengthBand }),
