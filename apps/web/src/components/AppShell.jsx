@@ -49,7 +49,7 @@ function NavLink({ to, label, Icon, active, onClick, compact }) {
         active ? "bg-clay-100 text-clay-600 shadow-soft" : "text-ink-600 hover:bg-cream-100 hover:text-ink"
       }`}
     >
-      <Icon width="18" height="18" className={active ? "text-clay-600" : "text-ink-400 group-hover:text-ink-600"} />
+      <Icon width={compact ? 21 : 19} height={compact ? 21 : 19} strokeWidth={2.2} className={active ? "text-clay-600" : "text-ink-600 group-hover:text-ink"} />
       {compact ? <Tip>{label}</Tip> : label}
     </a>
   );
@@ -112,8 +112,8 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
         )}
         {onToggle && (
           <button type="button" onClick={onToggle} aria-label={compact ? "Expand sidebar" : "Collapse sidebar"} title={compact ? "Expand sidebar  [" : "Collapse sidebar  ["}
-            className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 transition hover:bg-cream-100 hover:text-ink">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            className="grid h-8 w-8 place-items-center rounded-lg text-ink-600 transition hover:bg-cream-100 hover:text-ink">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M9.5 4.5v15" />
               <path d={compact ? "m13.5 10 2 2-2 2" : "m15.5 10-2 2 2 2"} />
             </svg>
@@ -127,7 +127,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
         aria-label="New project"
         className={`group relative btn-primary mb-3 ${compact ? "h-11 w-full px-0" : "w-full px-4 py-3 text-sm"}`}
       >
-        <PlusIcon width="16" height="16" /> {compact ? <Tip>New project</Tip> : "New project"}
+        <PlusIcon width={compact ? 20 : 17} height={compact ? 20 : 17} strokeWidth={2.6} /> {compact ? <Tip>New project</Tip> : "New project"}
       </a>
 
       <nav className="grid gap-1">
@@ -145,7 +145,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
         {isAdmin && !compact && (
           <a href={`#/${adminPath}`} onClick={onNavigate}
             className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-ink-600 transition hover:bg-cream-100 hover:text-ink">
-            <span className="flex items-center gap-3"><LayersIcon width="18" height="18" className="text-ink-400" /> Admin portal</span>
+            <span className="flex items-center gap-3"><LayersIcon width="19" height="19" strokeWidth={2.2} className="text-ink-600" /> Admin portal</span>
             <span className="rounded-full bg-clay-100 px-2 py-0.5 text-[10px] font-bold text-clay-600">{ROLE_LABEL[user.role]}</span>
           </a>
         )}
