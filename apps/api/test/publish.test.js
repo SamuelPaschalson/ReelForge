@@ -117,3 +117,32 @@ test("service: same clip to the same account is de-duplicated, and accounts are 
   assert.equal(publisher.cancel(first.id, "u_mallory"), null);
   assert.equal(publisher.list({ ownerId: "u_alice" }).length, 2);
 });
+
+test("platform rules stop clips that would fail, before any upload", async () => {
+  const { preflight } = await import("../src/publish/service.js");
+  assert.match(preflight("facebook", { duration: 130, aspect: "9:16" }), /up to 90 seconds; this clip is 2:10/);
+  assert.match(preflight("facebook", { duration: 40, aspect: "16:9" }), /vertical \(9:16\)/);
+  assert.equal(preflight("facebook", { duration: 40, aspect: "9:16" }), null);
+  assert.match(preflight("instagram", { duration: 1000 }), /15 minutes/);
+  assert.match(preflight("tiktok", { duration: 700 }), /10 minutes/);
+  assert.match(preflight("youtube", { duration: 2 }), /at least 3 seconds/);
+  assert.equal(preflight("youtube", { duration: 300, aspect: "16:9" }), null);
+});
+
+test("platform errors are explained, and only logins ask to reconnect", async () => {
+  const { explainPublishError } = await import("../src/publish/service.js");
+  const yt = explainPublishError({ message: "The user has exceeded the number of videos they may upload." });
+  assert.ok(yt.limit && !yt.reconnect && /youtube.com\/verify/.test(yt.msg));
+  const ttLimit = explainPublishError({ code: "spam_risk_too_many_posts", message: "x" });
+  assert.ok(ttLimit.limit && /daily posting limit/.test(ttLimit.msg));
+  const ttAuth = explainPublishError({ code: "access_token_invalid", message: "x" });
+  assert.ok(ttAuth.reconnect);
+  assert.ok(explainPublishError({ code: "rate_limit_exceeded", message: "x" }).transient);
+  const ttReject = explainPublishError({ message: "TikTok rejected the video: duration_check_failed" });
+  assert.match(ttReject.msg, /too short or too long/);
+  const ig = explainPublishError({ code: 9, subcode: 2207042, message: "x" });
+  assert.ok(ig.limit && /50 posts a day/.test(ig.msg));
+  assert.ok(explainPublishError({ code: 190, message: "x" }).reconnect);
+  assert.ok(explainPublishError({ code: 4, message: "x" }).transient);
+  assert.equal(explainPublishError({ message: "Something odd" }).msg, "Something odd");
+});

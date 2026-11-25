@@ -63,6 +63,17 @@ const instagram = {
 
     let containerId = ctx.job.remote?.containerId;
     if (!containerId) {
+      // Instagram allows 50 API posts per account per 24 h: check before uploading.
+      try {
+        const lim = await graph(`${igId}/content_publishing_limit`, { params: { fields: "quota_usage,config" }, token });
+        const row = lim?.data?.[0];
+        const total = row?.config?.quota_total;
+        if (total && row.quota_usage >= total) {
+          throw new PublishError("Instagram's content publishing limit for today is reached for this account.");
+        }
+      } catch (e) {
+        if (/publishing limit/.test(e.message)) throw e; // anything else: carry on, Instagram will say
+      }
       const c = await graph(`${igId}/media`, {
         method: "POST", token,
         params: { media_type: "REELS", upload_type: "resumable", caption: ctx.text.caption.slice(0, 2200), share_to_feed: "true" },

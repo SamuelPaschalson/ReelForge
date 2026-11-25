@@ -142,6 +142,19 @@ function Details({ clip, projectId }) {
   );
 }
 
+// Each platform's rules for this clip (mirrors the server's preflight), so the
+// panel warns before posting instead of failing after an upload.
+function platformRule(platform, clip) {
+  const d = Number(clip.duration) || 0;
+  const len = d >= 60 ? `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, "0")}` : `${Math.round(d)}s`;
+  if (d && d < 3) return "Clips need to be at least 3 seconds long to post.";
+  if (platform === "facebook" && d > 90) return `Facebook Reels can be up to 90 seconds; this clip is ${len}. Trim it in the Edit tab first.`;
+  if (platform === "facebook" && clip.aspect && clip.aspect !== "9:16") return "Facebook Reels must be vertical (9:16). Restyle this clip to 9:16 first.";
+  if (platform === "instagram" && d > 900) return `Instagram Reels can be up to 15 minutes; this clip is ${len}.`;
+  if (platform === "tiktok" && d > 600) return `TikTok uploads from apps can be up to 10 minutes; this clip is ${len}.`;
+  return null;
+}
+
 // Platform errors in plain words (older posts may still carry the raw text).
 function plainError(m = "") {
   if (/exceeded the number of videos|uploadLimitExceeded/i.test(m)) {
@@ -188,6 +201,8 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
   const accounts = data?.accounts || [];
   const chosen = accounts.filter((a) => selected[a.id]);
   const platforms = useMemo(() => new Set(chosen.map((a) => a.platform)), [chosen]);
+  const blocked = chosen.map((a) => [a, platformRule(a.platform, clip)]).filter(([, r]) => r);
+  const sendable = chosen.filter((a) => !platformRule(a.platform, clip));
 
   async function submit() {
     setBusy(true);
@@ -199,7 +214,7 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
       await api.publish({
         projectId,
         clipId: clip.id,
-        targets: chosen.map((a) => ({
+        targets: sendable.map((a) => ({
           accountId: a.id, title, description, hashtags: tags,
           tags: a.platform === "youtube" ? keywords : undefined,
           privacy: PRIVACY[a.platform] ? privacy[a.platform] : undefined,
@@ -295,6 +310,15 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
             </button>
           ))}
         </div>
+        {blocked.map(([a, rule]) => (
+          <p key={a.id} className="mt-2 flex items-start gap-1.5 rounded-xl border border-honey/40 bg-honey/10 px-3 py-2 text-xs text-ink-600">
+            <InfoIcon width="14" height="14" className="mt-px shrink-0 text-honey" />
+            <span><b>{a.name}:</b> {rule}</span>
+          </p>
+        ))}
+        {chosen.some((a) => a.status !== "ok") && (
+          <p className="mt-2 text-xs text-magenta">A selected channel needs reconnecting. <a href="#/accounts" className="font-semibold underline">Open Channels</a></p>
+        )}
       </div>
       <p className="flex items-start gap-1.5 rounded-xl bg-cream-100 px-3 py-2 text-xs text-ink-500">
         <InfoIcon width="14" height="14" className="mt-px shrink-0 text-clay" />
@@ -336,6 +360,11 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
             <button onClick={() => setTiktokMode("draft")} className={`chip ${tiktokMode === "draft" ? "chip-on" : "chip-off"}`}>Send to drafts</button>
             <button onClick={() => setTiktokMode("direct")} className={`chip ${tiktokMode === "direct" ? "chip-on" : "chip-off"}`}>Post directly</button>
           </div>
+          <p className="mt-1.5 text-xs text-ink-400">
+            {tiktokMode === "draft"
+              ? "The video lands in your TikTok inbox; open TikTok to add a sound and post. Works for every account."
+              : "Until TikTok approves ReelForge, direct posts can only be private (Only me). Use Send to drafts to post publicly."}
+          </p>
         </div>
       )}
       <div>
@@ -343,9 +372,9 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
         <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)} />
       </div>
       {error && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
-      <button onClick={submit} disabled={!chosen.length || busy} className="btn-primary w-full">
+      <button onClick={submit} disabled={!sendable.length || busy} className="btn-primary w-full">
         {busy ? <Spinner width="16" height="16" /> : <ShareIcon width="16" height="16" />}
-        {!chosen.length ? "Select a channel above" : `${when ? "Schedule" : "Publish"} to ${chosen.length === 1 ? chosen[0].name : `${chosen.length} channels`}`}
+        {!chosen.length ? "Select a channel above" : !sendable.length ? "This clip can't go to the selected channel" : `${when ? "Schedule" : "Publish"} to ${sendable.length === 1 ? sendable[0].name : `${sendable.length} channels`}`}
       </button>
 
 

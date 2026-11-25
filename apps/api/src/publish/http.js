@@ -63,7 +63,9 @@ export async function request(url, {
     const ttTransient = ["rate_limit_exceeded", "internal_error"].includes(data?.error?.code);
     const transient = status === 408 || status === 429 || status >= 500 || metaTransient || ttTransient;
     const msg = platformMessage(data) || `HTTP ${status}`;
-    throw new PublishError(msg, { status, transient, body: data, code: data?.error?.code ?? null });
+    const err = new PublishError(msg, { status, transient, body: data, code: data?.error?.code ?? null });
+    err.subcode = data?.error?.error_subcode ?? null;
+    throw err;
   }
   return { data, res };
 }

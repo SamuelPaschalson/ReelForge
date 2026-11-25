@@ -51,15 +51,81 @@ export function redirectUri(provider) {
   return `${config.publicBaseUrl}/api/auth/${provider}/callback`;
 }
 
-// --- platform limits in plain words ------------------------------------------
-const isLimitError = (m = "") => /exceeded the number of videos|uploadLimitExceeded|quota/i.test(m);
-export function friendlyPublishError(m = "") {
-  if (/exceeded the number of videos|uploadLimitExceeded/i.test(m)) {
-    return "YouTube's daily upload limit for this channel is reached. Verify the channel at youtube.com/verify to raise it, or try again in about 24 hours.";
+// --- platform rules, checked before any bytes move -----------------------------
+// Each platform's published limits for API uploads. A clip that breaks one
+// fails at once with a clear reason instead of after a full upload.
+const MB = 1024 * 1024;
+export function preflight(platform, { duration, aspect, size } = {}) {
+  const d = Number(duration) || 0;
+  const mins = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${Math.round(s)}s`);
+  if (d && d < 3) return "Clips need to be at least 3 seconds long to post.";
+  if (platform === "facebook") {
+    if (d > 90) return `Facebook Reels can be up to 90 seconds; this clip is ${mins(d)}. Trim it in the Edit tab, or post it to another channel.`;
+    if (aspect && aspect !== "9:16") return "Facebook Reels must be vertical (9:16). Restyle the clip to 9:16 to post it as a Reel.";
   }
-  if (/quota/i.test(m)) return "Today's YouTube upload allowance is used up. Try again tomorrow.";
-  return m;
+  if (platform === "instagram") {
+    if (d > 900) return `Instagram Reels can be up to 15 minutes; this clip is ${mins(d)}.`;
+    if (size && size > 1024 * MB) return "Instagram accepts videos up to 1 GB.";
+  }
+  if (platform === "tiktok") {
+    if (d > 600) return `TikTok uploads from apps can be up to 10 minutes; this clip is ${mins(d)}.`;
+    if (size && size > 4096 * MB) return "TikTok accepts videos up to 4 GB.";
+  }
+  if (platform === "youtube" && size && size > 256 * 1024 * MB) return "YouTube accepts videos up to 256 GB.";
+  return null;
 }
+
+// Known platform errors -> what happened and what to do. `reconnect` marks the
+// ones only a fresh login fixes; limits never ask the user to reconnect.
+const RECONNECT = "Reconnect this account in Channels, then try again.";
+export function explainPublishError(err = {}) {
+  const m = String(err.message || "");
+  const code = err.code;
+  const sub = err.subcode;
+  // YouTube
+  if (/exceeded the number of videos|uploadLimitExceeded/i.test(m)) {
+    return { msg: "YouTube's daily upload limit for this channel is reached. Verify the channel at youtube.com/verify to raise it, or try again in about 24 hours.", limit: true };
+  }
+  if (/quotaExceeded|quota/i.test(m) && !/content_publishing/i.test(m)) return { msg: "Today's YouTube upload allowance is used up. Try again tomorrow.", limit: true };
+  // TikTok (string codes)
+  const tt = {
+    spam_risk_too_many_posts: ["TikTok's daily posting limit for this account is reached. Try again tomorrow.", { limit: true }],
+    spam_risk_too_many_pending_share: ["This TikTok account has too many videos waiting in its inbox. Post or delete some in the TikTok app, then try again.", { limit: true }],
+    spam_risk_user_banned_from_posting: ["TikTok has paused posting for this account. Check notifications in the TikTok app.", { limit: true }],
+    reached_active_user_cap: ["ReelForge's TikTok app has reached today's limit of posting accounts while TikTok reviews it. Try again tomorrow.", { limit: true }],
+    unaudited_client_can_only_post_to_private_accounts: ["Until TikTok approves ReelForge, direct posts must be private. Choose Send to drafts, or set privacy to Only me.", {}],
+    privacy_level_option_mismatch: ["That privacy setting isn't available for this TikTok account. Pick another one.", {}],
+    access_token_invalid: [`Your TikTok login has expired. ${RECONNECT}`, { reconnect: true }],
+    scope_not_authorized: [`TikTok needs permission to post. ${RECONNECT}`, { reconnect: true }],
+    rate_limit_exceeded: ["TikTok is busy right now; ReelForge will retry shortly.", { limit: true, transient: true }],
+  }[code];
+  if (tt) return { msg: tt[0], ...tt[1] };
+  if (/TikTok rejected the video: (\w+)/.test(m)) {
+    const reason = m.match(/TikTok rejected the video: (\w+)/)[1];
+    const why = {
+      file_format_check_failed: "the video format wasn't accepted",
+      duration_check_failed: "the clip is too short or too long for this account",
+      frame_rate_check_failed: "the frame rate wasn't accepted",
+      picture_size_check_failed: "the video size wasn't accepted",
+      video_pull_failed: "TikTok couldn't fetch the upload",
+      publish_cancelled: "the post was cancelled in TikTok",
+      auth_removed: "ReelForge's access was removed in TikTok",
+      spam_risk_too_many_posts: "the daily posting limit was reached",
+    }[reason];
+    if (why) return { msg: `TikTok didn't accept this video: ${why}.`, reconnect: reason === "auth_removed" };
+  }
+  // Meta (numeric codes + subcodes)
+  if (code === 190 || code === 102) return { msg: `Your Facebook login has expired or changed. ${RECONNECT}`, reconnect: true };
+  if (code === 10 || code === 200 || (code >= 200 && code <= 299)) return { msg: `Meta needs permission again to post here. ${RECONNECT}`, reconnect: true };
+  if (code === 368) return { msg: "Meta has temporarily blocked posting from this account. Check the account in Facebook, then try later.", limit: true };
+  if ([4, 17, 32, 613].includes(code)) return { msg: "Meta is limiting requests right now; ReelForge will retry shortly.", limit: true, transient: true };
+  if (sub === 2207042 || /content publishing limit/i.test(m)) return { msg: "Instagram's limit of 50 posts a day from apps is reached for this account. Try again tomorrow.", limit: true };
+  if (sub === 2207026 || sub === 2207009) return { msg: "Instagram didn't accept the video format. Restyle the clip and try again." };
+  if (sub === 2207001 || sub === 2207003) return { msg: "Instagram had a problem processing the video; ReelForge will retry.", transient: true };
+  if (sub === 2207020) return { msg: "Instagram's upload session expired; try again." };
+  return { msg: m || "Something went wrong while posting." };
+}
+export const friendlyPublishError = (m = "") => explainPublishError({ message: m }).msg;
 
 // --- caption composition per platform --------------------------------------
 export function composeText(platform, { title, description, hashtags = [] }, clip = {}) {
@@ -199,6 +265,7 @@ class PublishService extends EventEmitter {
       const scheduleAt = t.scheduleAt ? Number(new Date(t.scheduleAt)) : null;
       if (scheduleAt && Number.isNaN(scheduleAt)) throw new PublishError("Invalid schedule time.");
       const now = Date.now();
+      const rule = preflight(account.platform, { duration: clip.duration, aspect: clip.aspect });
       const j = {
         id: `pub_${crypto.randomBytes(8).toString("hex")}`,
         ownerId,
@@ -234,7 +301,8 @@ class PublishService extends EventEmitter {
         createdAt: now,
         updatedAt: now,
       };
-      log(j, j.status === "scheduled" ? `Scheduled for ${new Date(scheduleAt).toLocaleString()}` : "Queued");
+      if (rule) Object.assign(j, { status: "failed", error: rule, nextAttemptAt: null });
+      log(j, rule ? `Not posted: ${rule}` : j.status === "scheduled" ? `Scheduled for ${new Date(scheduleAt).toLocaleString()}` : "Queued");
       this.jobs.push(j);
       this.persist(j);
       created.push(this.view(j));
@@ -292,6 +360,11 @@ class PublishService extends EventEmitter {
     const target = TARGETS[j.platform];
     const provider = PROVIDERS[PROVIDER_OF[j.platform]];
     const polling = j.status === "processing";
+    const rule = !polling && !j.remote?.uploaded && preflight(j.platform, { duration: j.duration, aspect: j.aspect, size: fs.statSync(file).size });
+    if (rule) {
+      log(j, `Not posted: ${rule}`);
+      return this.update(j, { status: "failed", error: rule });
+    }
     const ctx = {
       job: j,
       account,
@@ -303,7 +376,12 @@ class PublishService extends EventEmitter {
       accessToken: async () => {
         let tok = accounts.tokens(account);
         if (provider.refresh && tok.expires_at && tok.expires_at < Date.now() + 120_000) {
-          tok = await provider.refresh(tok);
+          try {
+            tok = await provider.refresh(tok);
+          } catch (e) {
+            if (e.transient) throw e;
+            throw Object.assign(new PublishError(`Your ${target.label} login has expired. Reconnect this account in Channels, then try again.`, { status: 401 }), { code: "access_token_invalid" });
+          }
           await accounts.setTokens(account, tok);
         }
         return tok.access_token;
@@ -334,10 +412,11 @@ class PublishService extends EventEmitter {
       return this.update(j, { status: res.status, result: { url: res.url || null, remoteId: res.remoteId || null, note: res.note || null }, error: null });
     } catch (e) {
       const err = e instanceof PublishError ? e : new PublishError(e.message, { transient: true });
-      const limit = isLimitError(err.message);
-      err.message = friendlyPublishError(err.message);
-      // A daily limit is not a broken connection: don't ask the user to reconnect.
-      if (!limit && (err.status === 401 || err.status === 403)) accounts.setStatus(account, "error", err.message);
+      const ex = explainPublishError(err);
+      err.message = ex.msg;
+      if (ex.transient) err.transient = true;
+      // Only a broken login asks the user to reconnect; a daily limit never does.
+      if (ex.reconnect || (!ex.limit && (err.status === 401 || err.status === 403))) accounts.setStatus(account, "error", err.message);
       const attempts = j.attempts;
       if (err.transient && attempts < config.publish.maxAttempts) {
         const delay = Math.min(30 * 60_000, 30_000 * 2 ** Math.max(0, attempts - 1));
