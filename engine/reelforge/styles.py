@@ -44,11 +44,14 @@ class CaptionStyle:
 
 
 _STYLES: dict[str, CaptionStyle] = {
-    # Big, bold, centred, punchy pop-in: the dominant short-form look.
+    # Big, bold, centred — the "Hormozi"-style short-form look. Kept static
+    # (as it was before the v4 merge): short cues wrap within the safe area and
+    # don't jump. Want the animated version? Pick Impact or Bold yellow (pop),
+    # or Karaoke/Neon (word-by-word).
     "bold_center": CaptionStyle(
-        id="bold_center", label="Bold pop", size_frac=0.058, alignment=5,
-        outline=5.0, shadow=2.0, uppercase=True, max_words_per_cue=3,
-        margin_v_frac=0.0, animation="pop",
+        id="bold_center", label="Bold", size_frac=0.055, alignment=5,
+        outline=4.0, uppercase=True, max_words_per_cue=3,
+        margin_v_frac=0.0, animation="none",
     ),
     # Word-by-word highlight, lower-middle placement.
     "karaoke": CaptionStyle(

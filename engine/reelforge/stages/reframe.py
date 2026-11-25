@@ -18,13 +18,16 @@ Layout decision (reframe_mode="auto"): if faces are found in too few samples
 (screen recordings, slides, b-roll) a crop would chop off content, so the clip
 uses the "fit" layout (whole frame over a blurred fill) instead.
 
-Split screen (multi-speaker, portrait outputs): when two (or three) people are
-on screen together but too far apart for one crop (the classic two-person
-podcast wide shot), those shots become stacked speaker panels. It is decided
-per shot, so a multi-cam podcast that cuts to a close-up keeps the tracked
-camera there and returns to the split on the wide shot. reframe_mode="split"
-asks for it more eagerly; "crop" never splits. (Panel geometry adapted from
-the web_dashboard branch.)
+Split screen (multi-speaker, portrait outputs): when several people are on
+screen together but too far apart for one crop (the classic multi-person
+podcast / reaction wide shot), those shots become speaker panels — 2 stacked,
+3 as one-over-two, 4 as a 2x2 grid, 5 as two-over-three — each cropped tightly
+on one face. The split is anchored on the WIDEST co-present pair (the two a
+single crop can't contain), then any other consistently-present person earns
+their own panel, up to five. It is decided per shot, so a multi-cam podcast
+that cuts to a close-up keeps the tracked camera there and returns to the split
+on the wide shot. reframe_mode="split" asks for it more eagerly; "crop" never
+splits. (Panel geometry adapted from the web_dashboard branch.)
 """
 
 from __future__ import annotations
@@ -401,24 +404,34 @@ def panel_for(person: dict, src_w: int, src_h: int, dx: int, dy: int, dw: int, d
     return Panel(sx=sx, sy=sy, sw=cw, sh=ch, dx=dx, dy=dy, dw=dw, dh=dh)
 
 
+# How many panels sit on each stacked row (top -> bottom) for a given speaker
+# count. 2 stacked, 3 as one-over-two, 4 as a 2x2 grid, 5 as two-over-three.
+_GRID_ROWS = {1: [1], 2: [1, 1], 3: [1, 2], 4: [2, 2], 5: [2, 3]}
+
+
 def split_layout(people: list[dict], src_w: int, src_h: int, out_w: int, out_h: int) -> list[Panel]:
-    """2 people: stacked halves (left speaker on top). 3: one on top, two below."""
-    if len(people) >= 3:
-        top, *bottom = sorted(people[:3], key=lambda p: p["n"], reverse=True)
-        bottom = sorted(bottom, key=lambda p: p["cx"])
-        top_h = _even(out_h / 2)
-        half = _even(out_w / 2)
-        return [
-            panel_for(top, src_w, src_h, 0, 0, out_w, top_h),
-            panel_for(bottom[0], src_w, src_h, 0, top_h, half, out_h - top_h),
-            panel_for(bottom[1], src_w, src_h, half, top_h, out_w - half, out_h - top_h),
-        ]
-    a, b = sorted(people[:2], key=lambda p: p["cx"])
-    h0 = _even(out_h / 2)
-    return [
-        panel_for(a, src_w, src_h, 0, 0, out_w, h0),
-        panel_for(b, src_w, src_h, 0, h0, out_w, out_h - h0),
-    ]
+    """Tile 2-5 speaker panels over the portrait canvas. The most-present
+    speaker(s) take the top row; within a row, panels sit left-to-right so the
+    on-screen arrangement matches the source. Each panel is cropped tightly on
+    one person's head (panel_for)."""
+    n = max(1, min(5, len(people)))
+    people = sorted(people[:n], key=lambda p: p["n"], reverse=True)
+    rows = _GRID_ROWS[n]
+    nrows = len(rows)
+    y_bounds = [_even(out_h * r / nrows) for r in range(nrows + 1)]
+    y_bounds[-1] = _even(out_h)
+    panels: list[Panel] = []
+    idx = 0
+    for r, cols in enumerate(rows):
+        y0, y1 = y_bounds[r], y_bounds[r + 1]
+        group = sorted(people[idx:idx + cols], key=lambda p: p["cx"])  # left-to-right in the row
+        idx += cols
+        x_bounds = [_even(out_w * c / cols) for c in range(cols + 1)]
+        x_bounds[-1] = _even(out_w)
+        for c, person in enumerate(group):
+            x0, x1 = x_bounds[c], x_bounds[c + 1]
+            panels.append(panel_for(person, src_w, src_h, x0, y0, x1 - x0, y1 - y0))
+    return panels
 
 
 def plan_split(
@@ -439,22 +452,32 @@ def plan_split(
     people = cluster_people(samples, src_w)
     total = max(1, len(samples))
     # A "person" must appear in a meaningful share of the clip (not a poster / passer-by).
-    people = [p for p in people if p["n"] >= max(2, 0.2 * total)][:4]
+    people = [p for p in people if p["n"] >= max(2, 0.2 * total)][:6]
     if len(people) < 2:
         return [], []
     # The speakers are the pair seen together most often, not just the most
     # frequent faces: in a multi-cam edit the close-up is a different "person"
-    # position that never shares a frame with the wide shot.
+    # position that never shares a frame with the wide shot. Among equally
+    # co-present pairs, anchor on the WIDEST one (the two people a single crop
+    # can't contain) so a 3-5 person wide shot splits instead of framing an
+    # arbitrary adjacent pair that happens to fit.
     def together(p: dict, q: dict) -> int:
         return sum(1 for faces in samples if _present(p, faces, src_w) and _present(q, faces, src_w))
 
-    pairs = [(together(p, q), i, j) for i, p in enumerate(people) for j, q in enumerate(people) if i < j]
-    best, i, j = max(pairs)
+    def pair_span(p: dict, q: dict) -> float:
+        lo = min(p["cx"] - p["w"] / 2, q["cx"] - q["w"] / 2)
+        hi = max(p["cx"] + p["w"] / 2, q["cx"] + q["w"] / 2)
+        return hi - lo
+
+    pairs = [(together(p, q), pair_span(p, q), i, j)
+             for i, p in enumerate(people) for j, q in enumerate(people) if i < j]
+    best, _, i, j = max(pairs)
     if best < 2:
         return [], []
     a, b = sorted((people[i], people[j]), key=lambda p: p["cx"])
+    # Everyone else, most-present first: each may earn their own panel (up to 5
+    # total) if they are on screen for a meaningful share of the split shots.
     others = [p for k, p in enumerate(people) if k not in (i, j)]
-    people = [a, b, *others]
     span = (b["cx"] + b["w"] / 2) - (a["cx"] - a["w"] / 2)
     if mode == "auto" and span <= _TWO_SHOT_FIT * crop_w:
         return [], []  # a normal two-shot crop already shows both
@@ -462,7 +485,8 @@ def plan_split(
 
     bounds = [0.0, *sorted(c for c in cuts if 0 < c < duration), duration]
     ranges: list[tuple[float, float]] = []
-    third_hits = split_samples = 0
+    extra_hits = [0] * len(others)
+    split_samples = 0
     for s0, s1 in zip(bounds, bounds[1:]):
         if s1 - s0 < _MIN_SPLIT_SHOT_S:
             continue
@@ -476,11 +500,18 @@ def plan_split(
             else:
                 ranges.append((s0, s1))
             split_samples += both
-            if len(people) > 2:
-                third_hits += sum(1 for faces in shot if _present(people[2], faces, src_w))
+            for oi, p in enumerate(others):
+                extra_hits[oi] += sum(1 for faces in shot if _present(p, faces, src_w))
     if not ranges:
         return [], []
-    use = people[:3] if len(people) > 2 and split_samples and third_hits / max(1, split_samples) >= need else [a, b]
+    # Add extra speakers (3rd, 4th, 5th panel) only while they are present as
+    # often as the main pair is together, so a passer-by never splits the frame.
+    use = [a, b]
+    for oi, p in enumerate(others):
+        if split_samples and extra_hits[oi] / split_samples >= need:
+            use.append(p)
+        if len(use) >= 5:
+            break
     return split_layout(use, src_w, src_h, out_w, out_h), [(round(r0, 3), round(r1, 3)) for r0, r1 in ranges]
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon } from "./Icons.jsx";
+import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon, BoltIcon } from "./Icons.jsx";
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
@@ -8,7 +8,7 @@ import CaptionPlacement from "./CaptionPlacement.jsx";
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
 const STYLES = [
-  ["bold_center", "Bold pop"],
+  ["bold_center", "Bold"],
   ["karaoke", "Karaoke"],
   ["clean_lower", "Clean lower"],
   ["boxed", "Boxed"],
@@ -21,7 +21,7 @@ const FRAMING = [
   ["auto", "Auto", "Tracks faces; keeps the whole frame for screen recordings"],
   ["crop", "Face crop", "Always crop to follow the speaker"],
   ["fit", "Fit + blur", "Whole frame over a blurred fill"],
-  ["split", "Split speakers", "Two people on screen? Stack them top and bottom"],
+  ["split", "Split speakers", "Several people in a wide shot? Show each in their own panel (up to 5)"],
 ];
 // Clip length presets in seconds. Auto = 15-90s, shorter when a video has little speech.
 const LENGTHS = [
@@ -210,7 +210,25 @@ export default function Uploader({ onCreated, preset = null }) {
     const preset = LENGTHS.find(([k]) => k === lengthMode);
     return preset?.[2] ? { minLen: preset[2], maxLen: preset[3] } : {};
   }, [lengthMode, minLen, maxLen]);
-  const canSubmit = (mode === "upload" ? !!file && !fileError : validUrl) && !busy;
+  const hasInput = mode === "upload" ? (!!file && !fileError) : validUrl;
+  // Credit estimate (Summary panel), mirroring the server's pricing so what we
+  // show is what gets charged. For links the duration isn't known until fetch.
+  const pricing = health?.pricing;
+  const estimate = useMemo(() => {
+    if (!pricing) return null;
+    const mins = Math.max(pricing.minPerVideo || 1, Math.ceil((duration || 0) / 60));
+    const processing = mins * (pricing.perMinute || 1);
+    const items = [
+      { label: "Video processing", credits: processing },
+      { label: "Clipping", credits: 0, free: true },
+      { label: "Captions", credits: 0, free: true },
+    ];
+    let total = processing;
+    if (captionLang) { items.push({ label: "Caption translation", credits: pricing.translation || 0 }); total += pricing.translation || 0; }
+    return { items, total, known: mode === "upload" ? !!duration : false };
+  }, [pricing, duration, captionLang, mode]);
+  const notEnough = !!(user && estimate && estimate.known && user.credits < estimate.total);
+  const canSubmit = hasInput && !busy && !notEnough;
 
   useEffect(() => {
     let alive = true;
@@ -287,6 +305,7 @@ export default function Uploader({ onCreated, preset = null }) {
           captionY: capPlace.y, captionAnimation: capPlace.animation,
           instruction: instruction.trim() || null,
           vocabulary: vocabulary.trim() || null,
+          durationSec: duration || 0,
         },
         idempotencyKey: keyRef.current,
         onProgress: setUploadPct,
@@ -375,6 +394,13 @@ export default function Uploader({ onCreated, preset = null }) {
         </div>
       )}
 
+      {!hasInput && (
+        <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
+          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to set up your clips — layout, captions, length and more.
+        </p>
+      )}
+
+      {hasInput && (<>
       <div className="mt-6 grid gap-5">
         <div role="radiogroup" aria-label="What should we make?" className="grid gap-3 sm:grid-cols-2">
           {[
@@ -604,6 +630,7 @@ export default function Uploader({ onCreated, preset = null }) {
         </button>
       )}
       <p className="mt-3 text-center text-xs text-ink-400">Free to start · create a free account to generate your clips, then download and publish</p>
+      </>)}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import { friendly, overallPct, parseLine } from "./progress.js";
 import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
 import { getSetting } from "./settings.js";
+import { chargeForProject } from "./credits.js";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -285,6 +286,14 @@ class JobRunner {
         store.update(id, {
           status: "done", clips, nFailed, llmUsed, progress: 100, message: msg, finishedAt: Date.now(),
         }, { immediate: true });
+        // Charge credits once per project (never on rerender, retry or make-more
+        // of an already-charged project), only when it actually produced clips.
+        if (!p.creditsCharged && p.job !== "rerender" && clips.length) {
+          store.update(id, { creditsCharged: true });
+          chargeForProject({ userId: p.ownerId, projectId: id, options: p.options })
+            .then((r) => { if (r) store.addLog(id, `Used ${r.charged} credit${r.charged === 1 ? "" : "s"} · ${r.balance} left`); })
+            .catch((e) => store.addLog(id, `Credit charge skipped: ${e.message}`));
+        }
         persistProject(p).then(() => persistClips(id, clips));
       } else {
         const error = cleanError(stderr, code);

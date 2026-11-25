@@ -11,6 +11,7 @@ import { ENGINE_DIR } from "./src/paths.js";
 import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src/paths.js";
 import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
+import { PRICING, creditBreakdown } from "./src/credits.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow } from "./src/db.js";
 import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
@@ -300,6 +301,7 @@ app.get("/api/workspace", (req, res) => {
     guest: !req.user,
     llm: llmConfigured(),
     languages: LANGUAGES,
+    pricing: PRICING,
     limits: {
       maxUploadMb: config.maxUploadMb,
       maxActiveJobs: req.user ? MAX_ACTIVE_PER_USER : 1,
@@ -346,6 +348,17 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     guestCreateLimit.hit(`guest:${req.ip}`);
   } else if (active >= MAX_ACTIVE_PER_USER) {
     throw new HttpError(429, `You already have ${active} video${active === 1 ? "" : "s"} processing. Wait for one to finish.`);
+  }
+
+  // Credit gate (signed-in users). durationSec is a client estimate; the real
+  // charge happens on success from the probed source length. For links the
+  // duration isn't known yet, so we gate on the minimum and charge the real
+  // amount once it's fetched.
+  if (req.user) {
+    const est = creditBreakdown({ durationSec: Number(body.durationSec) || 0, options });
+    if (Number(req.user.credits) < est.total) {
+      throw new HttpError(402, `This needs about ${est.total} credit${est.total === 1 ? "" : "s"}, but you have ${req.user.credits}. Add credits or upgrade your plan to keep going.`);
+    }
   }
 
   let source;

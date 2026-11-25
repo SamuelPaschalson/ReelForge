@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 
 import { config } from "./config.js";
 import { q, qOne } from "./db.js";
+import { getSetting } from "./settings.js";
 import { hashPassword, randomToken, sha256, verifyDummy, verifyPassword } from "./crypto.js";
 
 export const SESSION_COOKIE = "rf_session";
@@ -31,6 +32,13 @@ export const PLANS = {
   creator: { label: "Creator", models: ["base", "small"],           credits: 1000 },
   pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 5000 },
 };
+// Which plan brand-new accounts start on. Admin-configurable (Settings →
+// DEFAULT_SIGNUP_PLAN); defaults to free. Paid upgrades and admin edits change
+// it afterwards — signing up never grants a paid plan unless an admin sets this.
+export function signupPlan() {
+  const p = String(getSetting("DEFAULT_SIGNUP_PLAN") || "free").trim().toLowerCase();
+  return PLANS[p] ? p : "free";
+}
 export const allowedModels = (plan) => (PLANS[plan] || PLANS.free).models;
 export function clampModel(model, plan) {
   const allowed = allowedModels(plan);
@@ -180,10 +188,12 @@ export async function createUser({ name, email, password, googleId = null }) {
   }
   const now = Date.now();
   const id = newUserId();
+  const plan = signupPlan();
+  const credits = PLANS[plan].credits;
   await q(
-    `INSERT INTO users (id, email, name, password_hash, google_id, role, created_at, updated_at, last_login_at)
-     VALUES (?,?,?,?,?,?,?,?,?)`,
-    [id, v.email, v.name, v.password ? hashPassword(v.password) : null, googleId, await roleForNewUser(v.email), now, now, now],
+    `INSERT INTO users (id, email, name, password_hash, google_id, role, plan, credits, created_at, updated_at, last_login_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, v.email, v.name, v.password ? hashPassword(v.password) : null, googleId, await roleForNewUser(v.email), plan, credits, now, now, now],
   );
   return qOne(`SELECT * FROM users WHERE id = ?`, [id]);
 }

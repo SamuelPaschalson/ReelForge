@@ -380,6 +380,33 @@ def test_three_speakers_layout_top_plus_two_bottom():
     assert panels[1].dx == 0 and panels[2].dx == 540 and panels[1].dy == panels[2].dy == 960
 
 
+def test_four_speakers_layout_is_a_two_by_two_grid():
+    people = cluster_people([[Face(x, 400, 120, 140) for x in (250, 750, 1200, 1700)]] * 6, 1920)
+    panels = split_layout(people, 1920, 1080, 1080, 1920)
+    assert len(panels) == 4
+    assert sorted({p.dy for p in panels}) == [0, 960]      # two rows
+    assert sorted({p.dx for p in panels}) == [0, 540]      # two columns
+
+
+def test_five_speakers_layout_is_two_over_three():
+    people = cluster_people([[Face(x, 400, 120, 140) for x in (200, 600, 1000, 1400, 1750)]] * 6, 1920)
+    panels = split_layout(people, 1920, 1080, 1080, 1920)
+    assert len(panels) == 5
+    top = [p for p in panels if p.dy == 0]
+    bottom = [p for p in panels if p.dy == 960]
+    assert len(top) == 2 and len(bottom) == 3
+    assert sum(p.dw for p in top) == 1080 and sum(p.dw for p in bottom) == 1080  # each row tiles the width
+
+
+def test_plan_split_anchors_on_the_widest_pair_so_wide_shots_split():
+    # Five people always on screen, spread across a wide shot: every one gets a
+    # panel (regressions here mean an arbitrary adjacent pair "fit one crop").
+    times = [i * 0.5 for i in range(20)]
+    samples = [[Face(x, 400, 120, 140) for x in (200, 600, 1000, 1400, 1750)] for _ in times]
+    panels, ranges = plan_split(times, samples, [], 10.0, 1920, 1080, 1080, 1920, crop_w=608)
+    assert len(panels) == 5 and ranges == [(0.0, 10.0)]
+
+
 def test_split_filtergraph_overlays_panels_only_during_split_ranges():
     plan = _plan("split")
     plan.panels = [Panel(sx=100, sy=0, sw=608, sh=540, dx=0, dy=0, dw=1080, dh=960),

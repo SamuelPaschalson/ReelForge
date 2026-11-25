@@ -110,6 +110,20 @@ async function ensureSchema() {
       updated_at  BIGINT       NOT NULL,
       updated_by  VARCHAR(32)  NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Credit ledger: one row per spend/grant, with the running balance. amount is
+  // negative for a spend (processing a video), positive for a grant/refund.
+  await q(`
+    CREATE TABLE IF NOT EXISTS credit_transactions (
+      id            BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id       VARCHAR(32)  NOT NULL,
+      project_id    VARCHAR(32)  NULL,
+      amount        INT          NOT NULL,
+      reason        VARCHAR(40)  NOT NULL,
+      balance_after INT          NOT NULL,
+      created_at    BIGINT       NOT NULL,
+      INDEX idx_user_time (user_id, created_at),
+      CONSTRAINT fk_credit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   await q(`
     CREATE TABLE IF NOT EXISTS social_accounts (
       id           VARCHAR(40)  NOT NULL PRIMARY KEY,
