@@ -142,6 +142,15 @@ function Details({ clip, projectId }) {
   );
 }
 
+// Platform errors in plain words (older posts may still carry the raw text).
+function plainError(m = "") {
+  if (/exceeded the number of videos|uploadLimitExceeded/i.test(m)) {
+    return "YouTube's daily upload limit for this channel is reached. Verify the channel at youtube.com/verify to raise it, or try again in about 24 hours.";
+  }
+  if (/quota/i.test(m)) return "Today's YouTube upload allowance is used up. Try again tomorrow.";
+  return m || "Something went wrong while posting.";
+}
+
 function PublishPanel({ clip, projectId, sourceTitle }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
@@ -243,16 +252,27 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
           </p>
           <ul className="space-y-2">
             {jobs.map((j) => (
-              <li key={j.id} className="flex animate-slide-in items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2">
-                <span className="flex min-w-0 items-center gap-2"><PlatformBadge platform={j.platform} small /> <span className="truncate">{j.accountName}</span></span>
-                <span className="flex items-center gap-2">
-                  <PublishStatus status={j.status} />
-                  {j.result?.url && (
-                    <a href={j.result.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-clay-600 hover:underline">
-                      View <ExternalIcon width="13" height="13" />
-                    </a>
-                  )}
-                </span>
+              <li key={j.id} className="animate-slide-in rounded-xl border border-line bg-paper px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2"><PlatformBadge platform={j.platform} small /> <span className="truncate">{j.accountName}</span></span>
+                  <span className="flex items-center gap-2">
+                    <PublishStatus status={j.status} />
+                    {j.result?.url && (
+                      <a href={j.result.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-clay-600 hover:underline">
+                        View <ExternalIcon width="13" height="13" />
+                      </a>
+                    )}
+                  </span>
+                </div>
+                {j.status === "failed" && (
+                  <div className="mt-2 flex items-start justify-between gap-3 border-t border-line pt-2">
+                    <p className="text-xs leading-relaxed text-magenta">{plainError(j.error)}</p>
+                    <button type="button" onClick={() => api.retryPublish(j.id).catch((e) => setError(e.message))}
+                      className="shrink-0 rounded-full border border-line px-3 py-1 text-xs font-bold text-ink-600 transition hover:border-clay/40 hover:text-clay-600">
+                      Try again
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

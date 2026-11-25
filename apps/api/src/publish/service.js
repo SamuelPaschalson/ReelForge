@@ -51,6 +51,16 @@ export function redirectUri(provider) {
   return `${config.publicBaseUrl}/api/auth/${provider}/callback`;
 }
 
+// --- platform limits in plain words ------------------------------------------
+const isLimitError = (m = "") => /exceeded the number of videos|uploadLimitExceeded|quota/i.test(m);
+export function friendlyPublishError(m = "") {
+  if (/exceeded the number of videos|uploadLimitExceeded/i.test(m)) {
+    return "YouTube's daily upload limit for this channel is reached. Verify the channel at youtube.com/verify to raise it, or try again in about 24 hours.";
+  }
+  if (/quota/i.test(m)) return "Today's YouTube upload allowance is used up. Try again tomorrow.";
+  return m;
+}
+
 // --- caption composition per platform --------------------------------------
 export function composeText(platform, { title, description, hashtags = [] }, clip = {}) {
   const tags = hashtags.filter(Boolean).map((h) => (h.startsWith("#") ? h : `#${h}`));
@@ -324,7 +334,10 @@ class PublishService extends EventEmitter {
       return this.update(j, { status: res.status, result: { url: res.url || null, remoteId: res.remoteId || null, note: res.note || null }, error: null });
     } catch (e) {
       const err = e instanceof PublishError ? e : new PublishError(e.message, { transient: true });
-      if (err.status === 401 || err.status === 403) accounts.setStatus(account, "error", err.message);
+      const limit = isLimitError(err.message);
+      err.message = friendlyPublishError(err.message);
+      // A daily limit is not a broken connection: don't ask the user to reconnect.
+      if (!limit && (err.status === 401 || err.status === 403)) accounts.setStatus(account, "error", err.message);
       const attempts = j.attempts;
       if (err.transient && attempts < config.publish.maxAttempts) {
         const delay = Math.min(30 * 60_000, 30_000 * 2 ** Math.max(0, attempts - 1));
