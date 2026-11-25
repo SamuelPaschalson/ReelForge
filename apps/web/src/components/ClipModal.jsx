@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  XIcon, DownloadIcon, TargetIcon, InfoIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
+  XIcon, CheckIcon, DownloadIcon, TargetIcon, InfoIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
 } from "./Icons.jsx";
 import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
 import { gatedDownload, requireAccount, useAuth } from "../auth.js";
@@ -156,7 +156,11 @@ function PublishPanel({ clip, projectId }) {
   const keyRef = useRef(null);
 
   useEffect(() => {
-    api.accounts().then(setData).catch((e) => setError(e.message));
+    api.accounts().then((d) => {
+      setData(d);
+      const ok = (d.accounts || []).filter((a) => a.status === "ok");
+      if ((d.accounts || []).length === 1 && ok.length === 1) setSelected({ [ok[0].id]: true }); // one channel: pre-select it
+    }).catch((e) => setError(e.message));
     api.publishJobs(projectId).then((all) => setJobs(all.filter((j) => j.clipId === clip.id))).catch(() => {});
   }, [projectId, clip.id]);
 
@@ -212,13 +216,16 @@ function PublishPanel({ clip, projectId }) {
   return (
     <div className="space-y-4 text-sm">
       <div>
-        <p className="label">Post to</p>
+        <p className="label">Post to <span className="normal-case tracking-normal text-ink-400">tap a channel to select it</span></p>
         <div className="flex flex-wrap gap-2">
           {accounts.map((a) => (
-            <button key={a.id} onClick={() => setSelected((s) => ({ ...s, [a.id]: !s[a.id] }))}
+            <button key={a.id} type="button" role="checkbox" aria-checked={!!selected[a.id]} onClick={() => setSelected((s) => ({ ...s, [a.id]: !s[a.id] }))}
               className={`chip inline-flex items-center gap-2 ${selected[a.id] ? "chip-on" : "chip-off"}`}>
+              <span className={`grid h-4 w-4 place-items-center rounded border transition ${selected[a.id] ? "border-clay bg-clay text-white" : "border-ink-400/50 bg-white"}`}>
+                {selected[a.id] && <CheckIcon width="11" height="11" />}
+              </span>
               <PlatformBadge platform={a.platform} small /> {a.name}
-              {a.status !== "ok" && <span className="text-[10px] text-clay-600">!</span>}
+              {a.status !== "ok" && <span className="text-[10px] text-clay-600" title="Reconnect this channel">!</span>}
             </button>
           ))}
         </div>
@@ -261,7 +268,7 @@ function PublishPanel({ clip, projectId }) {
       {error && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
       <button onClick={submit} disabled={!chosen.length || busy} className="btn-primary w-full">
         {busy ? <Spinner width="16" height="16" /> : <ShareIcon width="16" height="16" />}
-        {when ? "Schedule" : "Publish"} to {chosen.length || "…"} account{chosen.length === 1 ? "" : "s"}
+        {!chosen.length ? "Select a channel above" : `${when ? "Schedule" : "Publish"} to ${chosen.length === 1 ? chosen[0].name : `${chosen.length} channels`}`}
       </button>
 
       {jobs.length > 0 && (
