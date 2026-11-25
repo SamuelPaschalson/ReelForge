@@ -86,10 +86,7 @@ export default function HeroDemo() {
       <div className="glass overflow-hidden p-3 shadow-[0_40px_120px_-40px_rgba(108,71,255,0.5)] sm:p-4">
         {/* window chrome */}
         <div className="mb-3 flex items-center gap-2 px-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57]" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E]" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#28C840]" />
-          <span className="ml-2 truncate text-[11px] font-medium text-cream-100/60">podcast-episode-42.mp4 · 58:14</span>
+          <span className="truncate text-[11px] font-medium text-cream-100/60">podcast-episode-42.mp4 · 58:14</span>
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-semibold text-cream-100/80">
             <span className="relative flex h-1.5 w-1.5">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay" />
