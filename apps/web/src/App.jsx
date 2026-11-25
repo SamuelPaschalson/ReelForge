@@ -22,6 +22,7 @@ import ScrollToTop from "./components/ScrollToTop.jsx";
 import CookieConsent, { openCookieSettings } from "./components/CookieConsent.jsx";
 import { ArrowRight, Spinner } from "./components/Icons.jsx";
 import { refreshAuth, useAuth } from "./auth.js";
+import { useLiveEvents } from "./api.js";
 import { navigate } from "./router.js";
 
 // Tiny hash router: refresh-safe, shareable URLs, no dependency.
@@ -140,6 +141,10 @@ export default function App() {
   }, []);
 
   useEffect(() => setMenuOpen(false), [path]);
+
+  // Credits are spent when a job finishes: pull the fresh balance so the
+  // sidebar / menu update without a manual reload.
+  useLiveEvents({ project: (p) => { if (p?.status === "done" && user) refreshAuth(); } });
 
   const projectMatch = path.match(/^\/p\/([A-Za-z0-9_-]{12})$/);
   const onLanding = path === "/";

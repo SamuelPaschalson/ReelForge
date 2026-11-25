@@ -137,6 +137,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [denoise, setDenoise] = useState(false);
   const [trimSilence, setTrimSilence] = useState(true);
   const [captionLang, setCaptionLang] = useState("");
+  const [speechLang, setSpeechLang] = useState(""); // "" = auto-detect spoken language (free, Whisper)
   const [lengthMode, setLengthMode] = useState("auto");
   const [projectMode, setProjectMode] = useState("clips");
   const [partPreset, setPartPreset] = useState("5");
@@ -296,7 +297,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, trimSilence, captionLang: captionLang || null, cleanMetadata,
+          denoise, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : { mode: "clips", ...lengthBand }),
@@ -550,6 +551,20 @@ export default function Uploader({ onCreated, preset = null }) {
           ))}
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">Subtitles</span>
+              <Toggle on={burnCaptions} onChange={setBurnCaptions} label="" />
+            </div>
+            <p className="text-xs text-ink-400">{burnCaptions ? "Captions are burned into the video." : "No captions burned in (subtitle files still included)."}</p>
+          </div>
+          <div className={burnCaptions ? "" : "pointer-events-none opacity-50"}>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">Subtitle language</p>
+            <LanguageSelect value={speechLang} onChange={setSpeechLang} languages={health?.languages} className="w-full" />
+            <p className="mt-1.5 text-xs text-ink-400">Auto-detects the spoken language, or pick one. Generated directly in that language — no AI key needed.</p>
+          </div>
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Framing">
             {FRAMING.map(([id, label, hint]) => (
               <Chip key={id} title={hint} active={reframe === id} onClick={() => setReframe(id)}>{label}</Chip>
@@ -593,11 +608,6 @@ export default function Uploader({ onCreated, preset = null }) {
             <SoundPicker value={sfx} onChange={setSfx} />
             <WatermarkPicker value={wm} onChange={setWm} />
             <div>
-              <label className="label">Caption language {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}</label>
-              <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={health?.languages} disabled={health && !health.llm} className="sm:max-w-xs" />
-              <p className="mt-1.5 text-xs text-ink-400">Burn captions in another language, translated by AI. Subtitle files in any language are also available per clip.</p>
-            </div>
-            <div>
               <div>
                 <label className="label flex items-center gap-1.5">
                   <CpuIcon width="12" height="12" className="text-clay" /> AI brief {health && !health.llm && <span className="normal-case tracking-normal text-ink-400">(currently unavailable)</span>}
@@ -609,6 +619,38 @@ export default function Uploader({ onCreated, preset = null }) {
           </div>
         )}
       </div>
+
+      {estimate && (
+        <div className="mt-6 rounded-xl2 border border-line bg-cream-50 p-4">
+          <p className="label flex items-center gap-1.5"><BoltIcon width="12" height="12" className="text-honey" /> Summary</p>
+          <ul className="mt-1 divide-y divide-line/70 text-sm">
+            {estimate.items.map((it) => (
+              <li key={it.label} className="flex items-center justify-between py-1.5 text-ink-600">
+                <span>{it.label}</span>
+                <span className={it.free ? "font-semibold text-pine" : "font-semibold tabular-nums text-ink"}>
+                  {it.free ? "Free" : `${it.credits} credit${it.credits === 1 ? "" : "s"}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex items-center justify-between border-t border-line pt-2">
+            <span className="font-display font-bold text-ink">Total</span>
+            <span className="font-display font-extrabold tabular-nums text-ink">
+              {estimate.total} credit{estimate.total === 1 ? "" : "s"}{!estimate.known && mode === "link" ? " +" : ""}
+            </span>
+          </div>
+          {!estimate.known && (
+            <p className="mt-1 text-xs text-ink-400">{mode === "link" ? "Final cost is set once we fetch the video." : "Add a video to see the exact cost."}</p>
+          )}
+          {user && <p className="mt-1 text-xs text-ink-400">You have {user.credits?.toLocaleString?.() ?? user.credits} credits.</p>}
+          {notEnough && (
+            <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-magenta/30 bg-magenta-100 px-3 py-2 text-xs font-semibold text-magenta">
+              Not enough credits for this video.
+              <a href="#/billing" className="underline underline-offset-2">Add credits or upgrade</a>
+            </p>
+          )}
+        </div>
+      )}
 
       {error && (
         <p className="mt-5 animate-fade-up rounded-xl border border-magenta/30 bg-magenta-100 px-4 py-3 text-sm text-magenta">{error}</p>

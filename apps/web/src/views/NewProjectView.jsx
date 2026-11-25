@@ -17,7 +17,7 @@ export default function NewProjectView() {
         </p>
       </div>
       <div className="mx-auto max-w-3xl">
-        <div className="rounded-[1.9rem] bg-gradient-to-b from-clay/40 via-line to-line p-px shadow-[0_40px_80px_-40px_rgba(28,26,23,0.45)]">
+        <div className="rounded-[1.9rem] border border-line bg-paper p-px shadow-soft">
           <div className="rounded-[1.85rem] bg-cream-50 p-2">
             {preset && (
               <p className="mx-3 mb-1 mt-2 flex items-center gap-2 text-xs font-medium text-clay-600">

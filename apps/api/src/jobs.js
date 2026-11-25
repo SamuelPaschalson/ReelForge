@@ -39,6 +39,9 @@ function engineArgs(project) {
     "--model", o.model,
     "--n", String(o.n),
   ];
+  // Spoken-language subtitles: force the transcription language (else auto-
+  // detect). Whisper transcribes directly in that language — no AI key needed.
+  if (o.language) args.push("--language", o.language);
   if (o.instruction) args.push("--instruction", o.instruction);
   if (o.vocabulary) args.push("--vocabulary", o.vocabulary);
   if (o.minLen) args.push("--min", String(o.minLen));

@@ -121,8 +121,19 @@ def transcribe(
     log(f"loading whisper model '{cfg.whisper_model}' ({cfg.whisper_device}/{cfg.whisper_compute_type})...")
     model = load_model(cfg, log)
     beam = beam_for(cfg.whisper_model)
+    # A forced language Whisper doesn't support (e.g. some codes we show in the
+    # UI) would crash the model; fall back to auto-detect instead.
+    forced_lang = cfg.language
+    if forced_lang:
+        try:
+            from faster_whisper.tokenizer import _LANGUAGE_CODES  # type: ignore
+            if forced_lang not in _LANGUAGE_CODES:
+                log(f"language '{forced_lang}' isn't supported by Whisper; auto-detecting instead")
+                forced_lang = None
+        except Exception:  # noqa: BLE001 - if we can't check, let the model try
+            pass
     common = dict(
-        language=cfg.language,
+        language=forced_lang,
         word_timestamps=True,
         vad_filter=True,
         beam_size=beam,

@@ -101,7 +101,12 @@ function UserRow({ u, me, onChange }) {
       <td className="px-3">
         <Select value={u.role} options={ROLE_OPTIONS} disabled={busy || self || me.role !== "superadmin"} onChange={(role) => patch({ role })} />
       </td>
-      <td className="px-3 tabular-nums text-ink-600">{u.credits.toLocaleString()}</td>
+      <td className="px-3">
+        <input type="number" min={0} defaultValue={u.credits} disabled={busy} aria-label={`Credits for ${u.email}`}
+          className="input w-24 py-1.5 tabular-nums"
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          onBlur={(e) => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n >= 0 && n !== u.credits) patch({ credits: n }); }} />
+      </td>
       <td className="px-3 tabular-nums text-ink-600">{u.projects}</td>
       <td className="px-3 text-xs text-ink-500">{timeAgo(u.createdAt)}<br />{u.lastLoginAt ? `seen ${timeAgo(u.lastLoginAt)}` : "never logged in"}</td>
       <td className="py-3 pl-3 pr-5 text-right">
@@ -284,6 +289,39 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
   );
 }
 
+function SignupDefaultCard({ settings, onSaved }) {
+  const cur = settings.find((s) => s.name === "DEFAULT_SIGNUP_PLAN");
+  const [plan, setPlan] = useState(cur?.value || "free");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function save(next) {
+    setPlan(next);
+    setBusy(true);
+    setMsg(null);
+    try {
+      // Empty string clears the setting (back to the built-in "free" default).
+      const { settings: s } = await authApi.admin.saveSettings({ DEFAULT_SIGNUP_PLAN: next === "free" ? "" : next });
+      onSaved(s);
+      setMsg({ ok: true, text: "Saved" });
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 2000);
+    }
+  }
+  return (
+    <div className="card mb-5 p-5">
+      <h3 className="font-display text-lg font-bold">New-user defaults</h3>
+      <p className="mt-1 text-sm text-ink-500">The plan every new sign-up starts on. A payment or a per-user change in the Users tab still overrides it.</p>
+      <div className="mt-3 flex items-center gap-3">
+        <Select value={plan} options={PLAN_OPTIONS} disabled={busy} onChange={save} />
+        {msg && <span className={`text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</span>}
+      </div>
+    </div>
+  );
+}
+
 function Platforms() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -294,6 +332,7 @@ function Platforms() {
   if (!data) return <div className="grid place-items-center py-20 text-clay"><Spinner width="26" height="26" /></div>;
   return (
     <div>
+      <SignupDefaultCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">
         <LockIcon width="18" height="18" className="mt-0.5 shrink-0 text-clay" />
         <p>These are <b>your</b> developer app keys. Users never see them; they just click <b>Connect</b>. Keys are encrypted in the database (AES-256-GCM) and secrets are never sent back to the browser.</p>

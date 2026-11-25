@@ -58,7 +58,7 @@ _MIN_ACTIVITY = 1.6        # mean pixel change in the mouth region that counts a
 _SPEAKER_MARGIN = 1.35     # the talker must move clearly more than the others
 _MIN_HOLD_S = 1.5          # hold a speaker at least this long before switching
 # split screen
-_SPLIT_PRESENCE = {"auto": 0.6, "split": 0.3}  # share of a shot's samples with both speakers
+_SPLIT_PRESENCE = {"auto": 0.5, "split": 0.3}  # share of a shot's samples with both speakers
 _CLUSTER_GAP = 0.12        # of source width: faces closer than this are one person
 _HEAD_SCALE = 3.4          # panel source height = face height x this
 _FACE_Y = 0.40             # face centre sits this far down its panel
