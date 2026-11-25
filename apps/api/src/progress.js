@@ -54,7 +54,11 @@ export function overallPct(stage, stagePct = 0) {
 export function friendly(ev, state = {}) {
   const { stage, token, sub, clip, text } = ev;
   if (token === "ingest") {
-    if (/^download progress/.test(text)) return `Downloading the video… ${ev.stagePct}%`;
+    if (/^download progress/.test(text)) {
+      // "download progress 42% 1.20 GB of 2.40 GB, 12.3 MB/s, about 2 min left"
+      const detail = text.replace(/^download progress \d{1,3}%\s*/, "").split(", ").filter(Boolean).join(" · ");
+      return `Downloading the video… ${ev.stagePct}%${detail ? ` · ${detail}` : ""}`;
+    }
     if (/^downloading:/.test(text)) return `Downloading “${text.replace(/^downloading:\s*/, "")}”`;
     if (/^duration=/.test(text)) {
       const d = text.match(/duration=([\d.]+)s/);

@@ -122,11 +122,20 @@ function Toggle({ on, onChange, label, hint }) {
 
 const fmtSize = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
 
+// Download quality for links. Lower = smaller and faster (a 3 h talk is about
+// 2.4 GB at 1080p, 1.1 GB at 720p, 0.7 GB at 480p).
+const QUALITIES = [
+  ["1080", "1080p", "Sharpest clips. Largest download."],
+  ["720", "720p", "About half the download. Still sharp on phones."],
+  ["480", "480p", "Smallest and fastest. Clips look softer."],
+];
+
 export default function Uploader({ onCreated, preset = null }) {
   const health = useHealth();
   const [mode, setMode] = useState("upload");
   const [file, setFile] = useState(null);
   const [url, setUrl] = useState("");
+  const [quality, setQuality] = useState("1080");
   const [aspect, setAspect] = useState("9:16");
   const [captionStyle, setCaptionStyle] = useState("bold_center");
   const [model, setModel] = useState("base");
@@ -313,6 +322,7 @@ export default function Uploader({ onCreated, preset = null }) {
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
           denoise, trimSilence, captionLang: captionLang || null, cleanMetadata,
+          ...(mode === "url" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : { mode: "clips", ...lengthBand }),
@@ -406,7 +416,16 @@ export default function Uploader({ onCreated, preset = null }) {
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-400 focus:outline-none"
             />
           </div>
-          <p className="mt-2 text-xs text-ink-400">The server downloads the video. Only use links you have the rights to.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-semibold text-ink-500">Download quality</span>
+            {QUALITIES.map(([q, label, hint]) => (
+              <button key={q} type="button" title={hint} onClick={() => setQuality(q)}
+                className={`chip ${quality === q ? "chip-on" : "chip-off"}`}>{label}</button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-ink-400">
+            {QUALITIES.find(([q]) => q === quality)?.[2]} Only use links you have the rights to.
+          </p>
         </div>
       )}
 

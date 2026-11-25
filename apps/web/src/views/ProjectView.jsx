@@ -133,6 +133,7 @@ function Details({ project, languages }) {
   const o = project.options || {};
   const rows = [
     ["Format", o.aspect],
+    ...(o.quality && project.source?.kind === "url" ? [["Download quality", `${o.quality}p`]] : []),
     ["Captions", STYLE_NAME[o.captionStyle] || o.captionStyle],
     ["Framing", { auto: "Auto", crop: "Face crop", fit: "Fit + blur", split: "Split speakers" }[o.reframe || "auto"]],
     ...(o.mode === "parts"

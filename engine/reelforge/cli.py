@@ -136,6 +136,7 @@ def run(
     trim: bool = typer.Option(None, "--trim/--no-trim", help="Trim dead air at clip edges (default on)"),
     caption_lang: str = typer.Option(None, "--caption-lang", help="Burn captions translated into this language"),
     fill: bool = typer.Option(False, "--fill", help="Add extra picks if the video can't fill --n"),
+    quality: int = typer.Option(None, "--quality", help="Link downloads: max height (1080|720|480)"),
     mode: str = typer.Option("clips", "--mode", help="clips (best moments) | parts (split the whole video)"),
     part_len: float = typer.Option(None, "--part-len", help="Parts mode: target seconds per part"),
     part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
@@ -175,6 +176,8 @@ def run(
         cfg.instruction = instruction
     cfg.fill = fill
     cfg.mode = mode
+    if quality:
+        cfg.max_download_height = max(240, min(2160, quality))
     if part_len:
         cfg.part_len_s = part_len
     if part_max:

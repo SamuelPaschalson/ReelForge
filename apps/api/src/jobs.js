@@ -44,6 +44,7 @@ function engineArgs(project) {
   if (o.minLen) args.push("--min", String(o.minLen));
   if (o.maxLen) args.push("--max", String(o.maxLen));
   if (o.fill) args.push("--fill");
+  if (o.quality) args.push("--quality", String(o.quality));
   if (o.mode === "parts") {
     args.push("--mode", "parts", "--part-len", String(o.partLen || 300));
     if (o.partMax) args.push("--part-max", String(o.partMax));
@@ -336,7 +337,11 @@ class JobRunner {
     if (msg) {
       patch.message = msg;
       // Log meaningful milestones, not every percentage tick.
-      if (ev.stagePct == null || ev.stagePct % 25 === 0) store.addLog(id, msg);
+      // Each 25% milestone once per stage (progress can tick the same % repeatedly).
+      const mark = ev.stagePct == null ? null : `${ev.stage}:${Math.floor(ev.stagePct / 25) * 25}`;
+      const logged = (state.loggedMarks ||= new Set());
+      if (mark == null) store.addLog(id, msg);
+      else if (!logged.has(mark)) { logged.add(mark); store.addLog(id, msg); }
     }
     if (ev.clipDone) {
       const { clips, nFailed } = readManifestClips(id);
