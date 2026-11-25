@@ -1,0 +1,350 @@
+// Engine job queue + runner.
+//
+//  * bounded concurrency (MAX_CONCURRENT_JOBS, default 1): each job loads a
+//    Whisper model and saturates the CPU: running 10 at once just thrashes
+//  * FIFO queue with a cap (MAX_QUEUED_JOBS) so the server can't be flooded
+//  * cancel kills the whole process tree (Python + its FFmpeg children)
+//  * progress parsed from the engine's stdout protocol (progress.js)
+//  * clips are surfaced as each one finishes (the engine rewrites the manifest
+//    after every clip)
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+
+import { config } from "./config.js";
+import { DATA_DIR, ENGINE_DIR, PROJECTS_DIR, PYTHON_BIN } from "./paths.js";
+import { friendly, overallPct, parseLine } from "./progress.js";
+import { store } from "./store.js";
+import { persistClips, persistProject } from "./db.js";
+import { getSetting } from "./settings.js";
+import { chargeForProject } from "./credits.js";
+
+const STDERR_CAP = 64 * 1024;
+
+export class QueueFull extends Error {}
+
+function engineArgs(project) {
+  const { id, source, options: o } = project;
+  if (project.job === "rerender") {
+    const args = ["-m", "reelforge", "rerender", path.join(PROJECTS_DIR, id)];
+    pushRenderOpts(args, o, project.ownerId);
+    for (const c of project.rerenderClips || []) args.push("--clip", c); // one edited clip only
+    return args;
+  }
+  const args = [
+    "-m", "reelforge", "run", source.input,
+    "--work-dir", PROJECTS_DIR,
+    "--project", id,
+    "--model", o.model,
+    "--n", String(o.n),
+  ];
+  if (o.instruction) args.push("--instruction", o.instruction);
+  if (o.vocabulary) args.push("--vocabulary", o.vocabulary);
+  if (o.minLen) args.push("--min", String(o.minLen));
+  if (o.maxLen) args.push("--max", String(o.maxLen));
+  if (o.fill) args.push("--fill");
+  if (o.mode === "parts") {
+    args.push("--mode", "parts", "--part-len", String(o.partLen || 300));
+    if (o.partMax) args.push("--part-max", String(o.partMax));
+  }
+  pushRenderOpts(args, o, project.ownerId);
+  return args;
+}
+
+function pushRenderOpts(args, o, ownerId) {
+  // Watermark: our logo, the owner's uploaded logo, or text (else none).
+  const mode = o.watermarkMode || (o.watermark ? "text" : "none");
+  const logoPath = mode === "logo" && o.watermarkLogo && /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp)$/.test(o.watermarkLogo)
+    ? path.join(DATA_DIR, "logos", String(ownerId), o.watermarkLogo) : null;
+  args.push("--watermark-image", mode === "reelforge" ? "reelforge" : logoPath && fs.existsSync(logoPath) ? logoPath : "none");
+  args.push("--wm-position", o.watermarkPosition || "smart", "--wm-motion", o.watermarkMotion || "static");
+  args.push("--wm-every", String(o.watermarkEvery || 6), "--wm-opacity", String(o.watermarkOpacity || 0.8));
+  args.push(o.burnCaptions === false ? "--no-captions" : "--captions");
+  args.push(o.normalizeAudio === false ? "--no-normalize" : "--normalize");
+  args.push("--sfx", o.sfx || "off");
+  args.push("--caption-y", o.captionY != null ? String(o.captionY) : "-1");
+  args.push("--caption-anim", o.captionAnimation || "style");
+  args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
+  args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
+  args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");
+  args.push(o.fadeOut === false ? "--no-fade" : "--fade");
+  args.push(o.denoise ? "--denoise" : "--no-denoise");
+  args.push(o.trimSilence === false ? "--no-trim" : "--trim");
+  args.push("--caption-lang", o.captionLang || "original");
+  args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
+  args.push(o.partLabel === false ? "--no-part-label" : "--part-label");
+  args.push("--watermark", mode === "text" && o.watermark ? o.watermark : "");
+  if (o.brandKit && typeof o.brandKit === "object") args.push("--brand-kit", JSON.stringify(o.brandKit));
+}
+
+export function readManifestClips(id) {
+  const manifestPath = path.join(PROJECTS_DIR, id, "manifest.json");
+  let m;
+  try {
+    m = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+  } catch {
+    return { clips: [], nFailed: 0, llmUsed: false };
+  }
+  const all = m.clips || [];
+  const clips = all
+    .filter((c) => c.status === "ready")
+    .map((c) => ({
+      id: c.id,
+      title: c.title || null,
+      description: c.description || null,
+      hashtags: c.hashtags || [],
+      transcript: c.transcript || null,
+      reason: c.reason || null,
+      start: c.start,
+      end: c.end,
+      duration: c.end != null && c.start != null ? +(c.end - c.start).toFixed(1) : null,
+      score: c.score != null ? +c.score.toFixed(3) : null,
+      aspect: c.aspect,
+      layout: c.layout || null,
+      captionStyle: c.caption_style_id || null,
+      captionLang: c.caption_lang || null,
+      filler: !!c.filler,
+      partIndex: c.part_index ?? null,
+      partTotal: c.part_total ?? null,
+      warnings: c.qa?.warnings || [],
+      hasThumb: !!c.thumb,
+      version: fileVersion(c.path),
+    }))
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  return { clips, nFailed: all.filter((c) => c.status === "failed").length, llmUsed: !!m.llm_used };
+}
+
+// Cache-buster so the browser reloads a clip after a re-render.
+function fileVersion(p) {
+  try {
+    return Math.round(fs.statSync(p).mtimeMs);
+  } catch {
+    return 0;
+  }
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  } else {
+    try {
+      process.kill(-child.pid, "SIGTERM"); // whole process group (detached)
+    } catch {
+      child.kill("SIGTERM");
+    }
+  }
+}
+
+// Raw engine errors -> plain language. The original text stays in errorDetail.
+const FRIENDLY = [
+  [/getaddrinfo|ConnectError|Name or service not known|Temporary failure in name resolution|Network is unreachable|timed out/i,
+    "We couldn't reach the video's website. Check your internet connection and try again."],
+  [/WinError (5|32)|Access is denied|being used by another process/i,
+    "A file was busy for a moment. Try again and it will pick up where it stopped."],
+  [/HTTP Error 403|Sign in to confirm|private video|members-only|This video is unavailable/i,
+    "This video can't be downloaded (it may be private, age-restricted or region-locked). Try another link or upload the file."],
+  [/HTTP Error 404|Unsupported URL/i, "We couldn't find a video at that link. Check the link and try again."],
+  [/No space left on device/i, "The server is out of storage space. Try again later."],
+  [/ffmpeg render failed/i, "Rendering a clip failed. Try again, or pick a different framing."],
+];
+export function friendlyError(msg) {
+  for (const [re, text] of FRIENDLY) if (re.test(msg)) return text;
+  return msg;
+}
+
+function cleanError(stderr, code) {
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const err = [...lines].reverse().find((l) => l.startsWith("ERROR:"));
+  if (err) return friendlyError(err.slice(6).trim());
+  if (/ModuleNotFoundError|No module named/.test(stderr)) {
+    return "The engine's Python dependencies are missing. Run `pip install -r requirements.txt` in engine/.";
+  }
+  if (code === null) return "The engine was stopped.";
+  return lines.slice(-1)[0]?.slice(0, 300) || `The engine exited with code ${code}.`;
+}
+
+class JobRunner {
+  constructor() {
+    this.pending = [];
+    this.running = new Map(); // id -> child
+    this.canceled = new Set();
+  }
+
+  get stats() {
+    return { running: this.running.size, queued: this.pending.length, concurrency: config.maxConcurrentJobs };
+  }
+
+  position(id) {
+    const i = this.pending.indexOf(id);
+    return i === -1 ? null : i + 1;
+  }
+
+  isActive(id) {
+    return this.running.has(id) || this.pending.includes(id);
+  }
+
+  enqueue(id) {
+    if (this.isActive(id)) return;
+    if (this.pending.length >= config.maxQueuedJobs) {
+      throw new QueueFull(`The queue is full (${config.maxQueuedJobs} jobs). Try again later.`);
+    }
+    this.pending.push(id);
+    this.refreshQueueMessages();
+    this.pump();
+  }
+
+  cancel(id) {
+    const i = this.pending.indexOf(id);
+    if (i !== -1) {
+      this.pending.splice(i, 1);
+      store.update(id, { status: "canceled", message: "Canceled", finishedAt: Date.now() }, { immediate: true });
+      this.refreshQueueMessages();
+      return true;
+    }
+    const child = this.running.get(id);
+    if (child) {
+      this.canceled.add(id);
+      killTree(child);
+      return true;
+    }
+    return false;
+  }
+
+  shutdown() {
+    this.pending = [];
+    for (const child of this.running.values()) killTree(child);
+  }
+
+  refreshQueueMessages() {
+    this.pending.forEach((id, i) => {
+      store.update(id, { message: i === 0 && this.running.size < config.maxConcurrentJobs
+        ? "Starting…" : `Queued, position ${i + 1}` });
+    });
+  }
+
+  pump() {
+    while (this.running.size < config.maxConcurrentJobs && this.pending.length) {
+      const id = this.pending.shift();
+      const project = store.get(id);
+      if (project) this.start(project);
+    }
+    this.refreshQueueMessages();
+  }
+
+  start(project) {
+    const { id } = project;
+    const args = engineArgs(project);
+    const child = spawn(PYTHON_BIN, args, {
+      cwd: ENGINE_DIR,
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        PYTHONIOENCODING: "utf-8",
+        // AI key saved by the admin in Settings (falls back to the environment).
+        ...(getSetting("ANTHROPIC_API_KEY") ? { ANTHROPIC_API_KEY: getSetting("ANTHROPIC_API_KEY") } : {}),
+      },
+      detached: process.platform !== "win32",
+      windowsHide: true,
+    });
+    this.running.set(id, child);
+    const state = { totalClips: null, stage: null, mode: project.options?.mode || "clips" };
+    store.update(id, { status: "running", startedAt: Date.now(), message: "Starting the engine…", rerenderClips: null }, { immediate: true });
+    store.addLog(id, project.job === "rerender" ? "Re-render started" : "Job started");
+
+    const rl = readline.createInterface({ input: child.stdout });
+    rl.on("line", (line) => this.onLine(id, line, state));
+
+    let stderr = "";
+    child.stderr.on("data", (d) => {
+      stderr += d.toString("utf-8");
+      if (stderr.length > STDERR_CAP) stderr = stderr.slice(-STDERR_CAP);
+    });
+
+    child.on("error", (err) => {
+      stderr += `\nERROR: Could not start the engine (${PYTHON_BIN}): ${err.message}`;
+    });
+
+    child.on("close", (code) => {
+      this.running.delete(id);
+      const wasCanceled = this.canceled.delete(id);
+      const { clips, nFailed, llmUsed } = readManifestClips(id);
+      const p = store.get(id);
+      if (!p) return this.pump();
+
+      if (wasCanceled) {
+        store.update(id, { status: "canceled", message: "Canceled", clips, nFailed, finishedAt: Date.now() }, { immediate: true });
+        store.addLog(id, "Canceled");
+      } else if (code === 0) {
+        for (const s of Object.keys(p.stages)) store.markStage(id, s, "done");
+        const asked = p.options?.n || 0;
+        const short = p.job !== "rerender" && p.options?.mode !== "parts" && !nFailed && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
+        const unit = p.options?.mode === "parts" ? "part" : "clip";
+        const msg = clips.length ? `Done: ${clips.length} ${unit}${clips.length === 1 ? "" : "s"} ready${short}` : `Done: no ${unit}s found`;
+        store.addLog(id, msg);
+        store.update(id, {
+          status: "done", clips, nFailed, llmUsed, progress: 100, message: msg, finishedAt: Date.now(),
+        }, { immediate: true });
+        // Charge credits once per project (never on rerender, retry or make-more
+        // of an already-charged project), only when it actually produced clips.
+        if (!p.creditsCharged && p.job !== "rerender" && clips.length) {
+          store.update(id, { creditsCharged: true });
+          chargeForProject({ userId: p.ownerId, projectId: id, options: p.options })
+            .then((r) => { if (r) store.addLog(id, `Used ${r.charged} credit${r.charged === 1 ? "" : "s"} · ${r.balance} left`); })
+            .catch((e) => store.addLog(id, `Credit charge skipped: ${e.message}`));
+        }
+        persistProject(p).then(() => persistClips(id, clips));
+      } else {
+        const error = cleanError(stderr, code);
+        store.addLog(id, `Failed: ${error}`);
+        store.update(id, {
+          status: "error", error, clips, nFailed, finishedAt: Date.now(),
+          errorDetail: stderr.split(/\r?\n/).slice(-30).join("\n").slice(-4000),
+          message: "",
+        }, { immediate: true });
+        persistProject(p);
+      }
+      this.pump();
+    });
+  }
+
+  onLine(id, line, state) {
+    const ev = parseLine(line);
+    if (!ev) return;
+    const p = store.get(id);
+    if (!p) return;
+    if (ev.totalClips) state.totalClips = ev.totalClips;
+    // Remember the real video title (yt-dlp prints it while downloading).
+    if (ev.token === "ingest" && /^downloading:/.test(ev.text) && !p.source.title) {
+      p.source.title = ev.text.replace(/^downloading:\s*/, "").slice(0, 200);
+    }
+
+    store.markStage(id, ev.stage, "running");
+    const patch = {};
+    let stagePct = ev.stagePct;
+    if (ev.stage === "render" && state.totalClips) {
+      const done = (state.doneClips ||= new Set());
+      if (ev.clipDone) done.add(ev.clipDone.clip);
+      stagePct = Math.round((100 * done.size) / state.totalClips);
+      patch.totalClips = state.totalClips;
+    }
+    const pct = overallPct(ev.stage, stagePct ?? 0);
+    if (pct > (p.progress || 0)) patch.progress = Math.min(99, pct);
+
+    const msg = friendly(ev, state);
+    if (msg) {
+      patch.message = msg;
+      // Log meaningful milestones, not every percentage tick.
+      if (ev.stagePct == null || ev.stagePct % 25 === 0) store.addLog(id, msg);
+    }
+    if (ev.clipDone) {
+      const { clips, nFailed } = readManifestClips(id);
+      patch.clips = clips;
+      patch.nFailed = nFailed;
+    }
+    store.update(id, patch);
+  }
+}
+
+export const jobs = new JobRunner();

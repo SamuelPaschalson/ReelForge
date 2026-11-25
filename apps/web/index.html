@@ -3,17 +3,86 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#F7F3EC" />
-    <title>ReelForge — long videos into clips worth watching</title>
+    <meta name="theme-color" content="#0B0720" />
+    <meta name="description" content="ReelForge turns long videos into face-tracked, captioned short clips and publishes them to YouTube Shorts, TikTok, Instagram Reels and Facebook, or splits whole videos into parts. Free to start." />
+    <meta property="og:title" content="ReelForge: one long video, a month of shorts" />
+    <meta property="og:description" content="AI finds the best moments, tracks faces, animates captions and auto-publishes to every platform." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/brand/og-image.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/brand/favicon-192.png" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+    <title>ReelForge | Turn one long video into a month of shorts</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* First-paint preloader — shown until React mounts, then faded out from
+         main.jsx. Inlined so it appears instantly, before any JS/CSS loads. */
+      #rf-preloader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 22px;
+        background: #0B0720;
+        transition: opacity 0.5s ease;
+      }
+      #rf-preloader.rf-done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #rf-preloader .rf-logo {
+        width: 160px;
+        height: auto;
+        animation: rf-pulse 1.8s ease-in-out infinite;
+      }
+      #rf-preloader .rf-bar {
+        position: relative;
+        width: 180px;
+        height: 4px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.1);
+      }
+      #rf-preloader .rf-bar::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 100%;
+        width: 40%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #6c47ff, #b04bff 55%, #ff2d7a);
+        animation: rf-slide 1.1s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+      }
+      @keyframes rf-pulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.72; transform: scale(0.97); }
+      }
+      @keyframes rf-slide {
+        0% { left: -40%; }
+        100% { left: 100%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #rf-preloader .rf-logo { animation: none; }
+        #rf-preloader .rf-bar::after { animation-duration: 2.4s; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="rf-preloader" role="status" aria-label="Loading ReelForge">
+      <img class="rf-logo" src="/brand/logo-light.png" alt="ReelForge" />
+      <div class="rf-bar"></div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

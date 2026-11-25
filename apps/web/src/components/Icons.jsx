@@ -42,9 +42,26 @@ export const ArrowRight = (p) => (
     <path d="M5 12h14m0 0-6-6m6 6-6 6" />
   </svg>
 );
-export const SparkIcon = (p) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" {...p}>
-    <path d="M12 2c.4 3.9 2.1 5.6 6 6-3.9.4-5.6 2.1-6 6-.4-3.9-2.1-5.6-6-6 3.9-.4 5.6-2.1 6-6Z" />
+// AI / smart features: a chip, never sparkles or stars.
+export const CpuIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="2.5" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+    <path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5" />
+  </svg>
+);
+export const InfoIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><circle cx="12" cy="7.6" r="0.6" fill="currentColor" />
+  </svg>
+);
+export const EyeIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" />
+  </svg>
+);
+export const GaugeIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M4.5 17a8.5 8.5 0 1 1 15 0" /><path d="m12 13 4-4.5" /><circle cx="12" cy="13" r="1.2" fill="currentColor" />
   </svg>
 );
 export const ClockIcon = (p) => (
@@ -113,3 +130,58 @@ export const ChevronDown = (p) => (
   </svg>
 );
 
+export const ShareIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 3v12m0-12 4 4m-4-4L8 7" />
+    <path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+  </svg>
+);
+export const TrashIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </svg>
+);
+export const RefreshIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4" />
+  </svg>
+);
+export const StopIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </svg>
+);
+export const CalendarIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="4" y="5" width="16" height="15" rx="2" />
+    <path d="M4 10h16M9 3v4M15 3v4" />
+  </svg>
+);
+export const ExternalIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+  </svg>
+);
+export const LayersIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+    <path d="m3 13 9 5 9-5" />
+  </svg>
+);
+export const UserIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </svg>
+);
+export const CopyIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </svg>
+);
+export const ArrowUpIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M12 19V5M5 12l7-7 7 7" />
+  </svg>
+);

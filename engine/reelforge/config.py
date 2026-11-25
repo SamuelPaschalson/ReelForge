@@ -12,6 +12,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+ENGINE_ROOT = Path(__file__).resolve().parents[1]
+
 
 def _load_dotenv(path: Path) -> None:
     """Minimal .env loader (no dependency). Does not overwrite real env vars."""
@@ -23,8 +25,9 @@ def _load_dotenv(path: Path) -> None:
             continue
         key, _, value = line.partition("=")
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        os.environ.setdefault(key, value)
+        value = value.split(" #", 1)[0].strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, value)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -41,6 +44,13 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass
 class Config:
     # --- paths ---
@@ -48,32 +58,67 @@ class Config:
 
     # --- transcription (faster-whisper) ---
     whisper_model: str = "small"          # tiny|base|small|medium|large-v3
-    whisper_device: str = "cpu"           # no GPU on dev machine
+    whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"    # int8 is the good CPU default
     language: str | None = None           # None = auto-detect
+
+    # --- ingest limits (URL downloads) ---
+    max_source_s: float = 4 * 3600.0      # refuse sources longer than this
+    max_download_mb: int = 4096
+    max_download_height: int = 1080       # no point fetching 4K for 1080p output
 
     # --- clip selection ---
     min_clip_s: float = 15.0
     max_clip_s: float = 90.0
     target_clips: int = 12
+    lead_pad_s: float = 0.12              # breathing room before the first word
+    tail_pad_s: float = 0.35              # ...and after the last word
 
     # --- render ---
     aspect: str = "9:16"
     caption_style_id: str = "bold_center"
+    reframe_mode: str = "auto"            # auto|crop|fit|split
     normalize_audio: bool = True
+    hook_title: bool = True               # title card over the opening seconds
+    progress_bar: bool = False
+    watermark: str | None = None
+    watermark_image: str | None = None     # "reelforge" (our logo) or a path to the user's logo
+    watermark_position: str = "smart"
+    watermark_motion: str = "static"
+    watermark_every: float = 6.0
+    watermark_opacity: float = 0.8
+    burn_captions: bool = True
+    sfx: str = "off"                       # off | subtle | punchy
+    vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, ReelForge")
+    caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)
+    caption_animation: str | None = None   # pop|bounce|flip|fade|karaoke|typewriter|none (None: the style's)
+    brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)
+    fade_out: bool = True                  # end every clip with a short fade instead of a hard cut
+    denoise: bool = False                  # background-noise reduction (FFmpeg afftdn)
+    trim_silence: bool = True              # snap clip edges to the first/last spoken word
+    caption_lang: str | None = None        # burn captions translated into this language (needs LLM)
+    fill: bool = False                     # user asked for the full count: add extra picks if short
+    length_auto: bool = True               # False when the user chose the clip length band
+    # --- "split into parts" mode: the whole video as Part 1..N ---
+    mode: str = "clips"                    # clips (best moments) | parts (sequential split)
+    part_len_s: float = 300.0              # target length of each part
+    part_max_s: float | None = None        # hard limit per part (platform cap); default +15%
+    part_label: bool = True                # "Part 1 of 4" card at the start of each part
+    clean_metadata: bool = True            # strip source metadata from every export
 
     # --- LLM scoring (optional; default provider Claude) ---
-    llm_provider: str = "claude"          # claude|openai|gemini
-    llm_model: str = "claude-haiku-5-5"   # cheap/fast model is right for scoring
+    llm_provider: str = "claude"
+    llm_model: str = "claude-haiku-5-5"   # cheap/fast model is right for bulk scoring
+    llm_top_k: int = 36                   # diverse candidates sent for scoring
     anthropic_api_key: str | None = None
     heuristic_weight: float = 0.4
     llm_weight: float = 0.6
+    instruction: str | None = None        # prompt-driven mode: "find the funny bits"
 
     @classmethod
     def from_env(cls, work_dir: Path | None = None) -> "Config":
-        # Load .env from CWD and from the engine dir if present.
         _load_dotenv(Path.cwd() / ".env")
-        _load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+        _load_dotenv(ENGINE_ROOT / ".env")
 
         cfg = cls(
             work_dir=Path(os.environ.get("REELFORGE_WORK_DIR", "out")),
@@ -81,14 +126,22 @@ class Config:
             whisper_device=os.environ.get("REELFORGE_WHISPER_DEVICE", "cpu"),
             whisper_compute_type=os.environ.get("REELFORGE_WHISPER_COMPUTE", "int8"),
             language=os.environ.get("REELFORGE_LANGUAGE") or None,
+            max_source_s=_env_float("REELFORGE_MAX_SOURCE_S", 4 * 3600.0),
+            max_download_mb=_env_int("REELFORGE_MAX_DOWNLOAD_MB", 4096),
+            max_download_height=_env_int("REELFORGE_MAX_DOWNLOAD_HEIGHT", 1080),
             min_clip_s=_env_float("REELFORGE_MIN_CLIP_S", 15.0),
             max_clip_s=_env_float("REELFORGE_MAX_CLIP_S", 90.0),
             target_clips=_env_int("REELFORGE_TARGET_CLIPS", 12),
             aspect=os.environ.get("REELFORGE_ASPECT", "9:16"),
             caption_style_id=os.environ.get("REELFORGE_CAPTION_STYLE", "bold_center"),
+            reframe_mode=os.environ.get("REELFORGE_REFRAME", "auto"),
+            hook_title=_env_bool("REELFORGE_HOOK_TITLE", True),
+            progress_bar=_env_bool("REELFORGE_PROGRESS_BAR", False),
+            watermark=os.environ.get("REELFORGE_WATERMARK") or None,
             llm_provider=os.environ.get("REELFORGE_LLM_PROVIDER", "claude"),
             llm_model=os.environ.get("REELFORGE_LLM_MODEL", "claude-haiku-5-5"),
-            anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY"),
+            llm_top_k=_env_int("REELFORGE_LLM_TOP_K", 36),
+            anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY") or None,
             heuristic_weight=_env_float("REELFORGE_HEURISTIC_WEIGHT", 0.4),
             llm_weight=_env_float("REELFORGE_LLM_WEIGHT", 0.6),
         )
@@ -96,13 +149,25 @@ class Config:
             cfg.work_dir = work_dir
         return cfg
 
+    def validate(self) -> None:
+        """Fail fast on nonsense instead of deep inside a stage."""
+        if self.min_clip_s <= 0 or self.max_clip_s <= self.min_clip_s:
+            raise ValueError(
+                f"invalid clip length band: min={self.min_clip_s} max={self.max_clip_s}"
+            )
+        if self.mode not in {"clips", "parts"}:
+            raise ValueError(f"mode must be clips|parts, got {self.mode!r}")
+        if self.mode == "parts" and not (10 <= self.part_len_s <= 3 * 3600):
+            raise ValueError("part length must be between 10 seconds and 3 hours")
+        if self.target_clips < 1:
+            raise ValueError("target_clips must be >= 1")
+        if self.reframe_mode not in {"auto", "crop", "fit", "split"}:
+            raise ValueError(f"reframe_mode must be auto|crop|fit|split, got {self.reframe_mode!r}")
+
     @property
     def llm_enabled(self) -> bool:
-        """True when the configured provider has a usable key."""
+        """True when the configured provider has a usable key. Only Claude is
+        implemented; other providers are reported as disabled, not faked."""
         if self.llm_provider == "claude":
             return bool(self.anthropic_api_key)
-        if self.llm_provider == "openai":
-            return bool(os.environ.get("OPENAI_API_KEY"))
-        if self.llm_provider == "gemini":
-            return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
         return False

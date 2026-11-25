@@ -1,9 +1,9 @@
-"""Stage 3 — analyze.
+"""Stage 3: analyze.
 
 Two signals that help pick clean clip boundaries:
-  * speech segments  — Silero VAD (via faster-whisper's bundled ONNX model +
+  * speech segments : Silero VAD (via faster-whisper's bundled ONNX model +
                        onnxruntime; no Torch, no extra dependency).
-  * scene cuts        — PySceneDetect, for VIDEO sources only. Skipped (and
+  * scene cuts       : PySceneDetect, for VIDEO sources only. Skipped (and
                        degraded gracefully) for audio-only inputs or if the
                        library is unavailable.
 
@@ -44,12 +44,12 @@ def detect_speech_segments(audio_wav: Path) -> list[SpeechSegment]:
 
 def detect_scene_cuts(video_path: str, progress: ProgressFn | None = None) -> list[float]:
     """Scene-change timestamps (seconds) via PySceneDetect. Empty list if the
-    library is missing or detection fails — never fatal."""
+    library is missing or detection fails: never fatal."""
     try:
         from scenedetect import detect, ContentDetector
     except ImportError:
         if progress:
-            progress("scenedetect not installed — skipping scene cuts")
+            progress("scenedetect not installed, skipping scene cuts")
         return []
     try:
         scenes = detect(video_path, ContentDetector())
@@ -84,6 +84,6 @@ def analyze(
         cuts = detect_scene_cuts(source_path, progress=log)
         log(f"found {len(cuts)} scene cuts")
     else:
-        log("audio-only source — skipping scene detection")
+        log("audio-only source, skipping scene detection")
 
     return speech, cuts

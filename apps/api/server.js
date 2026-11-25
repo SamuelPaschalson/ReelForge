@@ -2,38 +2,178 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import { nanoid } from "nanoid";
+import fs from "node:fs";
 import path from "node:path";
 
-import { UPLOADS_DIR } from "./src/paths.js";
-import { createProject, getProject, listProjects, STAGES } from "./src/store.js";
-import { runEngine, clipFile } from "./src/engine.js";
-import { initDb, persistProject, loadProject, loadRecent } from "./src/db.js";
+import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS, LANGUAGES, isLanguage } from "./src/config.js";
+import { spawn } from "node:child_process";
+import { ENGINE_DIR } from "./src/paths.js";
+import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src/paths.js";
+import { store, STAGES } from "./src/store.js";
+import { jobs, QueueFull } from "./src/jobs.js";
+import { PRICING, creditBreakdown } from "./src/credits.js";
+import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow } from "./src/db.js";
+import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
+import {
+  AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
+  isGuestId, loadUser, mountAuthRoutes, purgeExpiredSessions, requireRole, requireUser, userView,
+} from "./src/auth.js";
+import { getSetting, loadSettings, settingsView, updateSettings } from "./src/settings.js";
+import { IdempotencyStore, IdempotencyConflict } from "./src/idempotency.js";
+import { openStream, throttle } from "./src/sse.js";
+import { accounts } from "./src/publish/accounts.js";
+import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
+import { PublishError } from "./src/publish/http.js";
+import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 
-const PORT = process.env.PORT || 3001;
+const VERSION = "0.3.0";
+const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
+// Guests can try ReelForge without an account, within limits; signing up
+// keeps their projects and unlocks downloads, publishing and more projects.
+const GUEST_MAX_PROJECTS = Math.max(1, parseInt(process.env.GUEST_MAX_PROJECTS, 10) || 2);
+const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 6), 60 * 60_000);
 const app = express();
-app.use(cors());
-app.use(express.json());
+const idem = new IdempotencyStore(DATA_DIR);
 
-const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
-const STYLES = new Set(["bold_center", "clean_lower"]);
-const MODELS = new Set(["tiny.en", "tiny", "base", "small", "medium"]);
+app.disable("x-powered-by");
+app.set("trust proxy", "loopback");
+app.use(securityHeaders);
+app.use(cors({
+  origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin)),
+  credentials: true,
+  exposedHeaders: ["Idempotent-Replayed"],
+}));
+// Stripe webhook needs the raw body (signature), so it mounts before JSON parsing.
+mountProductRoutes(app, { wrap: (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next) });
+app.use(express.json({ limit: "200kb" }));
+app.use("/api", csrfGuard, loadUser, actorMiddleware);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
-  filename: (_req, file, cb) => {
-    const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
-    cb(null, `${Date.now()}-${safe}`);
-  },
-});
-const upload = multer({ storage, limits: { fileSize: 2 * 1024 * 1024 * 1024 } });
+// ---------------------------------------------------------------- helpers
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const isStaff = (u) => u && (u.role === "superadmin" || u.role === "staff");
+const llmConfigured = () => !!getSetting("ANTHROPIC_API_KEY");
+
+function parseOptions(body, plan) {
+  const b = body || {};
+  const boolOf = (v, d) => (v === undefined || v === "" ? d : v === true || v === "true" || v === "1" || v === 1);
+  const model = MODELS.has(b.model) ? b.model : "base";
+  return {
+    aspect: ASPECTS.has(b.aspect) ? b.aspect : "9:16",
+    captionStyle: CAPTION_STYLES.has(b.captionStyle) ? b.captionStyle : "bold_center",
+    model: plan ? clampModel(model, plan) : model,
+    reframe: REFRAME_MODES.has(b.reframe) ? b.reframe : "auto",
+    n: Math.min(50, Math.max(1, parseInt(b.n, 10) || 8)),  // up to 50: more clips, longer render
+    hookTitle: boolOf(b.hookTitle, true),
+    progressBar: boolOf(b.progressBar, false),
+    fadeOut: boolOf(b.fadeOut, true),
+    denoise: boolOf(b.denoise, false),
+    trimSilence: boolOf(b.trimSilence, true),
+    captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
+    cleanMetadata: boolOf(b.cleanMetadata, true),
+    burnCaptions: boolOf(b.burnCaptions, true),
+    normalizeAudio: boolOf(b.normalizeAudio, true),
+    sfx: ["off", "subtle", "punchy"].includes(b.sfx) ? b.sfx : "off",
+    // Caption placement (0 top .. 1 bottom) and animation; null = the style's own.
+    captionY: b.captionY === null || b.captionY === "" || b.captionY === undefined || !Number.isFinite(Number(b.captionY))
+      ? null : Math.round(Math.min(0.96, Math.max(0.04, Number(b.captionY))) * 100) / 100,
+    captionAnimation: ["pop", "bounce", "flip", "fade", "karaoke", "typewriter", "none"].includes(b.captionAnimation) ? b.captionAnimation : null,
+    ...watermarkOptions(b),
+    ...clipLength(b),
+    ...partsOptions(b, boolOf),
+    watermark: typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) || null : null,
+    instruction: typeof b.instruction === "string" ? b.instruction.trim().slice(0, 500) || null : null,
+    // Names/brands the speech model should spell right (comma separated).
+    vocabulary: typeof b.vocabulary === "string" ? b.vocabulary.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 300) || null : null,
+  };
+}
+
+// Clip length band chosen by the user (seconds). null = automatic (15-90s,
+// relaxed for sparse videos). Bounds keep the engine's selection sane.
+function clipLength(b) {
+  const num = (v) => (v === undefined || v === null || v === "" ? null : Number(v));
+  let min = num(b.minLen);
+  let max = num(b.maxLen);
+  if (min == null && max == null) return { minLen: null, maxLen: null };
+  if (!Number.isFinite(min)) min = 5;
+  if (!Number.isFinite(max)) max = 180;
+  min = Math.round(Math.min(175, Math.max(5, min)));
+  max = Math.round(Math.min(180, Math.max(min + 3, max)));
+  return { minLen: min, maxLen: max };
+}
+
+// Watermark: none | reelforge (our logo) | text (e.g. @handle) | logo (the
+// user's uploaded image), placed smart or in a corner, static or hopping.
+const LOGO_ID_RE = /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp)$/;
+function watermarkOptions(b) {
+  const text = typeof b.watermark === "string" ? b.watermark.trim().slice(0, 40) : "";
+  let mode = ["none", "reelforge", "text", "logo"].includes(b.watermarkMode) ? b.watermarkMode : text ? "text" : "none";
+  const logo = typeof b.watermarkLogo === "string" && LOGO_ID_RE.test(b.watermarkLogo) ? b.watermarkLogo : null;
+  if (mode === "text" && !text) mode = "none";
+  if (mode === "logo" && !logo) mode = "none";
+  const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Math.min(hi, Math.max(lo, Number(v))) : d);
+  return {
+    watermarkMode: mode,
+    watermark: mode === "text" ? text : null,
+    watermarkLogo: mode === "logo" ? logo : null,
+    watermarkPosition: ["smart", "tl", "tr", "bl", "br"].includes(b.watermarkPosition) ? b.watermarkPosition : "smart",
+    watermarkMotion: ["hop", "roam"].includes(b.watermarkMotion) ? b.watermarkMotion : "static",
+    watermarkEvery: Math.round(num(b.watermarkEvery, 2, 60, 6)),
+    watermarkOpacity: Math.round(num(b.watermarkOpacity, 0.1, 1, 0.8) * 100) / 100,
+  };
+}
+
+// "Split into parts": the whole video as Part 1..N of about partLen seconds,
+// never longer than partMax (platform cap, e.g. 600 for TikTok).
+function partsOptions(b, boolOf) {
+  if (b.mode !== "parts") return { mode: "clips" };
+  const len = Math.round(Math.min(10800, Math.max(15, Number(b.partLen) || 300)));
+  const rawMax = Number(b.partMax);
+  const max = Number.isFinite(rawMax) && rawMax >= len ? Math.round(Math.min(10800, rawMax)) : null;
+  return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, true) };
+}
+
+function requireLlmForCaptions(options, req) {
+  if (!options.captionLang) return;
+  if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
+  if (!llmConfigured()) throw new HttpError(503, "Caption translation is temporarily unavailable. Please try again later.");
+}
+
+const isUserId = (u) => !!u?.id;
+
+// Snapshot a Brand Kit into the job options (the engine gets the JSON).
+async function applyBrandKit(options, ownerId, kitId) {
+  const kit = await getKit(ownerId, kitId);
+  if (!kit) throw new HttpError(404, "Brand kit not found.");
+  const c = kit.config || {};
+  options.brandKit = c;
+  options.brandKitId = kit.id;
+  options.brandKitName = kit.name;
+  if (c.preset) options.captionStyle = c.preset;
+  // The kit's watermark (text, ReelForge or the owner's logo) wins when it has one.
+  if (c.watermarkMode && c.watermarkMode !== "none") Object.assign(options, watermarkOptions(c));
+  else if (c.watermark && !c.watermarkMode) Object.assign(options, { watermark: c.watermark, watermarkMode: "text" });
+  if (typeof c.progressBar === "boolean") options.progressBar = c.progressBar;
+  if (c.progressColor === "none") options.progressBar = false;
+  if (typeof c.hookTitle === "boolean") options.hookTitle = c.hookTitle;
+  return options;
+}
 
 function clipView(projectId, c) {
   const base = `/api/projects/${projectId}/clips/${c.id}`;
+  const v = c.version ? `?v=${c.version}` : "";
   return {
     ...c,
-    videoUrl: `${base}/video`,
-    thumbUrl: c.hasThumb ? `${base}/thumb` : null,
+    videoUrl: `${base}/video${v}`,
+    thumbUrl: c.hasThumb ? `${base}/thumb${v}` : null,
     downloadUrl: `${base}/download`,
+    srtUrl: `${base}/srt`,
+    translateUrl: `/api/projects/${projectId}/translate`,
   };
 }
 
@@ -41,72 +181,778 @@ function projectView(p) {
   return {
     id: p.id,
     status: p.status,
-    source: { kind: p.source.kind, name: p.source.name },
+    job: p.job || "run",
+    source: { kind: p.source.kind, name: p.source.name, title: p.source.title || null },
     options: p.options,
-    stages: STAGES.map((s) => ({ key: s, state: p.stages[s] })),
+    stages: STAGES.map((s) => ({ key: s, state: p.stages?.[s] || "pending" })),
+    progress: p.progress ?? (p.status === "done" ? 100 : 0),
     message: p.message,
+    queuePosition: jobs.position(p.id),
+    totalClips: p.totalClips ?? null,
     error: p.error,
+    errorDetail: p.errorDetail || null,
+    interrupted: !!p.interrupted,
+    nFailed: p.nFailed || 0,
+    llmUsed: !!p.llmUsed,
+    log: (p.log || []).slice(-60),
     createdAt: p.createdAt,
-    clips: p.clips.map((c) => clipView(p.id, c)),
+    startedAt: p.startedAt || null,
+    finishedAt: p.finishedAt || null,
+    clips: (p.options?.mode === "parts"
+      ? [...(p.clips || [])].sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0))
+      : p.clips || []).map((c) => clipView(p.id, c)),
   };
 }
 
-app.get("/api/health", (_req, res) => res.json({ ok: true }));
+function summaryView(p) {
+  const thumb = (p.clips || []).find((c) => c.hasThumb);
+  return {
+    id: p.id, status: p.status, name: p.source.title || p.source.name, createdAt: p.createdAt,
+    nClips: (p.clips || []).length, progress: p.progress ?? 0,
+    mode: p.options?.mode === "parts" ? "parts" : "clips", aspect: p.options?.aspect || "9:16",
+    sourceKind: p.source.kind, message: ["queued", "running"].includes(p.status) ? p.message || null : null,
+    error: p.status === "error" ? p.error || null : null,
+    thumbUrl: thumb ? `/api/projects/${p.id}/clips/${thumb.id}/thumb?v=${thumb.version || 0}` : null,
+  };
+}
 
-// Create a project: multipart file upload OR { url } in JSON.
-app.post("/api/projects", upload.single("file"), (req, res) => {
+// Ownership is enforced here: someone else's project is indistinguishable
+// from a missing one (404, never 403, so ids can't be probed).
+// The owner is the signed-in user, or the guest cookie for visitors trying it.
+async function findProject(req, id) {
+  if (!req.actorId || !isValidProjectId(id)) throw new HttpError(404, "Not found");
+  const p = store.get(id) || (await loadProject(id));
+  if (!p || p.ownerId !== req.actorId) throw new HttpError(404, "Not found");
+  return p;
+}
+
+function deleteProjectFiles(p) {
+  store.remove(p.id);
+  deleteProjectRow(p.id);
+  setTimeout(() => {
+    fs.rmSync(path.join(PROJECTS_DIR, p.id), { recursive: true, force: true });
+    if (p.source?.kind === "upload" && p.source.input?.startsWith(UPLOADS_DIR)) fs.rmSync(p.source.input, { force: true });
+  }, 1500); // let a just-killed process release its file handles (Windows)
+}
+
+// ---------------------------------------------------------------- uploads
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (req, file, cb) => cb(null, `${req.projectId}${path.extname(file.originalname).toLowerCase()}`),
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1, fields: 60, fieldSize: 8192 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!MEDIA_EXTS.has(ext)) return cb(new HttpError(415, `Unsupported file type "${ext || "none"}". Use MP4, MOV, MKV, WEBM, MP3, WAV or M4A.`));
+    cb(null, true);
+  },
+});
+const assignId = (req, _res, next) => {
+  req.projectId = nanoid(12);
+  next();
+};
+
+// ---------------------------------------------------------------- public
+app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION }));
+
+// ---------------------------------------------------------------- auth
+mountAuthRoutes(app, {
+  wrap,
+  onUserCreated: async (user) => {
+    if (user.role === "superadmin") claimLegacyProjects(user.id);
+  },
+  onSignedIn: async (user, guestId) => claimProjects(guestId, user.id),
+  onUserDeleted: async (user) => {
+    for (const p of store.list().filter((x) => x.ownerId === user.id)) {
+      jobs.cancel(p.id);
+      deleteProjectFiles(p);
+    }
+    accounts.forgetOwner(user.id);
+    publisher.forgetOwner(user.id);
+  },
+});
+
+// Access rules. Guests (no account) may try the product: create projects,
+// watch progress, preview and restyle their clips. Keeping the result
+// (download, publish, channels) and everything else needs an account.
+const GUEST_OK = [
+  /^\/workspace$/,
+  /^\/events$/,
+  /^\/projects$/,
+  /^\/projects\/[^/]+$/,
+  /^\/projects\/[^/]+\/(cancel|retry|rerender|more|source)$/,
+  /^\/projects\/[^/]+\/clips\/[^/]+\/(editor|edit)$/,
+  /^\/projects\/[^/]+\/clips\/[^/]+\/(video|thumb)$/,
+];
+app.use("/api", (req, res, next) => {
+  if (req.user) return next();
+  if (/^\/auth\/[a-z]+\/callback$/.test(req.path)) return next(); // platform OAuth returns (state carries the user)
+  if (GUEST_OK.some((re) => re.test(req.path))) return next();
+  return requireUser(req, res, next);
+});
+
+// What this visitor can do (drives the UI).
+app.get("/api/workspace", (req, res) => {
+  const staff = isStaff(req.user);
+  res.json({
+    user: req.user ? userView(req.user) : null,
+    guest: !req.user,
+    llm: llmConfigured(),
+    languages: LANGUAGES,
+    pricing: PRICING,
+    limits: {
+      maxUploadMb: config.maxUploadMb,
+      maxActiveJobs: req.user ? MAX_ACTIVE_PER_USER : 1,
+      guestMaxProjects: GUEST_MAX_PROJECTS,
+      guestTtlHours: Math.round(GUEST_TTL / 36e5),
+    },
+    queue: jobs.stats,
+    publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
+    // Only staff learn where the admin portal lives.
+    ...(staff ? { adminPath: config.adminPath } : {}),
+  });
+});
+
+mountUserProductRoutes(app, { wrap, store, publisher });
+
+// ---------------------------------------------------------------- projects
+// Create: multipart file upload OR { url } JSON. Honors Idempotency-Key (per
+// user), so a retried / double-submitted request returns the original project.
+app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res) => {
+  const owner = req.user ? req.user.id : ensureGuest(req, res);
+  const scope = `create:${owner}`;
+  const key = IdempotencyStore.readKey(req);
   const body = req.body || {};
+  const options = parseOptions(body, req.user ? req.user.plan : "free");
+  requireLlmForCaptions(options, req);
+  if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
+  const fp = IdempotencyStore.fingerprint(scope, {
+    options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null,
+  });
+  const replay = idem.lookup(scope, key, fp);
+  if (replay && store.get(replay.id)) {
+    if (req.file) fs.rmSync(req.file.path, { force: true }); // duplicate upload: discard
+    res.set("Idempotent-Replayed", "true");
+    return res.status(200).json(replay);
+  }
+
+  const mine = store.list().filter((p) => p.ownerId === owner);
+  const active = mine.filter((p) => ["queued", "running"].includes(p.status)).length;
+  if (!req.user) {
+    if (mine.length >= GUEST_MAX_PROJECTS) {
+      throw new AuthError(401, `Create a free account to make more than ${GUEST_MAX_PROJECTS} projects. Your clips come with you.`, "auth_required");
+    }
+    if (active >= 1) throw new HttpError(429, "Your video is still processing. Wait for it to finish, or create a free account to run more.");
+    guestCreateLimit.hit(`guest:${req.ip}`);
+  } else if (active >= MAX_ACTIVE_PER_USER) {
+    throw new HttpError(429, `You already have ${active} video${active === 1 ? "" : "s"} processing. Wait for one to finish.`);
+  }
+
+  // Credit gate (signed-in users). durationSec is a client estimate; the real
+  // charge happens on success from the probed source length. For links the
+  // duration isn't known yet, so we gate on the minimum and charge the real
+  // amount once it's fetched.
+  if (req.user) {
+    const est = creditBreakdown({ durationSec: Number(body.durationSec) || 0, options });
+    if (Number(req.user.credits) < est.total) {
+      throw new HttpError(402, `This needs about ${est.total} credit${est.total === 1 ? "" : "s"}, but you have ${req.user.credits}. Add credits or upgrade your plan to keep going.`);
+    }
+  }
+
   let source;
   if (req.file) {
-    source = { kind: "upload", name: req.file.originalname, input: req.file.path };
-  } else if (body.url && /^https?:\/\//i.test(body.url)) {
-    source = { kind: "url", name: body.url, input: body.url };
+    source = { kind: "upload", name: req.file.originalname.slice(0, 200), input: req.file.path };
+  } else if (body.url) {
+    const href = await validatePublicUrl(body.url);
+    source = { kind: "url", name: href, input: href };
   } else {
-    return res.status(400).json({ error: "Provide a video file or a valid http(s) URL." });
+    throw new HttpError(400, "Provide a video file or a valid http(s) link.");
   }
 
-  const options = {
-    aspect: ASPECTS.has(body.aspect) ? body.aspect : "9:16",
-    captionStyle: STYLES.has(body.captionStyle) ? body.captionStyle : "bold_center",
-    model: MODELS.has(body.model) ? body.model : "base",
-    n: Math.min(20, Math.max(1, parseInt(body.n, 10) || 8)),
-  };
-
-  const id = nanoid(12);
-  const project = createProject({ id, source, options });
-  persistProject(project); // record it immediately (durable layer, if enabled)
-  runEngine(project);
-  res.status(201).json({ id, status: project.status });
-});
-
-app.get("/api/projects", async (_req, res) => {
-  const live = listProjects();
-  const byId = new Map();
-  for (const r of await loadRecent(50)) byId.set(r.id, r);
-  for (const p of live) {
-    byId.set(p.id, { id: p.id, status: p.status, name: p.source.name, createdAt: p.createdAt, nClips: p.clips.length });
+  const id = req.projectId;
+  fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
+  const project = store.create({ id, ownerId: owner, source, options, idempotencyKey: key });
+  try {
+    jobs.enqueue(id);
+  } catch (e) {
+    store.update(id, { status: "error", error: e.message }, { immediate: true });
+    throw new HttpError(429, e.message);
   }
-  res.json([...byId.values()].sort((a, b) => b.createdAt - a.createdAt));
+  persistProject(project);
+  const result = { id, status: project.status };
+  idem.remember(scope, key, fp, result);
+  res.status(201).json(result);
+}));
+
+app.get("/api/projects", (req, res) => {
+  if (!req.actorId) return res.json([]);
+  res.json(store.list().filter((p) => p.ownerId === req.actorId).map(summaryView).slice(0, 200));
 });
 
-app.get("/api/projects/:id", async (req, res) => {
-  const p = getProject(req.params.id) || (await loadProject(req.params.id));
-  if (!p) return res.status(404).json({ error: "Not found" });
-  res.json(projectView(p));
-});
+app.get("/api/projects/:id", wrap(async (req, res) => {
+  res.json(projectView(await findProject(req, req.params.id)));
+}));
 
-function sendClip(req, res, ext, { download = false } = {}) {
-  const file = clipFile(req.params.id, req.params.clipId, ext);
-  if (!file) return res.status(404).json({ error: "Not found" });
-  if (download) return res.download(file, `${req.params.id}-${req.params.clipId}.mp4`);
-  res.sendFile(file); // express handles Range requests for video seeking
+app.post("/api/projects/:id/cancel", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (!jobs.cancel(p.id)) throw new HttpError(409, "This project isn't running.");
+  res.json({ ok: true });
+}));
+
+// Retry a failed / interrupted / canceled run. The engine resumes from its
+// cache (transcript, analysis, LLM scores), so this is cheap and idempotent.
+app.post("/api/projects/:id/retry", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (jobs.isActive(p.id)) return res.json(projectView(p));
+  if (!store.get(p.id)) throw new HttpError(409, "This project can't be retried.");
+  if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
+  store.resetForRun(p.id, p.job === "rerender" ? "rerender" : "run");
+  jobs.enqueue(p.id);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// "Make N more anyway": the video had fewer standalone moments than asked
+// for, and the user wants the full count. Re-runs selection with extra picks
+// (transcript, AI scores and finished clips are all reused).
+app.post("/api/projects/:id/more", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (jobs.isActive(p.id)) return res.json(projectView(p));
+  if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
+  if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
+  if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
+  const n = req.body?.n != null ? Math.min(50, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n;
+  if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
+  store.update(p.id, { options: { ...p.options, n, fill: true } });
+  store.resetForRun(p.id, "run");
+  jobs.enqueue(p.id);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// Translated subtitles (.srt) for every clip of a project, in one engine run.
+// Cached per line by the engine, so asking again is instant.
+const translating = new Map(); // `${projectId}:${lang}` -> Promise
+function runEngine(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_BIN, ["-m", "reelforge", ...args], {
+      cwd: ENGINE_DIR,
+      env: {
+        ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8",
+        ...(getSetting("ANTHROPIC_API_KEY") ? { ANTHROPIC_API_KEY: getSetting("ANTHROPIC_API_KEY") } : {}),
+      },
+      windowsHide: true,
+    });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf-8")).slice(-8000); });
+    child.stdout.resume();
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on("error", (e) => { clearTimeout(timer); reject(e); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve();
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(502, line ? line.slice(6).trim() : "We couldn't translate these subtitles. Please try again."));
+    });
+  });
 }
 
-app.get("/api/projects/:id/clips/:clipId/video", (req, res) => sendClip(req, res, ".mp4"));
-app.get("/api/projects/:id/clips/:clipId/thumb", (req, res) => sendClip(req, res, ".jpg"));
-app.get("/api/projects/:id/clips/:clipId/download", (req, res) => sendClip(req, res, ".mp4", { download: true }));
+app.post("/api/projects/:id/translate", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const lang = req.body?.lang;
+  if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
+  if (!llmConfigured()) throw new HttpError(503, "Subtitle translation is temporarily unavailable. Please try again later.");
+  if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
+  const clipId = req.body?.clipId;
+  const want = clipId && CLIP_ID_RE.test(clipId) ? path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.${lang}.srt`) : null;
+  if (!want || !fs.existsSync(want)) {
+    const k = `${p.id}:${lang}`;
+    if (!translating.has(k)) {
+      translating.set(k, runEngine(["translate", path.join(PROJECTS_DIR, p.id), "--lang", lang], 5 * 60_000)
+        .finally(() => translating.delete(k)));
+    }
+    await translating.get(k);
+  }
+  res.json({ ok: true, lang, language: LANGUAGES[lang] });
+}));
 
-await initDb();
-app.listen(PORT, () => {
-  console.log(`ReelForge API listening on http://localhost:${PORT}`);
+// Re-render with a new look (aspect / captions / effects), no re-transcription.
+app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (!store.get(p.id)) throw new HttpError(409, "This project can't be re-rendered.");
+  if (jobs.isActive(p.id)) throw new HttpError(409, "This project is already processing.");
+  if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) {
+    throw new HttpError(409, "Nothing to re-render yet. The first run hasn't selected clips.");
+  }
+  const merged = parseOptions({ ...p.options, ...req.body, model: p.options.model, n: p.options.n });
+  if (p.options.fill) merged.fill = true;
+  requireLlmForCaptions(merged, req);
+  const kitId = req.body?.brandKitId;
+  if (kitId === "none") Object.assign(merged, { brandKit: null, brandKitId: null, brandKitName: null });
+  else if (kitId && isUserId(req.user)) await applyBrandKit(merged, req.user.id, kitId);
+  else Object.assign(merged, { brandKit: p.options.brandKit || null, brandKitId: p.options.brandKitId || null, brandKitName: p.options.brandKitName || null });
+  store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
+  store.resetForRun(p.id, "rerender");
+  jobs.enqueue(p.id);
+  res.json(projectView(store.get(p.id)));
+}));
+
+app.delete("/api/projects/:id", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  jobs.cancel(p.id);
+  deleteProjectFiles(p);
+  res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------- watermark logos
+// Users upload their own logo (PNG/JPEG/WebP, max 2 MB). The file type is
+// checked from its bytes, never trusted from the name, and stored per owner.
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+const LOGO_DIR = path.join(DATA_DIR, "logos");
+function sniffImage(buf) {
+  if (buf.length > 8 && buf[0] === 0x89 && buf.toString("ascii", 1, 4) === "PNG") return "png";
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
+  if (buf.length > 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return "webp";
+  return null;
+}
+app.post("/api/watermark/logo", (req, res, next) => logoUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Logos can be up to 2 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  if (!req.file) throw new HttpError(400, "Choose an image.");
+  const ext = sniffImage(req.file.buffer);
+  if (!ext) throw new HttpError(400, "Use a PNG, JPG or WebP image. PNG with transparency looks best.");
+  const dir = path.join(LOGO_DIR, req.user.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const id = `${nanoid(16)}.${ext}`;
+  fs.writeFileSync(path.join(dir, id), req.file.buffer);
+  res.status(201).json({ id, url: `/api/watermark/logo/${id}` });
+}));
+app.get("/api/watermark/logo/:id", wrap(async (req, res) => {
+  if (!LOGO_ID_RE.test(req.params.id)) throw new HttpError(404, "Not found");
+  const file = path.join(LOGO_DIR, req.user.id, req.params.id);
+  if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
+  res.set("Cache-Control", "private, max-age=86400");
+  res.sendFile(file);
+}));
+
+// ---------------------------------------------------------------- clip editor
+// Trim a clip and fix caption words, then re-render just that clip. Edits are
+// stored next to the clip (clips/<id>.edits.json) and applied by the engine.
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf-8")); } catch { return null; } };
+
+function clipBounds(projectDir, clipId) {
+  const plan = readJson(path.join(projectDir, "clips", `${clipId}.plan.json`));
+  if (plan && Number.isFinite(plan.in) && Number.isFinite(plan.out)) return { start: plan.in, end: plan.out };
+  const cand = (readJson(path.join(projectDir, "candidates.json")) || []).find((c) => c.id === clipId && c.selected);
+  return cand ? { start: cand.start, end: cand.end } : null;
+}
+
+app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId } = req.params;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  const dir = path.join(PROJECTS_DIR, p.id);
+  const analysis = readJson(path.join(dir, "analysis.json"));
+  const bounds = clipBounds(dir, clipId);
+  if (!analysis || !bounds) throw new HttpError(409, "This clip can't be edited yet.");
+  const edits = readJson(path.join(dir, "clips", `${clipId}.edits.json`)) || {};
+  const start = Number.isFinite(edits.start) ? edits.start : bounds.start;
+  const end = Number.isFinite(edits.end) ? edits.end : bounds.end;
+  const duration = analysis.source?.duration || end;
+  const from = Math.max(0, Math.min(start, bounds.start) - 20);
+  const to = Math.min(duration, Math.max(end, bounds.end) + 20);
+  const words = (analysis.words || [])
+    .filter((w) => w.end > from && w.start < to)
+    .map((w) => ({ ms: String(Math.round(w.start * 1000)), start: w.start, end: w.end, text: w.text }));
+  res.json({ clipId, start, end, original: bounds, from, to, duration, words, overrides: edits.words || {}, edited: !!(edits.start || edits.words) });
+}));
+
+app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId } = req.params;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  if (jobs.isActive(p.id)) throw new HttpError(409, "This project is processing. Try again when it finishes.");
+  const dir = path.join(PROJECTS_DIR, p.id);
+  const analysis = readJson(path.join(dir, "analysis.json"));
+  if (!analysis || !clipBounds(dir, clipId)) throw new HttpError(409, "This clip can't be edited yet.");
+  const file = path.join(dir, "clips", `${clipId}.edits.json`);
+  const b = req.body || {};
+  if (b.reset) {
+    fs.rmSync(file, { force: true });
+  } else {
+    const start = Number(b.start);
+    const end = Number(b.end);
+    const duration = analysis.source?.duration || Infinity;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration + 0.01 || end - start < 3) {
+      throw new HttpError(400, "A clip needs to be at least 3 seconds long and inside the video.");
+    }
+    if (end - start > 600) throw new HttpError(400, "A clip can be up to 10 minutes long.");
+    const words = {};
+    for (const [k, v] of Object.entries(b.words && typeof b.words === "object" ? b.words : {}).slice(0, 1000)) {
+      if (/^\d{1,9}$/.test(k) && typeof v === "string") words[k] = v.replace(/[\u0000-\u001f{}\\]/g, "").trim().slice(0, 40);
+    }
+    fs.writeFileSync(file, JSON.stringify({ start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words }));
+  }
+  store.update(p.id, { rerenderClips: [clipId] });
+  store.resetForRun(p.id, "rerender");
+  jobs.enqueue(p.id);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// The original video, for previewing trims (owner only; supports seeking).
+app.get("/api/projects/:id/source", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const analysis = readJson(path.join(PROJECTS_DIR, p.id, "analysis.json"));
+  const file = analysis?.source?.path;
+  if (!file || !fs.existsSync(file)) throw new HttpError(404, "The original video isn't available any more.");
+  res.set("Cache-Control", "private, max-age=3600");
+  res.sendFile(path.resolve(file));
+}));
+
+// ---------------------------------------------------------------- clip files
+function sendClip(ext, { download = false, type } = {}) {
+  return wrap(async (req, res) => {
+    const p = await findProject(req, req.params.id);
+    if (!CLIP_ID_RE.test(req.params.clipId)) throw new HttpError(404, "Not found");
+    const file = path.join(PROJECTS_DIR, p.id, "clips", `${req.params.clipId}${ext}`);
+    if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
+    res.set("Cache-Control", "private, max-age=604800");
+    if (type) res.type(type);
+    if (download) return res.download(file, `reelforge-${p.id}-${req.params.clipId}${ext}`);
+    res.sendFile(file); // Range requests for seeking
+  });
+}
+
+app.get("/api/projects/:id/clips/:clipId/video", sendClip(".mp4"));
+app.get("/api/projects/:id/clips/:clipId/thumb", sendClip(".jpg"));
+app.get("/api/projects/:id/clips/:clipId/download", sendClip(".mp4", { download: true }));
+app.get("/api/projects/:id/clips/:clipId/srt", (req, res, next) => {
+  const lang = req.query.lang;
+  const ext = isLanguage(lang) ? `.${lang}.srt` : ".srt";
+  return sendClip(ext, { download: true, type: "application/x-subrip" })(req, res, next);
 });
+
+// ---------------------------------------------------------------- connected accounts
+app.get("/api/accounts", (req, res) => {
+  const staff = isStaff(req.user);
+  res.json({
+    providers: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
+    accounts: accounts.list(req.user.id),
+  });
+});
+
+app.delete("/api/accounts/:accountId", wrap(async (req, res) => {
+  if (!(await accounts.remove(req.params.accountId, req.user.id))) throw new HttpError(404, "Not found");
+  res.json({ ok: true });
+}));
+
+// Browser navigates here; we redirect to the platform's consent screen.
+app.get("/api/auth/:provider/start", (req, res) => {
+  try {
+    res.redirect(startOAuth(req.params.provider, req.user.id));
+  } catch (e) {
+    res.redirect(`${config.webBaseUrl}/#/accounts?error=${encodeURIComponent(e.message)}`);
+  }
+});
+
+app.get("/api/auth/:provider/callback", wrap(async (req, res) => {
+  const provider = req.params.provider;
+  try {
+    if (!providerFor(provider)) throw new PublishError("Unknown platform.");
+    const linked = await finishOAuth(provider, {
+      code: req.query.code, state: req.query.state, error: req.query.error || req.query.error_description,
+    });
+    res.redirect(`${config.webBaseUrl}/#/accounts?connected=${encodeURIComponent(linked.map((a) => a.name).join(", "))}`);
+  } catch (e) {
+    res.redirect(`${config.webBaseUrl}/#/accounts?error=${encodeURIComponent(e.message)}`);
+  }
+}));
+
+// ---------------------------------------------------------------- publishing
+app.get("/api/publish", (req, res) => {
+  const projectId = isValidProjectId(req.query.projectId) ? req.query.projectId : undefined;
+  res.json(publisher.list({ ownerId: req.user.id, projectId }));
+});
+
+// Body: { projectId, clipId, targets: [{ accountId, title?, description?, hashtags?, privacy?, scheduleAt?, tiktokMode? }], allowDuplicate? }
+app.post("/api/publish", wrap(async (req, res) => {
+  const scope = `publish:${req.user.id}`;
+  const key = IdempotencyStore.readKey(req);
+  const { projectId, clipId, targets, allowDuplicate } = req.body || {};
+  const fp = IdempotencyStore.fingerprint(scope, req.body);
+  const replay = idem.lookup(scope, key, fp);
+  if (replay) {
+    res.set("Idempotent-Replayed", "true");
+    return res.status(200).json(replay);
+  }
+  const p = await findProject(req, projectId);
+  const clip = (p.clips || []).find((c) => c.id === clipId);
+  if (!clip) throw new HttpError(404, "Clip not found.");
+  if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
+  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate });
+  idem.remember(scope, key, fp, created);
+  res.status(201).json(created);
+}));
+
+app.get("/api/publish/preview", wrap(async (req, res) => {
+  const p = await findProject(req, req.query.projectId);
+  const clip = (p.clips || []).find((c) => c.id === req.query.clipId);
+  if (!clip) throw new HttpError(404, "Clip not found.");
+  const platforms = ["youtube", "tiktok", "instagram", "facebook"];
+  res.json(Object.fromEntries(platforms.map((pl) => [pl, composeText(pl, clip, clip)])));
+}));
+
+app.post("/api/publish/:jobId/cancel", wrap(async (req, res) => {
+  const j = publisher.cancel(req.params.jobId, req.user.id);
+  if (!j) throw new HttpError(404, "Not found");
+  res.json(publisher.view(j));
+}));
+
+app.post("/api/publish/:jobId/retry", wrap(async (req, res) => {
+  const j = publisher.retry(req.params.jobId, req.user.id);
+  if (!j) throw new HttpError(404, "Not found");
+  res.json(publisher.view(j));
+}));
+
+// ---------------------------------------------------------------- live updates
+// One stream per browser tab, scoped to the signed-in user. Carries project
+// summaries + publish jobs; with ?project=<id> also that project's full view.
+app.get("/api/events", wrap(async (req, res) => {
+  const me = req.actorId;
+  if (!me) {
+    // A visitor with nothing yet: keep a quiet stream open rather than 401,
+    // which would make the browser's EventSource reconnect every few seconds.
+    openStream(req, res);
+    return;
+  }
+  const wanted = isValidProjectId(req.query.project) ? req.query.project : null;
+  let detail = wanted ? store.get(wanted) || (await loadProject(wanted)) : null;
+  if (detail && detail.ownerId !== me) detail = null;
+  const stream = openStream(req, res);
+  if (detail) stream.send("detail", projectView(detail));
+  const pushSummary = throttle((p) => stream.send("project", summaryView(p)), 500);
+  const pushDetail = throttle((p) => stream.send("detail", projectView(p)), 250);
+  const onProject = (p) => {
+    if (p.ownerId !== me) return;
+    pushSummary(p);
+    if (detail && p.id === detail.id) pushDetail(p);
+  };
+  const onRemoved = (p) => p.ownerId === me && stream.send("removed", { id: p.id });
+  const onPublish = (j) => j.ownerId === me && stream.send("publish", j);
+  store.on("change", onProject);
+  store.on("removed", onRemoved);
+  publisher.on("change", onPublish);
+  stream.onClose(() => {
+    store.off("change", onProject);
+    store.off("removed", onRemoved);
+    publisher.off("change", onPublish);
+  });
+}));
+
+// ---------------------------------------------------------------- admin
+const adminOnly = requireRole("superadmin", "staff");
+
+app.get("/api/admin/stats", adminOnly, wrap(async (_req, res) => {
+  const users = await qOne(`SELECT COUNT(*) total, SUM(status = 'suspended') suspended,
+      SUM(created_at > ?) last7 FROM users`, [Date.now() - 7 * 864e5]);
+  const plans = await q(`SELECT plan, COUNT(*) n FROM users GROUP BY plan`);
+  const all = store.list();
+  res.json({
+    users: { total: Number(users.total), suspended: Number(users.suspended || 0), newLast7Days: Number(users.last7 || 0) },
+    plans: Object.fromEntries(plans.map((r) => [r.plan, Number(r.n)])),
+    projects: {
+      total: all.length,
+      active: all.filter((p) => ["queued", "running"].includes(p.status)).length,
+      guest: all.filter((p) => isGuestId(p.ownerId)).length,
+    },
+    queue: jobs.stats,
+    connectedAccounts: accounts.byId.size,
+  });
+}));
+
+app.get("/api/admin/users", adminOnly, wrap(async (req, res) => {
+  const search = String(req.query.q || "").trim().slice(0, 100);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const size = 25;
+  const where = search ? `WHERE email LIKE ? OR name LIKE ?` : "";
+  const args = search ? [`%${search}%`, `%${search}%`] : [];
+  const rows = await q(`SELECT * FROM users ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...args, size, (page - 1) * size]);
+  const total = await qOne(`SELECT COUNT(*) n FROM users ${where}`, args);
+  const projectCounts = {};
+  for (const p of store.list()) projectCounts[p.ownerId] = (projectCounts[p.ownerId] || 0) + 1;
+  res.json({
+    users: rows.map((u) => ({ ...userView(u), projects: projectCounts[u.id] || 0, accounts: accounts.list(u.id).length })),
+    total: Number(total.n), page, pageSize: size,
+  });
+}));
+
+app.patch("/api/admin/users/:id", adminOnly, wrap(async (req, res) => {
+  const target = await qOne(`SELECT * FROM users WHERE id = ?`, [req.params.id]);
+  if (!target) throw new HttpError(404, "User not found.");
+  const { plan, status, role, credits } = req.body || {};
+  const sets = [];
+  const args = [];
+  if (plan !== undefined) {
+    if (!PLANS[plan]) throw new HttpError(400, "Unknown plan.");
+    sets.push("plan = ?"); args.push(plan);
+  }
+  if (status !== undefined) {
+    if (!["active", "suspended"].includes(status)) throw new HttpError(400, "Unknown status.");
+    if (target.id === req.user.id) throw new HttpError(400, "You can't suspend yourself.");
+    if (target.role === "superadmin" && req.user.role !== "superadmin") throw new HttpError(403, "Only a super admin can do that.");
+    sets.push("status = ?"); args.push(status);
+  }
+  if (role !== undefined) {
+    if (req.user.role !== "superadmin") throw new HttpError(403, "Only a super admin can change roles.");
+    if (!ROLES.includes(role)) throw new HttpError(400, "Unknown role.");
+    if (target.id === req.user.id) throw new HttpError(400, "You can't change your own role.");
+    sets.push("role = ?"); args.push(role);
+  }
+  if (credits !== undefined) {
+    const n = parseInt(credits, 10);
+    if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new HttpError(400, "Credits must be a positive number.");
+    sets.push("credits = ?"); args.push(n);
+  }
+  if (!sets.length) throw new HttpError(400, "Nothing to change.");
+  await q(`UPDATE users SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, [...args, Date.now(), target.id]);
+  if (status === "suspended") await endAllSessions(target.id); // locked out immediately
+  res.json({ user: userView(await qOne(`SELECT * FROM users WHERE id = ?`, [target.id])) });
+}));
+
+// Platform keys (developer apps) + AI key. Super admin only; secrets are
+// never sent back to the browser, only a masked tail.
+app.get("/api/admin/settings", requireRole("superadmin"), (_req, res) => {
+  res.json({
+    settings: settingsView(),
+    redirects: {
+      google: `${config.webBaseUrl}/api/auth/google/callback`,
+      youtube: redirectUri("youtube"),
+      tiktok: redirectUri("tiktok"),
+      meta: redirectUri("meta"),
+      stripeWebhook: `${config.publicBaseUrl}/api/billing/webhook`,
+    },
+  });
+});
+
+app.put("/api/admin/settings", requireRole("superadmin"), wrap(async (req, res) => {
+  try {
+    await updateSettings(req.body || {}, req.user.id);
+  } catch (e) {
+    throw new HttpError(400, e.message);
+  }
+  res.json({ settings: settingsView() });
+}));
+
+// ---------------------------------------------------------------- static web (production)
+if (fs.existsSync(path.join(WEB_DIST, "index.html"))) {
+  app.use(express.static(WEB_DIST, { index: false, maxAge: "1h" }));
+  app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(WEB_DIST, "index.html")));
+}
+
+app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
+
+// ---------------------------------------------------------------- errors
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, _next) => {
+  let status = err.status || 500;
+  let message = err.message || "Something went wrong.";
+  if (err instanceof multer.MulterError) {
+    status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    if (err.code === "LIMIT_FILE_SIZE") message = `That file is larger than ${config.maxUploadMb} MB.`;
+  } else if (err instanceof UrlRejected) status = 400;
+  else if (err instanceof IdempotencyConflict) status = 422;
+  else if (err instanceof QueueFull) status = 429;
+  else if (err instanceof AuthError) status = err.status;
+  else if (err instanceof ProductError) status = err.status;
+  else if (err instanceof PublishError) status = err.status && err.status < 500 ? 400 : 502;
+  if (req.file?.path && status >= 400) fs.rmSync(req.file.path, { force: true });
+  if (status >= 500) console.error(`[api] ${req.method} ${req.path}:`, err);
+  res.status(status).json({
+    error: status >= 500 && !config.debugErrors && !(err instanceof PublishError) ? "Internal server error." : message,
+    ...(err.code && status < 500 && typeof err.code === "string" ? { code: err.code } : {}),
+  });
+});
+
+// ---------------------------------------------------------------- guests
+// Hand a guest's projects to the account they just created / logged into.
+function claimProjects(guestId, userId) {
+  let n = 0;
+  for (const p of store.list()) {
+    if (p.ownerId === guestId) {
+      store.update(p.id, { ownerId: userId }, { immediate: true });
+      persistProject(store.get(p.id));
+      n += 1;
+    }
+  }
+  if (n) console.log(`[auth] moved ${n} guest project(s) into account ${userId}`);
+  return n;
+}
+
+// Unclaimed guest projects are deleted after the guest TTL (media is large).
+function purgeGuestProjects() {
+  const cutoff = Date.now() - GUEST_TTL;
+  for (const p of store.list()) {
+    if (isGuestId(p.ownerId) && p.createdAt < cutoff) {
+      jobs.cancel(p.id);
+      deleteProjectFiles(p);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- boot
+// Projects created before accounts existed belong to the first super admin.
+function claimLegacyProjects(ownerId) {
+  let n = 0;
+  for (const p of store.list()) {
+    if (!p.ownerId) {
+      store.update(p.id, { ownerId }, { immediate: true });
+      persistProject(p);
+      n += 1;
+    }
+  }
+  if (n) console.log(`[boot] assigned ${n} earlier project(s) to the first admin`);
+}
+
+try {
+  await initDb();
+} catch (e) {
+  console.error(`\n[db] Can't connect to MySQL: ${e.message}`);
+  console.error("     ReelForge needs MySQL for accounts. Check MYSQL_* in apps/api/.env and that MySQL is running.\n");
+  process.exit(1);
+}
+await loadSettings();
+const restored = store.loadFromDisk();
+const nAccounts = await accounts.load();
+const nJobs = await publisher.load();
+const firstAdmin = await qOne(`SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at LIMIT 1`);
+if (firstAdmin) claimLegacyProjects(firstAdmin.id);
+publisher.start();
+purgeExpiredSessions();
+purgeGuestProjects();
+setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
+setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
+
+const server = app.listen(config.port, config.host, () => {
+  const users = "accounts enabled";
+  console.log(`ReelForge API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);
+  console.log(`  ${users} · restored ${restored} project(s), ${nAccounts} connected account(s), ${nJobs} publish job(s)`);
+  console.log(`  ${config.maxConcurrentJobs} worker(s) · LLM ${llmConfigured() ? "on" : "off"} · max ${MAX_ACTIVE_PER_USER} active job(s) per user`);
+  if (!firstAdmin) console.log("  No users yet: the first person to sign up becomes the super admin.");
+  console.log(`  admin portal: ${config.webBaseUrl}/#/${config.adminPath}${config.adminPath === "admin" ? "  (set ADMIN_PATH in .env to hide it)" : ""}`);
+  if (!process.env.TOKEN_ENCRYPTION_KEY) {
+    console.warn("  NOTE: TOKEN_ENCRYPTION_KEY is not set; using data/.token.key. Set it before going to production.");
+  }
+});
+server.requestTimeout = 0; // large uploads can take longer than the 5-minute default
+
+function shutdown(sig) {
+  console.log(`\n${sig}: stopping workers…`);
+  jobs.shutdown();
+  publisher.stop();
+  store.flushAll();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
