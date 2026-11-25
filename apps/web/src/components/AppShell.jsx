@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Logo from "./Logo.jsx";
 import { Avatar, ROLE_LABEL } from "./UserMenu.jsx";
 import {
@@ -179,7 +179,26 @@ export default function AppShell({ path, children }) {
   const { user, isAdmin, workspace } = useAuth();
   const [drawer, setDrawer] = useState(false);
   const [compact, setCompact] = useState(() => localStorage.getItem("rf_sidebar") === "compact");
-  const toggle = () => setCompact((c) => { localStorage.setItem("rf_sidebar", c ? "full" : "compact"); return !c; });
+  // The rail's width animates; its contents never squeeze mid-way. Expanding:
+  // the panel opens first, then the full menu fades in. Collapsing: the menu
+  // switches to icons at once, then the panel closes. Clipping is on only
+  // while moving (the icon tooltips stick out past the rail otherwise).
+  const [iconsOnly, setIconsOnly] = useState(compact);
+  const [moving, setMoving] = useState(false);
+  const timers = useRef([]);
+  const toggle = () => setCompact((c) => {
+    const next = !c;
+    localStorage.setItem("rf_sidebar", next ? "compact" : "full");
+    timers.current.forEach(clearTimeout);
+    setMoving(true);
+    if (next) setIconsOnly(true);
+    timers.current = [
+      ...(next ? [] : [setTimeout(() => setIconsOnly(false), 170)]),
+      setTimeout(() => setMoving(false), 320),
+    ];
+    return next;
+  });
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   useEffect(() => setDrawer(false), [path]);
   useEffect(() => {
@@ -197,10 +216,12 @@ export default function AppShell({ path, children }) {
   const title = TITLES[path] || (/^\/p\//.test(path) ? "Project" : "");
 
   return (
-    <div className={`min-h-screen bg-cream transition-[padding] duration-300 ${compact ? "lg:pl-[84px]" : "lg:pl-72"}`}>
+    <div className={`min-h-screen bg-cream transition-[padding] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${compact ? "lg:pl-[84px]" : "lg:pl-72"}`}>
       {/* Fixed sidebar (desktop), collapsible to an icon rail */}
-      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-line bg-paper/80 backdrop-blur-xl transition-[width] duration-300 lg:block ${compact ? "w-[84px]" : "w-72"}`}>
-        <SidebarBody path={path} user={user} isAdmin={isAdmin} workspace={workspace} compact={compact} onToggle={toggle} />
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-line bg-paper transition-[width] duration-300 ease-[cubic-bezier(.22,1,.36,1)] will-change-[width] lg:block ${compact ? "w-[84px]" : "w-72"} ${moving ? "overflow-hidden" : ""}`}>
+        <div key={iconsOnly ? "rail" : "full"} className={`h-full ${iconsOnly ? "w-[84px]" : "w-72 rf-side-in"}`}>
+          <SidebarBody path={path} user={user} isAdmin={isAdmin} workspace={workspace} compact={iconsOnly} onToggle={toggle} />
+        </div>
       </aside>
 
       {/* Drawer (mobile) */}
