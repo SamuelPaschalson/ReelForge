@@ -3,7 +3,7 @@
 Resolution order for the binaries:
   1. explicit env var (REELFORGE_FFMPEG / REELFORGE_FFPROBE)
   2. PATH (shutil.which)
-  3. Windows WinGet install location (Gyan.FFmpeg) — so a fresh `winget install`
+  3. Windows WinGet install location (Gyan.FFmpeg), so a fresh `winget install`
      works without the user restarting their shell to pick up PATH.
 """
 
@@ -63,7 +63,9 @@ def ffprobe_bin() -> str:
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True)
+    # Explicit UTF-8: on Windows the default codepage (cp1252) crashes with
+    # UnicodeDecodeError when FFmpeg prints non-ASCII filenames or metadata.
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
 def probe(path: str | Path) -> SourceMedia:
@@ -110,7 +112,7 @@ def probe(path: str | Path) -> SourceMedia:
 
 
 def extract_audio(src: str | Path, dst_wav: str | Path) -> Path:
-    """Extract mono 16 kHz PCM WAV — the format faster-whisper expects."""
+    """Extract mono 16 kHz PCM WAV: the format faster-whisper expects."""
     dst_wav = Path(dst_wav)
     dst_wav.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -154,8 +156,8 @@ def extract_poster(video_path: str | Path, out_jpg: str | Path, at: float = 1.0)
     out_jpg = Path(out_jpg)
     out_jpg.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
-        ffmpeg_bin(), "-y", "-ss", f"{at:.3f}", "-i", str(video_path),
-        "-frames:v", "1", "-q:v", "3", str(out_jpg),
+        ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(video_path),
+        "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", str(out_jpg),
     ]
     proc = _run(cmd)
     return out_jpg if proc.returncode == 0 and out_jpg.exists() else None

@@ -1,14 +1,21 @@
 """Command-line interface.
 
-    reelforge run <input> [--model small] [--work-dir out] [--no-resume]
+    reelforge run <input> [--model small] [--aspect 9:16] [--n 8] ...
+    reelforge rerender <project_dir> [--aspect 1:1] [--caption-style karaoke]
+    reelforge translate <project_dir> --lang fr [--clip clip_01]
     reelforge probe <input>
     reelforge doctor
 
 <input> is a local media file or a video URL.
+
+Errors are printed as a single "ERROR: <message>" line on stderr with exit code
+2, so callers (the API) can show a clean message instead of a traceback.
 """
 
 from __future__ import annotations
 
+import sys
+import traceback
 from pathlib import Path
 
 import typer
@@ -23,6 +30,90 @@ def _echo(msg: str) -> None:
     typer.echo(msg)
 
 
+def _fail(exc: BaseException) -> None:
+    if "--debug" in sys.argv or __import__("os").environ.get("REELFORGE_DEBUG"):
+        traceback.print_exc()
+    typer.echo(f"ERROR: {exc}", err=True)
+    raise typer.Exit(code=2)
+
+
+def _apply_brand(cfg: Config, brand_kit: str | None) -> None:
+    if not brand_kit:
+        return
+    import json
+    try:
+        data = json.loads(brand_kit)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"--brand-kit is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise typer.BadParameter("--brand-kit must be a JSON object")
+    cfg.brand_kit = data
+
+
+def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_title,
+                       progress_bar, watermark, fade=None, denoise=None, trim=None,
+                       caption_lang=None, part_label=None, clean_meta=None, wm=None) -> None:
+    for key, value in (wm or {}).items():  # watermark / captions / loudness options
+        if value is not None:
+            setattr(cfg, key, value)
+    if part_label is not None:
+        cfg.part_label = part_label
+    if clean_meta is not None:
+        cfg.clean_metadata = clean_meta
+    if fade is not None:
+        cfg.fade_out = fade
+    if denoise is not None:
+        cfg.denoise = denoise
+    if trim is not None:
+        cfg.trim_silence = trim
+    if caption_lang is not None:
+        cfg.caption_lang = None if caption_lang in ("", "original") else caption_lang
+    if aspect:
+        cfg.aspect = aspect
+    if caption_style:
+        cfg.caption_style_id = caption_style
+    if reframe_mode:
+        cfg.reframe_mode = reframe_mode
+    if hook_title is not None:
+        cfg.hook_title = hook_title
+    if progress_bar is not None:
+        cfg.progress_bar = progress_bar
+    if watermark is not None:
+        cfg.watermark = watermark or None
+
+
+def _caption_place(cfg: Config, y, anim) -> None:
+    """--caption-y -1 / --caption-anim style restore the style's own choice."""
+    from .styles import ANIMATIONS
+
+    if y is not None:
+        cfg.caption_y = None if y < 0 else max(0.04, min(0.96, y))
+    if anim is not None:
+        if anim != "style" and anim not in ANIMATIONS:
+            raise typer.BadParameter("--caption-anim must be " + "|".join(ANIMATIONS) + "|style")
+        cfg.caption_animation = None if anim == "style" else anim
+
+
+def _wm(image, position, motion, every, opacity, captions, normalize, sfx=None) -> dict:
+    if sfx is not None and sfx not in {"off", "subtle", "punchy"}:
+        raise typer.BadParameter("--sfx must be off|subtle|punchy")
+    if position is not None and position not in {"smart", "tl", "tr", "bl", "br"}:
+        raise typer.BadParameter("--wm-position must be smart|tl|tr|bl|br")
+    if motion is not None and motion not in {"static", "hop", "roam"}:
+        raise typer.BadParameter("--wm-motion must be static|hop|roam")
+    return {
+        # None = not given (keep); "" or "none" = remove the image mark
+        "watermark_image": None if image is None else ("" if image in ("", "none") else image),
+        "watermark_position": position,
+        "watermark_motion": motion,
+        "watermark_every": None if every is None else max(2.0, min(60.0, every)),
+        "watermark_opacity": None if opacity is None else max(0.1, min(1.0, opacity)),
+        "burn_captions": captions,
+        "normalize_audio": normalize,
+        "sfx": sfx,
+    }
+
+
 @app.command()
 def run(
     input: str = typer.Argument(..., help="Local media file or video URL"),
@@ -33,13 +124,38 @@ def run(
     min_s: float = typer.Option(None, "--min", help="Min clip length (seconds)"),
     max_s: float = typer.Option(None, "--max", help="Max clip length (seconds)"),
     aspect: str = typer.Option(None, "--aspect", help="Output aspect (9:16|4:5|1:1|16:9)"),
-    caption_style: str = typer.Option(None, "--caption-style", help="bold_center|clean_lower"),
-    caption_config: str = typer.Option(None, "--caption-config", help="JSON brand-kit caption overrides"),
-    denoise: bool = typer.Option(False, "--denoise/--no-denoise", help="Reduce background noise"),
-    trim_silence: bool = typer.Option(False, "--trim-silence/--no-trim-silence", help="Trim dead air at clip edges"),
+    caption_style: str = typer.Option(None, "--caption-style", help="bold_center|karaoke|clean_lower|boxed"),
+    reframe_mode: str = typer.Option(None, "--reframe", help="auto|crop|fit|split"),
+    instruction: str = typer.Option(None, "--instruction", help="What the clips should be about (needs LLM key)"),
+    hook_title: bool = typer.Option(None, "--hook-title/--no-hook-title", help="Title card over the opening"),
+    progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar", help="Retention progress bar"),
+    watermark: str = typer.Option(None, "--watermark", help="Small corner text mark (e.g. @handle)"),
+    brand_kit: str = typer.Option(None, "--brand-kit", help="Caption designer JSON (font, colours, position, ...)"),
+    fade: bool = typer.Option(None, "--fade/--no-fade", help="Fade in/out each clip (default on)"),
+    denoise: bool = typer.Option(None, "--denoise/--no-denoise", help="Reduce background noise"),
+    trim: bool = typer.Option(None, "--trim/--no-trim", help="Trim dead air at clip edges (default on)"),
+    caption_lang: str = typer.Option(None, "--caption-lang", help="Burn captions translated into this language"),
+    fill: bool = typer.Option(False, "--fill", help="Add extra picks if the video can't fill --n"),
+    mode: str = typer.Option("clips", "--mode", help="clips (best moments) | parts (split the whole video)"),
+    part_len: float = typer.Option(None, "--part-len", help="Parts mode: target seconds per part"),
+    part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
+    part_label: bool = typer.Option(None, "--part-label/--no-part-label", help="'Part 1 of 4' card on each part"),
+    clean_meta: bool = typer.Option(None, "--clean-meta/--keep-meta", help="Strip source metadata (default on)"),
+    watermark_image: str = typer.Option(None, "--watermark-image", help="'reelforge' or a logo image path"),
+    wm_position: str = typer.Option(None, "--wm-position", help="smart|tl|tr|bl|br"),
+    wm_motion: str = typer.Option(None, "--wm-motion", help="static|hop"),
+    wm_every: float = typer.Option(None, "--wm-every", help="Seconds between hops"),
+    wm_opacity: float = typer.Option(None, "--wm-opacity", help="0.1-1.0"),
+    captions: bool = typer.Option(None, "--captions/--no-captions", help="Burn captions in (default on)"),
+    normalize: bool = typer.Option(None, "--normalize/--no-normalize", help="Loudness normalisation (default on)"),
+    sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
+    caption_y: float = typer.Option(None, "--caption-y", help="Caption height: 0 top .. 1 bottom (-1 = style default)"),
+    vocabulary: str = typer.Option(None, "--vocabulary", help="Names/brands to spell right, comma separated"),
+    caption_anim: str = typer.Option(None, "--caption-anim", help="pop|bounce|flip|fade|karaoke|typewriter|none|style"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
     project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
+    debug: bool = typer.Option(False, "--debug", help="Print tracebacks on error"),
 ):
     """Full pipeline: ingest -> transcribe -> analyze -> select -> render clips."""
     cfg = Config.from_env(work_dir=work_dir)
@@ -51,59 +167,123 @@ def run(
         cfg.target_clips = n
     if min_s:
         cfg.min_clip_s = min_s
+        cfg.length_auto = False
     if max_s:
         cfg.max_clip_s = max_s
-    if aspect:
-        cfg.aspect = aspect
-    if caption_style:
-        cfg.caption_style_id = caption_style
-    if caption_config:
-        import json as _json
-        try:
-            cfg.caption_config = _json.loads(caption_config)
-        except ValueError:
-            _echo("warning: --caption-config was not valid JSON; ignoring")
-    cfg.denoise = denoise
-    cfg.trim_silence = trim_silence
+        cfg.length_auto = False
+    if instruction:
+        cfg.instruction = instruction
+    cfg.fill = fill
+    cfg.mode = mode
+    if part_len:
+        cfg.part_len_s = part_len
+    if part_max:
+        cfg.part_max_s = part_max
+    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
+                       denoise, trim, caption_lang, part_label, clean_meta,
+                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
+    _caption_place(cfg, caption_y, caption_anim)
+    if vocabulary:
+        cfg.vocabulary = vocabulary.strip()[:300] or None
+    _apply_brand(cfg, brand_kit)
 
     from .pipeline import run_pipeline
 
-    manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
+    try:
+        manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
+    except typer.Exit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - top-level error surface
+        _fail(exc)
+        return
 
+    _summary(manifest, render)
+
+
+@app.command()
+def rerender(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory"),
+    aspect: str = typer.Option(None, "--aspect"),
+    caption_style: str = typer.Option(None, "--caption-style"),
+    reframe_mode: str = typer.Option(None, "--reframe"),
+    hook_title: bool = typer.Option(None, "--hook-title/--no-hook-title"),
+    progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar"),
+    watermark: str = typer.Option(None, "--watermark"),
+    brand_kit: str = typer.Option(None, "--brand-kit"),
+    fade: bool = typer.Option(None, "--fade/--no-fade"),
+    denoise: bool = typer.Option(None, "--denoise/--no-denoise"),
+    trim: bool = typer.Option(None, "--trim/--no-trim"),
+    caption_lang: str = typer.Option(None, "--caption-lang", help="Language code, or 'original'"),
+    part_label: bool = typer.Option(None, "--part-label/--no-part-label"),
+    clean_meta: bool = typer.Option(None, "--clean-meta/--keep-meta"),
+    watermark_image: str = typer.Option(None, "--watermark-image"),
+    wm_position: str = typer.Option(None, "--wm-position"),
+    wm_motion: str = typer.Option(None, "--wm-motion"),
+    wm_every: float = typer.Option(None, "--wm-every"),
+    wm_opacity: float = typer.Option(None, "--wm-opacity"),
+    captions: bool = typer.Option(None, "--captions/--no-captions"),
+    normalize: bool = typer.Option(None, "--normalize/--no-normalize"),
+    sfx: str = typer.Option(None, "--sfx"),
+    caption_y: float = typer.Option(None, "--caption-y"),
+    caption_anim: str = typer.Option(None, "--caption-anim"),
+    clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
+    debug: bool = typer.Option(False, "--debug"),
+):
+    """Re-render selected clips with new options, no re-transcription."""
+    cfg = Config.from_env()
+    _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
+                       denoise, trim, caption_lang, part_label, clean_meta,
+                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
+    _caption_place(cfg, caption_y, caption_anim)
+    _apply_brand(cfg, brand_kit)
+    from .pipeline import rerender_project
+
+    try:
+        manifest = rerender_project(project_dir, cfg, progress=_echo, clip_ids=clip or None)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _summary(manifest, True)
+
+
+@app.command()
+def translate(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory"),
+    lang: str = typer.Option(..., "--lang", help="Target language code (fr, es, de, pt, ar, hi, ja, ...)"),
+    clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
+    debug: bool = typer.Option(False, "--debug"),
+):
+    """Translate clip subtitles; writes clips/<id>.<lang>.srt (needs the AI key)."""
+    cfg = Config.from_env()
+    from .translate import translate_project
+
+    try:
+        done = translate_project(project_dir, lang, cfg, clip_ids=clip or None, progress=_echo)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo(f"[done] translated {len(done)} clip(s) into {lang}")
+
+
+def _summary(manifest, render: bool) -> None:
     _echo("")
     _echo("=" * 64)
     _echo(f"  Project    : {manifest.project}")
     _echo(f"  Output     : {manifest.project_dir}")
     _echo(f"  Language   : {manifest.language}")
     _echo(f"  Words      : {manifest.n_words}   Sentences: {manifest.n_sentences}")
-    _echo(f"  Candidates : {manifest.n_candidates}   Selected: {manifest.n_selected}")
+    _echo(f"  Candidates : {manifest.n_candidates}   Selected: {manifest.n_selected}"
+          f"   LLM: {'yes' if manifest.llm_used else 'no'}")
     _echo("-" * 64)
-    if render:
-        for clip in manifest.clips:
-            mark = "OK " if (clip.qa and clip.qa.passed) else "XX "
-            reasons = ""
-            if clip.qa and not clip.qa.passed:
-                reasons = "  <- " + "; ".join(clip.qa.reasons)
-            _echo(f"  [{mark}] {clip.id}  {clip.status:<9} {clip.path or ''}{reasons}")
-    else:
-        _print_selected(manifest.candidates_json)
+    for clip in manifest.clips:
+        mark = "OK " if (clip.qa and clip.qa.passed) else ("-- " if not render else "XX ")
+        reasons = ""
+        if clip.qa and not clip.qa.passed:
+            reasons = "  <- " + "; ".join(clip.qa.reasons)
+        elif clip.error:
+            reasons = f"  <- {clip.error[:80]}"
+        _echo(f"  [{mark}] {clip.id}  {clip.status:<9} {clip.layout or '':<5} {clip.title or ''}{reasons}")
     _echo("=" * 64)
-
-
-def _print_selected(candidates_json: str | None) -> None:
-    if not candidates_json:
-        return
-    import json
-
-    data = json.loads(Path(candidates_json).read_text(encoding="utf-8"))
-    selected = [c for c in data if c.get("selected")]
-    selected.sort(key=lambda c: c["scores"]["final"], reverse=True)
-    for c in selected:
-        start, end = c["start"], c["end"]
-        score = c["scores"]["final"]
-        text = c["transcript"]
-        preview = (text[:60] + "...") if len(text) > 60 else text
-        _echo(f"  {c['id']}  {start:7.1f}-{end:7.1f}s  score={score:.3f}  {preview}")
 
 
 @app.command()
@@ -111,31 +291,47 @@ def probe(input: str = typer.Argument(..., help="Local media file")):
     """Print media metadata (ffprobe) for a local file."""
     from .media import probe as probe_media
 
-    source = probe_media(input)
-    _echo(source.model_dump_json(indent=2))
+    _echo(probe_media(input).model_dump_json(indent=2))
 
 
 @app.command()
 def doctor():
-    """Check the environment: ffmpeg/ffprobe, faster-whisper, yt-dlp, LLM key."""
-    _echo(f"reelforge {__version__}")
+    """Check the environment: ffmpeg/ffprobe, Python deps, face detector, LLM key."""
+    _echo(f"reelforge {__version__}  (python {sys.version.split()[0]})")
+    failed = False
 
-    def check(label: str, fn) -> None:
+    def check(label: str, fn, required: bool = True) -> None:
+        nonlocal failed
         try:
             _echo(f"  [ok]   {label}: {fn()}")
         except Exception as exc:  # noqa: BLE001 - diagnostic surface
-            _echo(f"  [FAIL] {label}: {exc}")
+            failed = failed or required
+            _echo(f"  [{'FAIL' if required else 'warn'}] {label}: {exc}")
 
     from .media import ffmpeg_bin, ffprobe_bin
 
     check("ffmpeg", ffmpeg_bin)
     check("ffprobe", ffprobe_bin)
-    check("faster-whisper", lambda: __import__("faster_whisper").__name__ + " importable")
-    check("yt-dlp", lambda: __import__("yt_dlp").version.__version__)
+    check("faster-whisper", lambda: __import__("faster_whisper").__version__)
+    check("opencv", lambda: __import__("cv2").__version__)
+    check("scenedetect", lambda: __import__("scenedetect").__version__, required=False)
+    check("yt-dlp", lambda: __import__("yt_dlp").version.__version__, required=False)
+    check("anthropic", lambda: __import__("anthropic").__version__, required=False)
 
+    def detector():
+        import cv2
+        from .stages.reframe import make_detector
+        kind, _ = make_detector(cv2)
+        if not kind:
+            raise RuntimeError("none (centred crops only). Add engine/models/*yunet*.onnx")
+        return kind
+
+    check("face detector", detector, required=False)
     cfg = Config.from_env()
-    _echo(f"  llm provider: {cfg.llm_provider} ({cfg.llm_model}) — "
+    _echo(f"  llm: {cfg.llm_provider} ({cfg.llm_model}), "
           f"{'enabled' if cfg.llm_enabled else 'no key, heuristic-only'}")
+    if failed:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

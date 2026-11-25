@@ -1,69 +1,384 @@
-import { useEffect, useState } from "react";
-import { XIcon, DownloadIcon, SparkIcon, ArrowRight } from "./Icons.jsx";
-import PublishModal from "./PublishModal.jsx";
-import ConnectedAccountsModal from "./ConnectedAccountsModal.jsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  XIcon, DownloadIcon, TargetIcon, InfoIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
+} from "./Icons.jsx";
+import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
+import { gatedDownload, requireAccount, useAuth } from "../auth.js";
+import { fmtDuration } from "./ClipCard.jsx";
+import PlatformIcon from "./PlatformIcon.jsx";
+import VideoPlayer from "./VideoPlayer.jsx";
+import ClipEditor from "./ClipEditor.jsx";
+import { LanguageSelect } from "./Uploader.jsx";
+import { PlatformBadge, PublishStatus } from "../views/PublishingView.jsx";
 
-export default function ClipModal({ clip, projectId, onClose, onSignIn }) {
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [accountsOpen, setAccountsOpen] = useState(false);
+// "clip_03" -> 3; untitled clips get "Clip 3" plus their opening words.
+export function clipNumber(clip) {
+  const n = parseInt(String(clip?.id || "").replace(/\D/g, ""), 10);
+  return Number.isFinite(n) ? n : null;
+}
+export function clipTitle(clip) {
+  if (clip?.title) return clip.title;
+  const n = clipNumber(clip);
+  const words = (clip?.transcript || "").trim().split(/\s+/).filter(Boolean);
+  const lead = words.slice(0, 7).join(" ");
+  return `${n ? `Clip ${n}` : "Clip"}${lead ? `: “${lead}${words.length > 7 ? "…" : ""}”` : ""}`;
+}
 
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+const TABS = [
+  ["details", "Details", <svg key="d" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>],
+  ["edit", "Edit", <svg key="e" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></svg>],
+  ["publish", "Publish", <ShareIcon key="p" width="16" height="16" />],
+];
 
-  if (!clip) return null;
-  const score = clip.score != null ? Math.round(clip.score * 100) : null;
+const PRIVACY_LABELS = {
+  public: "Public", unlisted: "Unlisted", private: "Private",
+  SELF_ONLY: "Only me", MUTUAL_FOLLOW_FRIENDS: "Friends", FOLLOWER_OF_CREATOR: "Followers", PUBLIC_TO_EVERYONE: "Everyone",
+};
+const PRIVACY = {
+  youtube: ["private", "unlisted", "public"],
+  tiktok: ["SELF_ONLY", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "PUBLIC_TO_EVERYONE"],
+};
+
+// Subtitles in the original language, or translated by AI on demand (cached,
+// so the second download in a language is instant).
+function SubtitleDownload({ clip, projectId }) {
+  const { workspace } = useAuth();
+  const [lang, setLang] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const llm = !!workspace?.llm;
+
+  async function go() {
+    setErr(null);
+    if (!lang) return gatedDownload(withToken(clip.srtUrl), "Create a free account to download subtitles");
+    try {
+      await requireAccount("Create a free account to download translated subtitles");
+    } catch {
+      return null;
+    }
+    setBusy(true);
+    try {
+      await api.translate(projectId, lang, clip.id);
+      return gatedDownload(withToken(`${clip.srtUrl}?lang=${lang}`));
+    } catch (e) {
+      setErr(e.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-hidden rounded-xl2 border border-line bg-paper shadow-lift animate-fade-up" onClick={(e) => e.stopPropagation()}>
-        <div className="relative bg-ink">
-          <video src={clip.videoUrl} poster={clip.thumbUrl || undefined} controls autoPlay className="mx-auto max-h-[64vh] w-full object-contain" />
-          <button onClick={onClose} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur transition hover:bg-clay">
-            <XIcon width="18" height="18" />
+    <div className="rounded-xl border border-line bg-cream-50 p-3">
+      <p className="label flex items-center gap-1.5"><CaptionsIcon width="13" height="13" /> Subtitles (.srt)</p>
+      <div className="flex flex-wrap gap-2">
+        <LanguageSelect value={lang} onChange={setLang} languages={llm ? workspace?.languages : {}} className="min-w-0 flex-1 py-2.5 text-sm" />
+        <button type="button" onClick={go} disabled={busy} className="btn-ghost shrink-0">
+          {busy ? <Spinner width="15" height="15" /> : <DownloadIcon width="15" height="15" />}
+          {busy ? "Translating…" : "Download"}
+        </button>
+      </div>
+      {!llm && <p className="mt-1.5 text-xs text-ink-400">Subtitle translation is currently unavailable. Original-language subtitles are ready to download.</p>}
+      {err && <p className="mt-1.5 text-xs font-medium text-magenta">{err}</p>}
+    </div>
+  );
+}
+
+function Details({ clip, projectId }) {
+  const [copied, setCopied] = useState(false);
+  const fmtT = (s) => (s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
+  const copy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch { /* clipboard blocked */ }
+  };
+  return (
+    <div className="space-y-4 text-sm">
+      {clip.reason && (
+        <div className="rounded-xl border border-clay/20 bg-clay-100/60 p-3">
+          <p className="label flex items-center gap-1 text-clay-600"><TargetIcon width="12" height="12" /> Why this clip</p>
+          <p className="text-ink-700">{clip.reason}</p>
+        </div>
+      )}
+      <div className="grid grid-cols-3 gap-2 text-center">
+        {[["Score", clip.score != null ? Math.round(clip.score * 100) : "n/a"], ["Length", fmtDuration(clip.duration)], ["From", `${fmtT(clip.start)} to ${fmtT(clip.end)}`]].map(([k, v]) => (
+          <div key={k} className="rounded-xl border border-line bg-cream-50 py-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">{k}</p>
+            <p className="mt-0.5 font-medium tabular-nums">{v}</p>
+          </div>
+        ))}
+      </div>
+      <p className="-mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-ink-400">
+        <InfoIcon width="13" height="13" className="mt-0.5 shrink-0" />
+        <span>Score rates how well a clip stands on its own (a strong opening, a complete thought, a clean cut). It doesn't predict views: any clip can be the one that takes off.</span>
+      </p>
+      {(clip.description || clip.hashtags?.length > 0) && (
+        <div>
+          <p className="label">Suggested caption</p>
+          <p className="text-ink-600">{clip.description} <span className="text-pine">{clip.hashtags?.join(" ")}</span></p>
+          <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-clay" onClick={() => copy(`${clip.title || ""}\n\n${clip.description || ""}\n\n${(clip.hashtags || []).join(" ")}`.trim())}>
+            <CopyIcon width="13" height="13" /> {copied ? "Copied!" : "Copy caption"}
           </button>
         </div>
-        <div className="p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-ink">{clip.title || clip.id}</p>
-              {score != null && (
-                <span className="mt-1 inline-flex items-center gap-1 text-xs text-ink-500">
-                  <SparkIcon width="12" height="12" className="text-clay" /> Virality {score}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <a href={clip.downloadUrl} className="btn-ghost justify-center">
-              <DownloadIcon width="16" height="16" /> Download
-            </a>
-            <button onClick={() => setPublishOpen(true)} className="btn-primary">
-              Publish <ArrowRight width="16" height="16" />
+      )}
+      {clip.transcript && (
+        <div>
+          <p className="label">Transcript</p>
+          <p className="max-h-32 overflow-auto rounded-xl border border-line bg-cream-50 p-3 leading-relaxed text-ink-600">{clip.transcript}</p>
+        </div>
+      )}
+      {clip.warnings?.length > 0 && <p className="rounded-xl bg-honey/20 p-3 text-xs text-ink-600">Note: {clip.warnings.join("; ")}</p>}
+      {clip.filler && (
+        <p className="rounded-xl border border-honey/40 bg-honey/10 p-3 text-xs font-medium text-ink-600">
+          <b className="text-ink">Extra pick.</b> Added because you asked for the full count, so it was chosen by timing rather than story. A lower score isn't a verdict: post it and let your audience decide.
+        </p>
+      )}
+      <button type="button" onClick={() => gatedDownload(withToken(clip.downloadUrl))} className="btn-primary w-full px-5 py-3 text-sm"><DownloadIcon width="16" height="16" /> Download MP4</button>
+      <SubtitleDownload clip={clip} projectId={projectId} />
+    </div>
+  );
+}
+
+function PublishPanel({ clip, projectId }) {
+  const [data, setData] = useState(null);
+  const [jobs, setJobs] = useState([]);
+  const [selected, setSelected] = useState({});
+  const [title, setTitle] = useState(clip.title || "");
+  const [description, setDescription] = useState(clip.description || "");
+  const [hashtags, setHashtags] = useState((clip.hashtags || []).join(" "));
+  // YouTube keyword tags (comma-separated), seeded from the clip's hashtags.
+  const [ytTags, setYtTags] = useState((clip.hashtags || []).map((h) => h.replace(/^#/, "")).join(", "));
+  const [privacy, setPrivacy] = useState({ youtube: "private", tiktok: "SELF_ONLY" });
+  const [tiktokMode, setTiktokMode] = useState("draft");
+  const [when, setWhen] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const keyRef = useRef(null);
+
+  useEffect(() => {
+    api.accounts().then(setData).catch((e) => setError(e.message));
+    api.publishJobs(projectId).then((all) => setJobs(all.filter((j) => j.clipId === clip.id))).catch(() => {});
+  }, [projectId, clip.id]);
+
+  useLiveEvents({
+    publish: (j) => j.projectId === projectId && j.clipId === clip.id &&
+      setJobs((list) => [j, ...list.filter((x) => x.id !== j.id)].sort((a, b) => b.createdAt - a.createdAt)),
+  });
+
+  const accounts = data?.accounts || [];
+  const chosen = accounts.filter((a) => selected[a.id]);
+  const platforms = useMemo(() => new Set(chosen.map((a) => a.platform)), [chosen]);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    keyRef.current ||= newIdempotencyKey(); // a retried click can't double-post
+    const tags = hashtags.split(/[\s,]+/).filter(Boolean).map((h) => (h.startsWith("#") ? h : `#${h}`));
+    const keywords = ytTags.split(/[,\n]+/).map((s) => s.replace(/^#/, "").trim()).filter(Boolean).slice(0, 20);
+    try {
+      await api.publish({
+        projectId,
+        clipId: clip.id,
+        targets: chosen.map((a) => ({
+          accountId: a.id, title, description, hashtags: tags,
+          tags: a.platform === "youtube" ? keywords : undefined,
+          privacy: PRIVACY[a.platform] ? privacy[a.platform] : undefined,
+          tiktokMode: a.platform === "tiktok" ? tiktokMode : undefined,
+          scheduleAt: when ? new Date(when).toISOString() : undefined,
+        })),
+      }, keyRef.current);
+      keyRef.current = null;
+      setSelected({});
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) return <div className="grid place-items-center py-10 text-clay">{error ? <p className="text-sm text-clay-600">{error}</p> : <Spinner width="22" height="22" />}</div>;
+
+  if (!accounts.length) {
+    return (
+      <div className="flex flex-col items-center px-2 py-8 text-center">
+        <div className="flex -space-x-2">
+          {["youtube", "tiktok", "instagram", "facebook"].map((p) => <PlatformIcon key={p} platform={p} size={40} className="ring-4 ring-paper" />)}
+        </div>
+        <h3 className="mt-5 font-display text-xl font-bold">Connect a channel to post</h3>
+        <p className="mt-2 max-w-xs text-sm text-ink-500">Link YouTube, TikTok, Instagram or Facebook once, then publish or schedule this clip in a click.</p>
+        <a href="#/accounts" className="btn-primary mt-6 px-6 py-3 text-sm">Connect a channel <ArrowRight width="16" height="16" /></a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 text-sm">
+      <div>
+        <p className="label">Post to</p>
+        <div className="flex flex-wrap gap-2">
+          {accounts.map((a) => (
+            <button key={a.id} onClick={() => setSelected((s) => ({ ...s, [a.id]: !s[a.id] }))}
+              className={`chip inline-flex items-center gap-2 ${selected[a.id] ? "chip-on" : "chip-off"}`}>
+              <PlatformBadge platform={a.platform} small /> {a.name}
+              {a.status !== "ok" && <span className="text-[10px] text-clay-600">!</span>}
             </button>
-          </div>
-          {clip.captionsUrl && (
-            <a href={clip.captionsUrl} className="mt-2 block text-center text-xs font-medium text-ink-500 hover:text-clay">
-              Download captions (.srt)
-            </a>
-          )}
+          ))}
         </div>
       </div>
+      <div>
+        <label className="label">Title / hook</label>
+        <input className="input" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      <div>
+        <label className="label">Caption</label>
+        <textarea className="input min-h-[70px]" maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+      <div>
+        <label className="label">Hashtags</label>
+        <input className="input" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#shorts #podcast" />
+      </div>
+      {platforms.has("youtube") && (
+        <div>
+          <label className="label">YouTube tags</label>
+          <input className="input" value={ytTags} onChange={(e) => setYtTags(e.target.value)} placeholder="podcast, business advice, motivation" />
+          <p className="mt-1.5 text-xs text-ink-400">Comma-separated keywords that help YouTube surface your Short. Up to 20.</p>
+        </div>
+      )}
+      {[...platforms].filter((p) => PRIVACY[p]).map((p) => (
+        <div key={p}>
+          <p className="label">{p === "youtube" ? "YouTube" : "TikTok"} privacy</p>
+          <div className="flex flex-wrap gap-2">
+            {PRIVACY[p].map((v) => (
+              <button key={v} onClick={() => setPrivacy((s) => ({ ...s, [p]: v }))} className={`chip ${privacy[p] === v ? "chip-on" : "chip-off"}`}>{PRIVACY_LABELS[v]}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {platforms.has("tiktok") && (
+        <div>
+          <p className="label">TikTok mode</p>
+          <div className="flex gap-2">
+            <button onClick={() => setTiktokMode("draft")} className={`chip ${tiktokMode === "draft" ? "chip-on" : "chip-off"}`}>Send to drafts</button>
+            <button onClick={() => setTiktokMode("direct")} className={`chip ${tiktokMode === "direct" ? "chip-on" : "chip-off"}`}>Post directly</button>
+          </div>
+        </div>
+      )}
+      <div>
+        <label className="label flex items-center gap-1"><CalendarIcon width="12" height="12" /> Schedule (optional)</label>
+        <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)} />
+      </div>
+      {error && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
+      <button onClick={submit} disabled={!chosen.length || busy} className="btn-primary w-full">
+        {busy ? <Spinner width="16" height="16" /> : <ShareIcon width="16" height="16" />}
+        {when ? "Schedule" : "Publish"} to {chosen.length || "…"} account{chosen.length === 1 ? "" : "s"}
+      </button>
 
-      {publishOpen && (
-        <PublishModal
-          projectId={projectId}
-          clipKey={clip.id}
-          clipTitle={clip.title}
-          onClose={() => setPublishOpen(false)}
-          onManageAccounts={() => { setPublishOpen(false); setAccountsOpen(true); }}
-        />
+      {jobs.length > 0 && (
+        <div>
+          <p className="label">This clip's posts</p>
+          <ul className="space-y-2">
+            {jobs.map((j) => (
+              <li key={j.id} className="flex animate-slide-in items-center justify-between gap-2 rounded-xl border border-line bg-cream-50 px-3 py-2">
+                <span className="flex min-w-0 items-center gap-2"><PlatformBadge platform={j.platform} small /> <span className="truncate">{j.accountName}</span></span>
+                <span className="flex items-center gap-2">
+                  <PublishStatus status={j.status} />
+                  {j.result?.url && <a href={j.result.url} target="_blank" rel="noreferrer" className="text-clay"><ExternalIcon width="15" height="15" /></a>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      {accountsOpen && (
-        <ConnectedAccountsModal onClose={() => setAccountsOpen(false)} onSignIn={() => { setAccountsOpen(false); onSignIn?.(); }} />
-      )}
+    </div>
+  );
+}
+
+function GuestPublish() {
+  return (
+    <div className="flex flex-col items-center px-2 py-8 text-center">
+      <div className="flex -space-x-2">
+        {["youtube", "tiktok", "instagram", "facebook"].map((p) => <PlatformIcon key={p} platform={p} size={40} className="ring-4 ring-paper" />)}
+      </div>
+      <h3 className="mt-5 font-display text-xl font-bold">Post this clip everywhere</h3>
+      <p className="mt-2 max-w-xs text-sm text-ink-500">Create a free account to publish or schedule to YouTube, TikTok, Instagram and Facebook. Your clips come with you.</p>
+      <button type="button" onClick={() => requireAccount("Create a free account to publish your clip").catch(() => {})} className="btn-primary mt-6 px-6 py-3 text-sm">
+        Create free account <ArrowRight width="16" height="16" />
+      </button>
+    </div>
+  );
+}
+
+export default function ClipModal({ clip, projectId, onClose, onPrev, onNext }) {
+  const [tab, setTab] = useState("details");
+  const { isGuest } = useAuth();
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft" && onPrev) onPrev();
+      if (e.key === "ArrowRight" && onNext) onNext();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, onPrev, onNext]);
+
+  if (!clip) return null;
+  const wide = clip.aspect === "16:9";
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/60 p-3 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className={`flex max-h-[94vh] w-full ${wide ? "max-w-5xl" : "max-w-4xl"} animate-pop-in flex-col overflow-hidden rounded-xl2 border border-line bg-paper shadow-lift md:flex-row`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={`relative flex items-center justify-center bg-black ${wide ? "md:w-3/5" : "md:w-[42%]"}`}>
+          <VideoPlayer
+            src={withToken(clip.videoUrl)}
+            poster={withToken(clip.thumbUrl) || undefined}
+            protect={isGuest}
+            onDownload={isGuest ? undefined : () => gatedDownload(withToken(clip.downloadUrl))}
+            className="w-full"
+            videoClassName="max-h-[52vh] md:max-h-[94vh]"
+          />
+          {onPrev && <button onClick={onPrev} className="absolute left-2 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-xl font-bold text-white backdrop-blur transition hover:bg-clay" aria-label="Previous clip">‹</button>}
+          {onNext && <button onClick={onNext} className="absolute right-2 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-xl font-bold text-white backdrop-blur transition hover:bg-clay" aria-label="Next clip">›</button>}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-start justify-between gap-3 border-b border-line px-5 pb-4 pt-5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {clipNumber(clip) && <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">Clip {clipNumber(clip)}</span>}
+                <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-bold text-ink-600">{clip.aspect}</span>
+                {clip.duration != null && <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-ink-600">{fmtDuration(clip.duration)}</span>}
+                {clip.score != null && <span className="rounded-full bg-clay-100 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-clay-600">Score {Math.round(clip.score * 100)}</span>}
+              </div>
+              <h2 className="mt-2 font-display text-xl font-extrabold leading-tight tracking-tight text-ink sm:text-2xl">{clipTitle(clip)}</h2>
+              <p className="mt-1 hidden text-xs font-medium text-ink-400 sm:block">
+                <kbd className="rounded border border-line px-1 font-mono">←</kbd> <kbd className="rounded border border-line px-1 font-mono">→</kbd> browse clips · <kbd className="rounded border border-line px-1 font-mono">Space</kbd> play · <kbd className="rounded border border-line px-1 font-mono">F</kbd> full screen
+              </p>
+            </div>
+            <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-ink-500 hover:text-ink" aria-label="Close">
+              <XIcon width="18" height="18" />
+            </button>
+          </div>
+          <div className="px-5 pt-4">
+            <div role="tablist" className="grid grid-cols-3 gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line">
+              {TABS.map(([k, label, icon]) => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                  className={`flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-extrabold tracking-tight transition ${tab === k ? "bg-white text-ink shadow-[0_4px_14px_-6px_rgba(15,11,30,0.35)] ring-1 ring-line" : "text-ink-500 hover:text-ink"}`}>
+                  <span className={tab === k ? "text-clay" : ""}>{icon}</span>{label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto p-5">
+            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} />}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

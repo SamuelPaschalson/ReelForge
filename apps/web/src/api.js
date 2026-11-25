@@ -1,128 +1,193 @@
-// Thin API client. Vite proxies /api to the Express server (see vite.config.js).
+// API client. Vite proxies /api to the Express server in dev (see vite.config.js);
+// in production the API serves this app itself, so relative URLs always work.
+import { useEffect, useRef, useState } from "react";
+import { useAuth } from "./auth.js";
 
-export async function createProject({ file, url, aspect, captionStyle, model, n, caption, language, denoise, trimSilence }) {
-  let res;
-  if (file) {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("aspect", aspect);
-    fd.append("captionStyle", captionStyle);
-    fd.append("model", model);
-    fd.append("n", String(n));
-    if (language) fd.append("language", language);
-    fd.append("denoise", String(!!denoise));
-    fd.append("trimSilence", String(!!trimSilence));
-    if (caption) fd.append("caption", JSON.stringify(caption));
-    res = await fetch("/api/projects", { method: "POST", body: fd });
-  } else {
-    res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, aspect, captionStyle, model, n, caption, language, denoise, trimSilence }),
-    });
+// Auth is an HttpOnly session cookie the browser sends automatically (same
+// origin). withToken() is kept as a no-op so URL call sites stay unchanged.
+export const withToken = (url) => url;
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
   }
-  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || "Request failed");
-  return res.json();
 }
 
-export async function getProject(id) {
-  const res = await fetch(`/api/projects/${id}`);
-  if (!res.ok) throw new Error("Could not load project");
-  return res.json();
-}
-
-export async function deleteProject(id) {
-  const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
+async function call(path, { method = "GET", body, headers = {} } = {}) {
+  const h = { ...headers };
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  let res;
+  try {
+    res = await fetch(path, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new ApiError("Can't reach the ReelForge server. Is the API running?", 0);
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Could not delete project");
+  if (res.status === 401) window.dispatchEvent(new CustomEvent("reelforge:unauthorized", { detail: 401 }));
+  if (!res.ok) {
+    const err = new ApiError(data.error || `Request failed (${res.status})`, res.status);
+    err.code = data.code;
+    throw err;
+  }
   return data;
 }
 
-export async function listProjects() {
-  const res = await fetch("/api/projects");
-  if (!res.ok) throw new Error("Could not load projects");
-  return res.json();
-}
+export const newIdempotencyKey = () =>
+  (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_.:-]/g, "");
 
-// ---- Auth / accounts --------------------------------------------------------
-async function postJson(url, body) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
+// Create a project. Uses XHR for real upload progress; the idempotency key makes
+// a retried submit return the same project instead of starting a second job.
+export function createProject({ file, url, options, idempotencyKey, onProgress, signal }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/projects");
+    if (idempotencyKey) xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((100 * e.loaded) / e.total));
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || "{}"); } catch { /* ignore */ }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      const err = new ApiError(data.error || `Upload failed (${xhr.status})`, xhr.status);
+      err.code = data.code;
+      reject(err);
+    };
+    xhr.onerror = () => reject(new ApiError("Network error. Check your connection and try again.", 0));
+    xhr.onabort = () => reject(new ApiError("Upload canceled.", -1));
+    signal?.addEventListener("abort", () => xhr.abort());
+
+    if (file) {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries(options)) if (v != null) fd.append(k, String(v));
+      fd.append("file", file); // last, so fields are parsed before the file streams
+      xhr.send(fd);
+    } else {
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.send(JSON.stringify({ url, ...options }));
+    }
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Request failed");
-  return data;
 }
 
-export async function me() {
-  const res = await fetch("/api/auth/me");
-  if (!res.ok) return { user: null, oauth: false };
-  return res.json();
-}
-export const signup = (body) => postJson("/api/auth/signup", body);
-export const login = (body) => postJson("/api/auth/login", body);
-export const logout = () => fetch("/api/auth/logout", { method: "POST" });
-export const setPlan = (plan) => postJson("/api/billing/plan", { plan });
+export const api = {
+  health: () => call("/api/health"),
+  projects: () => call("/api/projects"),
+  project: (id) => call(`/api/projects/${id}`),
+  cancel: (id) => call(`/api/projects/${id}/cancel`, { method: "POST" }),
+  retry: (id) => call(`/api/projects/${id}/retry`, { method: "POST" }),
+  rerender: (id, options) => call(`/api/projects/${id}/rerender`, { method: "POST", body: options }),
+  clipEditor: (id, clipId) => call(`/api/projects/${id}/clips/${clipId}/editor`),
+  editClip: (id, clipId, body) => call(`/api/projects/${id}/clips/${clipId}/edit`, { method: "POST", body }),
+  more: (id, n) => call(`/api/projects/${id}/more`, { method: "POST", body: n ? { n } : {} }),
+  translate: (id, lang, clipId) => call(`/api/projects/${id}/translate`, { method: "POST", body: { lang, clipId } }),
+  remove: (id) => call(`/api/projects/${id}`, { method: "DELETE" }),
+  accounts: () => call("/api/accounts"),
+  disconnect: (accountId) => call(`/api/accounts/${accountId}`, { method: "DELETE" }),
+  publishJobs: (projectId) => call(`/api/publish${projectId ? `?projectId=${projectId}` : ""}`),
+  publish: (body, idempotencyKey) =>
+    call("/api/publish", { method: "POST", body, headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {} }),
+  cancelPublish: (jobId) => call(`/api/publish/${jobId}/cancel`, { method: "POST" }),
+  retryPublish: (jobId) => call(`/api/publish/${jobId}/retry`, { method: "POST" }),
+  connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
+  brandKits: () => call("/api/brand-kits"),
+  createKit: (name, config) => call("/api/brand-kits", { method: "POST", body: { name, config } }),
+  updateKit: (id, patch) => call(`/api/brand-kits/${id}`, { method: "PATCH", body: patch }),
+  deleteKit: (id) => call(`/api/brand-kits/${id}`, { method: "DELETE" }),
+  analytics: (days = 30) => call(`/api/analytics?days=${days}`),
+  billing: () => call("/api/billing"),
+  checkout: (plan) => call("/api/billing/checkout", { method: "POST", body: { plan } }),
+  billingPortal: () => call("/api/billing/portal", { method: "POST" }),
+};
 
-export async function adminListUsers() {
-  const res = await fetch("/api/admin/users");
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Could not load users");
-  return data;
+// ---------------------------------------------------------------- live updates
+// ONE EventSource per browser tab, shared by every component (browsers allow
+// only ~6 connections per site; one stream per component starved normal
+// requests and left pages spinning). Background tabs release the connection
+// after a short grace period and resync when they become visible again.
+const EVENTS = ["project", "detail", "removed", "publish"];
+const HIDDEN_GRACE_MS = 20_000;
+const hub = { es: null, url: null, live: false, subs: new Set(), liveListeners: new Set(), hideTimer: null };
+
+function setLive(v) {
+  hub.live = v;
+  hub.liveListeners.forEach((fn) => fn(v));
 }
-export async function adminUpdateUser(id, field, value) {
-  const res = await fetch(`/api/admin/users/${id}/${field}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ [field]: value }),
+
+function desiredUrl() {
+  let project = null;
+  hub.subs.forEach((s) => { if (s.project) project = s.project; });
+  return withToken(project ? `/api/events?project=${project}` : "/api/events");
+}
+
+function disconnect() {
+  if (hub.es) hub.es.close();
+  hub.es = null;
+  hub.url = null;
+  setLive(false);
+}
+
+function connect() {
+  if (!hub.subs.size || (typeof document !== "undefined" && document.hidden)) return disconnect();
+  const url = desiredUrl();
+  if (hub.es && hub.url === url) return undefined;
+  disconnect();
+  const es = new EventSource(url);
+  hub.es = es;
+  hub.url = url;
+  es.onopen = () => {
+    setLive(true);
+    hub.subs.forEach((s) => s.onOpen.current?.()); // resync anything missed while offline
+  };
+  es.onerror = () => setLive(false); // EventSource retries on its own
+  EVENTS.forEach((name) =>
+    es.addEventListener(name, (e) => {
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+      hub.subs.forEach((s) => s.handlers.current[name]?.(data));
+    }),
+  );
+  return undefined;
+}
+
+if (typeof window !== "undefined") {
+  // Guest -> account (or logout): the stream must re-authenticate.
+  window.addEventListener("reelforge:auth-changed", () => {
+    disconnect();
+    connect();
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Update failed");
-  return data;
 }
 
-// ---- Brand kits -------------------------------------------------------------
-export async function listBrandKits() {
-  const res = await fetch("/api/brand-kits");
-  if (!res.ok) return [];
-  return res.json();
-}
-export const createBrandKit = (name, config) => postJson("/api/brand-kits", { name, config });
-export async function deleteBrandKit(id) {
-  const res = await fetch(`/api/brand-kits/${id}`, { method: "DELETE" });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Delete failed");
-  return data;
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(hub.hideTimer);
+    if (document.hidden) hub.hideTimer = setTimeout(disconnect, HIDDEN_GRACE_MS);
+    else connect();
+  });
 }
 
-// ---- Publishing / social accounts ------------------------------------------
-export async function listPlatforms() {
-  const res = await fetch("/api/social/platforms");
-  if (!res.ok) return [];
-  return res.json();
+// handlers: { project, detail, removed, publish } -> fn(data)
+// options.project: also stream this project's full view as "detail" events
+// options.onOpen:  called on every (re)connect, e.g. to refetch a list
+export function useLiveEvents(handlers, { project = null, onOpen } = {}) {
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
+  const [live, setLiveState] = useState(hub.live);
+  useEffect(() => {
+    const sub = { project, handlers: handlersRef, onOpen: openRef };
+    hub.subs.add(sub);
+    hub.liveListeners.add(setLiveState);
+    connect();
+    return () => {
+      hub.subs.delete(sub);
+      hub.liveListeners.delete(setLiveState);
+      connect(); // reconnect with the remaining subscribers' needs (or close)
+    };
+  }, [project]);
+  return live;
 }
-export async function listSocialAccounts() {
-  const res = await fetch("/api/social/accounts");
-  if (!res.ok) return [];
-  return res.json();
-}
-export async function disconnectAccount(id) {
-  const res = await fetch(`/api/social/accounts/${id}`, { method: "DELETE" });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Failed to disconnect");
-  return data;
-}
-export const publishClip = (projectId, clipKey, body) =>
-  postJson(`/api/projects/${projectId}/clips/${clipKey}/publish`, body);
-export async function listPublishing() {
-  const res = await fetch("/api/publishing");
-  if (!res.ok) return [];
-  return res.json();
-}
-export async function listAssets() {
-  const res = await fetch("/api/assets");
-  if (!res.ok) return [];
-  return res.json();
+
+// Workspace capabilities for the signed-in user (limits, AI, platforms).
+export function useHealth() {
+  return useAuth().workspace;
 }

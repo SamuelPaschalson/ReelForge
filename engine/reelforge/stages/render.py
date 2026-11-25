@@ -1,9 +1,19 @@
-"""Stage 8 — render (FFmpeg).
+"""Stage 8: render (FFmpeg).
 
-Executes the EditPlan deterministically: trim -> compose face panels -> burn
-captions -> encode. The reframe stage produces a panel layout (1-3 face panels);
-here we crop+scale each panel and overlay it onto the output canvas via a single
-filter_complex, then burn the ASS captions and encode.
+Executes the EditPlan deterministically: trim -> layout -> effects -> burn
+captions -> encode. No pixels are decided by AI here; this stage only carries
+out the plan (SPEC "AI decides what, deterministic rendering decides how").
+
+Layouts:
+  crop   crop window follows the reframe keyframes (piecewise-linear x/y
+         expressions evaluated per frame by FFmpeg's crop filter)
+  fit    whole frame scaled to fit, over a blurred + darkened fill of itself
+  audio  audiogram: brand background + live waveform (audio-only sources)
+  split  speaker panels stacked on one canvas (with a thin divider) during the
+         plan's split_ranges; the tracked crop shows everywhere else
+
+Audio: optional denoise (high-pass + FFT denoiser) before loudness
+normalisation, then the fade.
 
 The ASS file is referenced by basename with the FFmpeg process `cwd` set to the
 clip directory, which sidesteps libass's Windows path-escaping (drive colons).
@@ -16,57 +26,190 @@ from pathlib import Path
 from typing import Callable
 
 from ..media import ffmpeg_bin
-from ..schemas import EditPlan
+from ..schemas import CropKeyframe, EditPlan
 
 ProgressFn = Callable[[str], None]
 
+ACCENT = "0xFF2D7A"       # brand magenta: progress bar / waveform colour
+BACKGROUND = "0x0B0720"   # brand indigo: audiogram background
 
-def _build_filter(plan: EditPlan, ass_name: str | None) -> tuple[str, str, str]:
-    """Return (filter_complex, video_map_label, audio_map_label)."""
-    ow, oh = plan.out_w, plan.out_h
 
-    # Panels (fall back to a single full-frame crop from legacy keyframes).
-    panels = plan.panels
-    if not panels and plan.crop_keyframes:
-        k = plan.crop_keyframes[0]
-        from ..schemas import Panel
-        panels = [Panel(sx=k.x, sy=k.y, sw=k.w, sh=k.h, dx=0, dy=0, dw=ow, dh=oh)]
-    if not panels:
-        raise RuntimeError("EditPlan has no panels — run reframe first.")
+def piecewise_expr(points: list[tuple[float, int]]) -> str:
+    """FFmpeg expression for a value that moves linearly between (t, v) points
+    and holds before the first / after the last."""
+    if not points:
+        return "0"
+    if len(points) == 1 or all(v == points[0][1] for _, v in points):
+        return str(points[0][1])
+    expr = str(points[-1][1])
+    for (t0, v0), (t1, v1) in reversed(list(zip(points, points[1:]))):
+        span = max(t1 - t0, 1e-3)
+        seg = str(v0) if v0 == v1 else f"{v0}+({v1 - v0})*(t-{t0:.3f})/{span:.3f}"
+        expr = f"if(lt(t,{t1:.3f}),{seg},{expr})"
+    t_first, v_first = points[0]
+    if t_first > 0:
+        expr = f"if(lt(t,{t_first:.3f}),{v_first},{expr})"
+    return expr
 
-    fc = [f"color=c=black:s={ow}x{oh}[bg]"]
-    for i, p in enumerate(panels):
-        fc.append(f"[0:v]crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=bicubic[p{i}]")
-    prev = "bg"
-    for i, p in enumerate(panels):
-        out = f"c{i}"
-        fc.append(f"[{prev}][p{i}]overlay={p.dx}:{p.dy}:shortest=1[{out}]")
-        prev = out
-    if ass_name:
-        fc.append(f"[{prev}]ass={ass_name}[vout]")
-        vmap = "[vout]"
+
+DIVIDER = "0xFFFFFF@0.85"   # thin line between split panels
+DENOISE = "highpass=f=70,afftdn=nr=12:nf=-30:tn=1"
+
+
+def enable_expr(ranges: list[tuple[float, float]]) -> str:
+    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in ranges) or "0"
+
+
+def _covers(ranges: list[tuple[float, float]], dur: float) -> bool:
+    return bool(ranges) and ranges[0][0] <= 0.05 and ranges[-1][1] >= dur - 0.05 and all(
+        abs(a[1] - b[0]) < 1e-3 for a, b in zip(ranges, ranges[1:]))
+
+
+def crop_filter(keys: list[CropKeyframe]) -> str:
+    k0 = keys[0]
+    x = piecewise_expr([(k.t, k.x) for k in keys])
+    y = piecewise_expr([(k.t, k.y) for k in keys])
+    return f"crop=w={k0.w}:h={k0.h}:x='{x}':y='{y}'"
+
+
+FADE_IN_S = 0.2
+
+
+def fade_out_s(duration: float) -> float:
+    """Ending fade length: ~0.7s, never more than a fifth of the clip."""
+    return round(max(0.2, min(0.7, duration / 5)), 3)
+
+
+def build_filtergraph(
+    plan: EditPlan,
+    has_audio: bool,
+    ass_name: str | None,
+    wm_input: int | None = None,
+) -> tuple[str, bool]:
+    """Return (filter_complex, has_audio_out). Video ends at [v], audio at [a]."""
+    W, H = plan.out_w, plan.out_h
+    dur = max(0.05, plan.duration)
+    parts: list[str] = []
+
+    audio_label = None
+    if has_audio:
+        chain = "[0:a]"
+        if plan.layout == "audio":
+            parts.append("[0:a]asplit=2[aw][an]")
+            chain = "[an]"
+        if plan.audio.denoise:
+            chain = f"{chain}{DENOISE},"
+        afade = ""
+        if plan.effects.fade_out:
+            fo = fade_out_s(dur)
+            afade = f",afade=t=in:st=0:d={FADE_IN_S},afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
+        body = (f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11,aresample=48000"
+                if plan.audio.normalize_lufs is not None else "aresample=48000")
+        fx_events = plan.effects.sfx_events if plan.effects.sfx in ("subtle", "punchy") else []
+        if fx_events:
+            from .sfx import LEVELS, filter_parts
+
+            parts.append(f"{chain}{body},aformat=sample_rates=48000:channel_layouts=stereo[am]")
+            sfx_parts, labels = filter_parts(fx_events, LEVELS[plan.effects.sfx])
+            parts.extend(sfx_parts)
+            parts.append(f"[am]{''.join(labels)}amix=inputs={len(labels) + 1}:duration=first:normalize=0"
+                         f"{afade}[a]")
+        else:
+            parts.append(f"{chain}{body}{afade}[a]")
+        audio_label = "[a]"
+
+    if plan.layout == "audio":
+        wave_h = H // 5
+        parts.append(f"color=c={BACKGROUND}:s={W}x{H}:r=30:d={dur:.3f}[bgc]")
+        if has_audio:
+            parts.append(
+                f"[aw]showwaves=s={W}x{wave_h}:mode=cline:rate=30:colors={plan.effects.progress_color}@0.9,"
+                "format=yuva420p[wave]"
+            )
+            parts.append(f"[bgc][wave]overlay=0:(H-h)/2:shortest=1[base]")
+        else:
+            parts.append("[bgc]null[base]")
+    elif plan.layout == "fit":
+        sw, sh = max(2, (W // 8) // 2 * 2), max(2, (H // 8) // 2 * 2)
+        parts.append("[0:v]split=2[bgsrc][fgsrc]")
+        parts.append(
+            f"[bgsrc]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+            f"boxblur=6:2,scale={W}:{H},eq=brightness=-0.08:saturation=1.15[bg]"
+        )
+        parts.append(f"[fgsrc]scale={W}:{H}:force_original_aspect_ratio=decrease,setsar=1[fg]")
+        parts.append("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]")
+    elif plan.layout == "split" and plan.panels:
+        full = _covers(plan.split_ranges, dur)
+        need_crop = not full and bool(plan.crop_keyframes)
+        n = len(plan.panels) + (1 if need_crop else 0)
+        labels = [f"[sv{i}]" for i in range(n)]
+        parts.append(f"[0:v]split={n}{''.join(labels)}" if n > 1 else f"[0:v]null{labels[0]}")
+        parts.append(f"color=c=black:s={W}x{H}:r=30:d={dur:.3f}[cv0]")
+        canvas = "[cv0]"
+        for i, p in enumerate(plan.panels):
+            parts.append(f"{labels[i]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,setsar=1[pn{i}]")
+            parts.append(f"{canvas}[pn{i}]overlay={p.dx}:{p.dy}:shortest=1[cv{i + 1}]")
+            canvas = f"[cv{i + 1}]"
+        # Thin divider lines where panels meet.
+        line = max(2, H // 400) // 2 * 2
+        seams_y = sorted({p.dy for p in plan.panels if p.dy > 0})
+        seams_x = sorted({(p.dx, p.dy, p.dh) for p in plan.panels if p.dx > 0})
+        boxes = [f"drawbox=x=0:y={y - line // 2}:w={W}:h={line}:color={DIVIDER}:t=fill" for y in seams_y]
+        boxes += [f"drawbox=x={x - line // 2}:y={y}:w={line}:h={h}:color={DIVIDER}:t=fill" for x, y, h in seams_x]
+        split_label = "[splitv]"
+        parts.append(f"{canvas}{','.join(boxes) if boxes else 'null'}{split_label}")
+        if need_crop:
+            parts.append(
+                f"{labels[-1]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[trk]"
+            )
+            parts.append(f"[trk]{split_label}overlay=0:0:enable='{enable_expr(plan.split_ranges)}'[base]")
+        else:
+            parts.append(f"{split_label}null[base]")
     else:
-        vmap = f"[{prev}]"
+        if not plan.crop_keyframes:
+            raise RuntimeError("EditPlan has no crop keyframes. Run reframe first.")
+        parts.append(
+            f"[0:v]{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[base]"
+        )
 
-    # Audio chain inside the same graph (so we don't mix -af with -filter_complex).
-    af = []
-    if plan.audio.denoise:
-        af.append("afftdn=nr=12")
-    if plan.audio.normalize_lufs is not None:
-        af.append(f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11")
-    if af:
-        fc.append(f"[0:a]{','.join(af)}[aout]")
-        amap = "[aout]"
-    else:
-        amap = "0:a?"
+    current = "[base]"
+    if plan.effects.progress_bar:
+        bar_h = max(6, H // 160)
+        parts.append(f"color=c={plan.effects.progress_color}:s={W}x{bar_h}:r=30:d={dur:.3f}[bar]")
+        parts.append(f"{current}[bar]overlay=x='-w+W*t/{dur:.3f}':y=H-h:eof_action=pass[pb]")
+        current = "[pb]"
+    fx = plan.effects
+    if wm_input is not None and fx.watermark_image:
+        from .watermark import corner_plan, margins, piecewise
+        from .watermark import enable_expr as wm_enable
 
-    return ";".join(fc), vmap, amap
+        portrait = H > W
+        mw, mh = round((0.26 if portrait else 0.14) * W), round((0.06 if portrait else 0.09) * H)
+        side, top, bottom = margins(W, H)
+        start = min(fx.hook_title_s, dur) if (fx.hook_title and fx.watermark_position == "smart") else 0.0
+        segs = corner_plan(fx.watermark_position, fx.watermark_motion, fx.watermark_every, dur, 2, start)
+        if segs:
+            op = max(0.1, min(1.0, fx.watermark_opacity))
+            xe = piecewise(segs, lambda c: side if c in ("tl", "bl") else f"W-w-{side}")
+            ye = piecewise(segs, lambda c: top if c in ("tl", "tr") else f"H-h-{bottom}")
+            parts.append(f"[{wm_input}:v]scale=w={mw}:h={mh}:force_original_aspect_ratio=decrease,"
+                         f"format=rgba,colorchannelmixer=aa={op:.2f}[wm]")
+            parts.append(f"{current}[wm]overlay=x='{xe}':y='{ye}':enable='{wm_enable(segs)}':eof_action=repeat[wmo]")
+            current = "[wmo]"
+    # Fade AFTER captions so text fades with the picture (no floating captions).
+    tail = f"ass={ass_name}" if ass_name else "null"
+    if plan.effects.fade_out:
+        fo = fade_out_s(dur)
+        tail += f",fade=t=in:st=0:d={FADE_IN_S},fade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
+    parts.append(f"{current}{tail}[v]")
+    return ";".join(parts), audio_label is not None
 
 
 def render_clip(
     plan: EditPlan,
     out_path: Path,
     ass_path: Path | None = None,
+    has_audio: bool = True,
     progress: ProgressFn | None = None,
 ) -> Path:
     def log(msg: str) -> None:
@@ -74,32 +217,45 @@ def render_clip(
             progress(msg)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    duration = max(0.05, plan.out - plan.in_)
+    duration = max(0.05, plan.duration)
+    wm = plan.effects.watermark_image if plan.effects.watermark_image and Path(plan.effects.watermark_image).exists() else None
+    graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None)
 
-    filter_complex, vmap, amap = _build_filter(plan, ass_path.name if ass_path else None)
-
-    # Smaller files: CRF quality target with a VBV ceiling. CRF keeps simple
-    # clips small; the ceiling caps dense scenes near the social-standard size.
+    tmp = out_path.with_name(out_path.stem + ".part.mp4")
+    cmd = [
+        ffmpeg_bin(), "-y", "-v", "error",
+        "-ss", f"{plan.in_:.3f}",
+        "-i", plan.source_asset,
+        *(["-i", str(Path(wm).resolve())] if wm else []),
+        "-t", f"{duration:.3f}",
+        "-filter_complex", graph,
+        "-map", "[v]",
+    ]
+    if plan.strip_metadata:
+        # No device / location / date / tag metadata from the source in the export.
+        cmd += ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"]
+    if audio_out:
+        cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-ar", "48000"]
+    # Smaller files: CRF quality target + a VBV ceiling (caps dense scenes near
+    # the social-standard size), with a compression-friendlier preset.
     if plan.out_h >= 1920:
         crf, maxrate, bufsize = "22", "3200k", "6400k"
     else:
         crf, maxrate, bufsize = "24", "1500k", "3000k"
-    cmd = [
-        ffmpeg_bin(), "-y",
-        "-ss", f"{plan.in_:.3f}",
-        "-i", plan.source_asset,
-        "-t", f"{duration:.3f}",
-        "-filter_complex", filter_complex,
-        "-map", vmap, "-map", amap,
+    cmd += [
         "-c:v", "libx264", "-preset", "fast", "-crf", crf,
         "-maxrate", maxrate, "-bufsize", bufsize,
-        "-profile:v", "high", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart", out_path.name,
+        "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-max_muxing_queue_size", "2048",
+        tmp.name,
     ]
 
-    log(f"ffmpeg compose {len(plan.panels) or 1} panel(s) @ {plan.out_w}x{plan.out_h} crf{crf} -> {out_path.name}")
-    proc = subprocess.run(cmd, cwd=str(out_path.parent), capture_output=True, text=True)
+    log(f"ffmpeg {plan.layout} layout -> {out_path.name}")
+    proc = subprocess.run(cmd, cwd=str(out_path.parent), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
     if proc.returncode != 0:
-        raise RuntimeError(f"ffmpeg render failed: {proc.stderr.strip()[-1000:]}")
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg render failed: {proc.stderr.strip()[-1200:]}")
+    # Atomic publish: a crashed render never leaves a half-written clip_NN.mp4.
+    tmp.replace(out_path)
     return out_path

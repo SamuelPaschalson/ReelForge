@@ -1,18 +1,23 @@
-// ReelForge wordmark — a clay "spark" mark on the warm canvas.
-export default function Logo({ onClick, className = "" }) {
+// ReelForge brand logo (assets in /public/brand, generated from apps/web/images).
+//   light  -> white wordmark for dark surfaces
+//   mark   -> the R + play symbol only (tight spaces)
+export default function Logo({ onClick, className = "", light = false, mark = false, size = 34 }) {
+  const src = mark
+    ? light ? "/brand/mark.png" : "/brand/mark-dark.png"
+    : light ? "/brand/logo-light.png" : "/brand/logo-dark.png";
   return (
     <button
       onClick={onClick}
-      className={`group flex items-center gap-2.5 text-ink transition hover:opacity-90 ${className}`}
+      aria-label="ReelForge home"
+      className={`group inline-flex shrink-0 items-center transition hover:opacity-90 ${className}`}
     >
-      <span className="grid h-8 w-8 place-items-center rounded-[0.7rem] bg-clay text-white shadow-clay">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
-          <path d="M7 4h10l-3.2 6H18l-9 10 2.6-7.5H7L7 4Z" fill="currentColor" />
-        </svg>
-      </span>
-      <span className="font-display text-[1.15rem] font-semibold leading-none tracking-[-0.02em]">
-        Reel<span className="text-clay">Forge</span>
-      </span>
+      <img
+        src={src}
+        alt="ReelForge"
+        style={{ height: size }}
+        className="w-auto select-none transition duration-300 group-hover:scale-[1.02]"
+        draggable="false"
+      />
     </button>
   );
 }

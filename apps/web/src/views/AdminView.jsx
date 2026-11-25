@@ -1,109 +1,342 @@
-import { useEffect, useState } from "react";
-import { useAuth } from "../auth/AuthContext.jsx";
-import { adminListUsers, adminUpdateUser } from "../api.js";
-import { Spinner, ArrowLeft } from "../components/Icons.jsx";
+import { useEffect, useMemo, useState } from "react";
+import { authApi, refreshWorkspace, useAuth } from "../auth.js";
+import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
+import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
+import { timeAgo } from "../components/ProjectTile.jsx";
+import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner } from "../components/Icons.jsx";
 
-const ROLES = ["user", "staff", "superadmin"];
-const PLANS = ["free", "creator", "pro"];
+const PLAN_OPTIONS = [["free", "Free"], ["creator", "Creator"], ["pro", "Pro"]];
+const ROLE_OPTIONS = [["user", "Member"], ["staff", "Staff"], ["superadmin", "Super admin"]];
 
+// ------------------------------------------------------------------ overview
+function Stat({ label, value, hint, accent }) {
+  return (
+    <div className="card p-5">
+      <p className="text-xs font-bold uppercase tracking-wider text-ink-400">{label}</p>
+      <p className={`mt-2 font-display text-3xl font-bold tabular-nums ${accent || ""}`}>{value}</p>
+      {hint && <p className="mt-1 text-xs text-ink-400">{hint}</p>}
+    </div>
+  );
+}
+
+function Overview() {
+  const [s, setS] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    authApi.admin.stats().then(setS).catch((e) => setError(e.message));
+  }, []);
+  if (error) return <p className="text-magenta">{error}</p>;
+  if (!s) return <div className="grid place-items-center py-20 text-clay"><Spinner width="26" height="26" /></div>;
+  const totalPlans = Object.values(s.plans).reduce((a, b) => a + b, 0) || 1;
+  const planColor = { free: "bg-ink-400", creator: "bg-clay", pro: "bg-magenta" };
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Users" value={s.users.total.toLocaleString()} hint={`+${s.users.newLast7Days} in the last 7 days`} />
+        <Stat label="Projects" value={s.projects.total.toLocaleString()} hint={`${s.projects.active} processing now`} />
+        <Stat label="Queue" value={`${s.queue.running}/${s.queue.concurrency}`} hint={`${s.queue.queued} waiting`} accent="text-clay-600" />
+        <Stat label="Channels connected" value={s.connectedAccounts.toLocaleString()} hint={`${s.users.suspended} suspended user${s.users.suspended === 1 ? "" : "s"}`} />
+      </div>
+      <div className="card p-6">
+        <h3 className="font-display text-lg font-bold">Plans</h3>
+        <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-cream-200">
+          {PLAN_OPTIONS.map(([k]) => (
+            <div key={k} className={`${planColor[k]} transition-all`} style={{ width: `${(100 * (s.plans[k] || 0)) / totalPlans}%` }} />
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-5 text-sm">
+          {PLAN_OPTIONS.map(([k, label]) => (
+            <span key={k} className="flex items-center gap-2 text-ink-600">
+              <span className={`h-2.5 w-2.5 rounded-full ${planColor[k]}`} /> {label} <b className="tabular-nums text-ink">{s.plans[k] || 0}</b>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ users
 function Select({ value, options, onChange, disabled }) {
   return (
-    <select
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      className="rounded-lg border border-line bg-cream-50 px-2.5 py-1.5 text-sm text-ink capitalize transition focus:border-clay-300 focus:outline-none disabled:opacity-50"
-    >
-      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}
+      className="rounded-lg border border-line bg-paper px-2.5 py-1.5 text-sm font-semibold text-ink-700 focus:border-clay/60 focus:outline-none disabled:opacity-50">
+      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
   );
 }
 
-export default function AdminView({ onBack }) {
-  const { user } = useAuth();
-  const [users, setUsers] = useState(null);
+function UserRow({ u, me, onChange }) {
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-
-  const superadmin = user?.role === "superadmin";
-
-  useEffect(() => {
-    adminListUsers().then(setUsers).catch((e) => setErr(e.message));
-  }, []);
-
-  async function update(id, field, value) {
+  const self = u.id === me.id;
+  const patch = async (p) => {
+    setBusy(true);
     setErr(null);
     try {
-      const updated = await adminUpdateUser(id, field, value);
-      setUsers((us) => us.map((u) => (u.id === id ? updated : u)));
+      const { user } = await authApi.admin.updateUser(u.id, p);
+      onChange({ ...u, ...user });
     } catch (e) {
       setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <tr className={`border-t border-line align-middle ${u.status === "suspended" ? "bg-magenta-100/40" : ""}`}>
+      <td className="py-3 pl-5 pr-3">
+        <div className="flex items-center gap-3">
+          <Avatar name={u.name} size={36} />
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 truncate font-semibold">
+              {u.name} {self && <span className="rounded-full bg-cream-100 px-1.5 text-[10px] font-bold text-ink-500">YOU</span>}
+              {u.googleLinked && <GoogleG size={13} />}
+            </p>
+            <p className="truncate text-xs text-ink-400">{u.email}</p>
+          </div>
+        </div>
+        {err && <p className="mt-1 text-xs text-magenta">{err}</p>}
+      </td>
+      <td className="px-3"><Select value={u.plan} options={PLAN_OPTIONS} disabled={busy} onChange={(plan) => patch({ plan })} /></td>
+      <td className="px-3">
+        <Select value={u.role} options={ROLE_OPTIONS} disabled={busy || self || me.role !== "superadmin"} onChange={(role) => patch({ role })} />
+      </td>
+      <td className="px-3 tabular-nums text-ink-600">{u.credits.toLocaleString()}</td>
+      <td className="px-3 tabular-nums text-ink-600">{u.projects}</td>
+      <td className="px-3 text-xs text-ink-500">{timeAgo(u.createdAt)}<br />{u.lastLoginAt ? `seen ${timeAgo(u.lastLoginAt)}` : "never logged in"}</td>
+      <td className="py-3 pl-3 pr-5 text-right">
+        {u.status === "active" ? (
+          <button disabled={busy || self} onClick={() => window.confirm(`Suspend ${u.email}? They'll be signed out immediately.`) && patch({ status: "suspended" })}
+            className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-600 transition hover:border-magenta/40 hover:text-magenta disabled:opacity-40">
+            Suspend
+          </button>
+        ) : (
+          <button disabled={busy} onClick={() => patch({ status: "active" })}
+            className="rounded-full bg-pine px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110">
+            Reactivate
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function Users({ me }) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      authApi.admin.users(query, page).then(setData).catch((e) => setError(e.message));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query, page]);
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const replace = (u) => setData((d) => ({ ...d, users: d.users.map((x) => (x.id === u.id ? u : x)) }));
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <input className="input max-w-sm py-2.5" placeholder="Search by name or email…" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
+        {data && <p className="text-sm text-ink-400">{data.total.toLocaleString()} user{data.total === 1 ? "" : "s"}</p>}
+      </div>
+      {error && <p className="text-magenta">{error}</p>}
+      {!data ? (
+        <div className="grid place-items-center py-20 text-clay"><Spinner width="26" height="26" /></div>
+      ) : (
+        <div className="card overflow-x-auto">
+          <table className="w-full min-w-[860px] text-sm">
+            <thead>
+              <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-ink-400">
+                <th className="py-3 pl-5 pr-3">User</th><th className="px-3">Plan</th><th className="px-3">Role</th>
+                <th className="px-3">Credits</th><th className="px-3">Projects</th><th className="px-3">Joined</th><th className="py-3 pl-3 pr-5" />
+              </tr>
+            </thead>
+            <tbody>{data.users.map((u) => <UserRow key={u.id} u={u} me={me} onChange={replace} />)}</tbody>
+          </table>
+          {data.users.length === 0 && <p className="p-8 text-center text-ink-400">No users match “{query}”.</p>}
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="mt-4 flex items-center justify-end gap-2 text-sm">
+          <button className="btn-ghost px-3 py-1.5" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button>
+          <span className="text-ink-500">Page {page} of {pages}</span>
+          <button className="btn-ghost px-3 py-1.5" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ platforms
+const GROUPS = [
+  { id: "google", title: "Google sign-in", desc: "Lets people create accounts and log in with Google.", icon: <GoogleG size={36} />,
+    console: "https://console.cloud.google.com/apis/credentials", redirect: "google",
+    steps: "Google Cloud → APIs & Services → Credentials → OAuth client (Web application)." },
+  { id: "youtube", title: "YouTube", desc: "Users connect channels and publish Shorts.", icon: <PlatformIcon platform="youtube" size={36} />,
+    console: "https://console.cloud.google.com/apis/library/youtube.googleapis.com", redirect: "youtube",
+    steps: "Enable YouTube Data API v3, then create an OAuth client (Web). Request an audit + quota increase before launch." },
+  { id: "tiktok", title: "TikTok", desc: "Users send clips to TikTok drafts or post directly.", icon: <PlatformIcon platform="tiktok" size={36} />,
+    console: "https://developers.tiktok.com/apps", redirect: "tiktok",
+    steps: "Create an app with Login Kit + Content Posting API. The redirect URI must be https." },
+  { id: "meta", title: "Instagram + Facebook", desc: "Users publish Reels to Instagram and Facebook Pages.", icon: <span className="flex -space-x-2"><PlatformIcon platform="instagram" size={36} /><PlatformIcon platform="facebook" size={36} /></span>,
+    console: "https://developers.facebook.com/apps", redirect: "meta",
+    steps: "Create a Business app with Facebook Login + Instagram Graph API, then submit for App Review." },
+  { id: "stripe", title: "Payments (Stripe)", desc: "Lets users upgrade to Creator or Pro with card payments.",
+    icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#635BFF] font-display text-lg font-extrabold text-white">S</span>,
+    console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted)",
+    steps: "Create two recurring prices (Creator, Pro) in Stripe, paste their price IDs, then add the webhook endpoint below and paste its signing secret." },
+  { id: "ai", title: "AI clip ranking", desc: "Claude scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
+    console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console." },
+];
+
+function CopyField({ value }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-line bg-cream-50 px-3 py-2">
+      <code className="min-w-0 flex-1 truncate text-xs text-ink-600">{value}</code>
+      <button type="button" className="shrink-0 text-ink-400 hover:text-clay" title="Copy"
+        onClick={async () => { try { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked */ } }}>
+        {copied ? <CheckIcon width="15" height="15" className="text-pine" /> : <CopyIcon width="15" height="15" />}
+      </button>
+    </div>
+  );
+}
+
+function PlatformCard({ group, settings, redirectUrl, onSaved }) {
+  const fields = settings.filter((s) => s.group === group.id);
+  const [values, setValues] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const configured = fields.filter((f) => !f.placeholder).every((f) => f.set);
+  const dirty = Object.values(values).some((v) => v !== undefined && v !== "");
+
+  async function save(patch) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { settings: next } = await authApi.admin.saveSettings(patch);
+      setValues({});
+      onSaved(next);
+      setMsg({ ok: true, text: "Saved and encrypted" });
+      refreshWorkspace();
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <div className="wrap max-w-5xl pb-24 pt-8">
-      <button onClick={onBack} className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition hover:text-clay">
-        <ArrowLeft width="18" height="18" /> Back
-      </button>
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold">User management</h1>
-        <p className="mt-1 text-ink-500">
-          {superadmin ? "Manage roles, plans and account status across all users." : "Staff access — manage plans and account status."}
-        </p>
+    <div className="card flex flex-col p-6">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          {group.icon}
+          <div>
+            <h3 className="font-display text-lg font-bold">{group.title}</h3>
+            <p className="text-sm text-ink-500">{group.desc}</p>
+          </div>
+        </div>
+        <span className={`badge shrink-0 ${configured ? "border-pine/25 bg-pine-100 text-pine" : "border-line bg-cream-100 text-ink-500"}`}>
+          {configured ? <><CheckIcon width="11" height="11" /> Enabled</> : "Not set"}
+        </span>
       </div>
 
-      {err && <div className="mb-5 rounded-xl border border-clay/30 bg-clay-100 px-4 py-3 text-sm text-clay-600">{err}</div>}
-
-      {users === null && !err && (
-        <div className="grid place-items-center py-20 text-clay"><Spinner width="26" height="26" /></div>
-      )}
-
-      {users && (
-        <div className="overflow-x-auto rounded-xl2 border border-line bg-paper shadow-soft">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-line text-xs uppercase tracking-wider text-ink-400">
-              <tr>
-                <th className="px-5 py-3 font-semibold">User</th>
-                <th className="px-5 py-3 font-semibold">Role</th>
-                <th className="px-5 py-3 font-semibold">Plan</th>
-                <th className="px-5 py-3 font-semibold">Status</th>
-                <th className="px-5 py-3 font-semibold">Projects</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => {
-                const self = u.id === user?.id;
-                return (
-                  <tr key={u.id} className="border-b border-line/70 last:border-0">
-                    <td className="px-5 py-3">
-                      <p className="font-medium text-ink">{u.name || "—"} {self && <span className="text-xs text-ink-400">(you)</span>}</p>
-                      <p className="text-xs text-ink-400">{u.email}</p>
-                    </td>
-                    <td className="px-5 py-3">
-                      <Select value={u.role} options={ROLES} disabled={!superadmin || self} onChange={(v) => update(u.id, "role", v)} />
-                    </td>
-                    <td className="px-5 py-3">
-                      <Select value={u.plan} options={PLANS} onChange={(v) => update(u.id, "plan", v)} />
-                    </td>
-                    <td className="px-5 py-3">
-                      <button
-                        disabled={self}
-                        onClick={() => update(u.id, "status", u.status === "active" ? "suspended" : "active")}
-                        className={`rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 ${
-                          u.status === "active" ? "bg-pine-100 text-pine hover:bg-pine-100/70" : "bg-clay-100 text-clay-600 hover:bg-clay-100/70"
-                        }`}
-                      >
-                        {u.status === "active" ? "Active" : "Suspended"}
-                      </button>
-                    </td>
-                    <td className="px-5 py-3 text-ink-500">{u.nProjects}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <form className="mt-5 grid flex-1 gap-3" onSubmit={(e) => { e.preventDefault(); save(Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""))); }}>
+        {fields.map((f) => (
+          <div key={f.name}>
+            <label className="label flex items-center gap-1.5">
+              {f.secret && <LockIcon width="11" height="11" />} {f.label}
+              {f.source === "env" && <span className="normal-case tracking-normal text-ink-400">(from .env)</span>}
+            </label>
+            <input
+              className="input font-mono text-[13px]"
+              type={f.secret ? "password" : "text"}
+              autoComplete="off"
+              spellCheck="false"
+              value={values[f.name] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+              placeholder={f.secret ? (f.set ? `Saved ${f.masked}  (type to replace)` : "Paste secret") : (f.value || f.placeholder || "Paste value")}
+            />
+          </div>
+        ))}
+        {redirectUrl && (
+          <div>
+            <p className="label">{group.redirectLabel || "Redirect URI (paste into the developer console)"}</p>
+            <CopyField value={redirectUrl} />
+          </div>
+        )}
+        <p className="text-xs leading-relaxed text-ink-400">{group.steps}</p>
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
+          <button className="btn-primary px-5 py-2.5 text-sm" disabled={busy || !dirty}>{busy && <Spinner width="16" height="16" />} Save</button>
+          <a href={group.console} target="_blank" rel="noreferrer" className="btn-ghost">Open console <ExternalIcon width="14" height="14" /></a>
+          {fields.some((f) => f.source === "saved") && (
+            <button type="button" className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta" disabled={busy}
+              onClick={() => window.confirm(`Remove the saved ${group.title} keys?`) && save(Object.fromEntries(fields.map((f) => [f.name, ""])))}>
+              Remove keys
+            </button>
+          )}
         </div>
-      )}
+        {msg && <p className={`text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
+      </form>
+    </div>
+  );
+}
+
+function Platforms() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    authApi.admin.settings().then(setData).catch((e) => setError(e.message));
+  }, []);
+  if (error) return <p className="text-magenta">{error}</p>;
+  if (!data) return <div className="grid place-items-center py-20 text-clay"><Spinner width="26" height="26" /></div>;
+  return (
+    <div>
+      <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">
+        <LockIcon width="18" height="18" className="mt-0.5 shrink-0 text-clay" />
+        <p>These are <b>your</b> developer app keys. Users never see them; they just click <b>Connect</b>. Keys are encrypted in the database (AES-256-GCM) and secrets are never sent back to the browser.</p>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        {GROUPS.map((g) => (
+          <PlatformCard key={g.id} group={g} settings={data.settings} redirectUrl={g.redirect ? data.redirects[g.redirect] : null}
+            onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ shell
+export default function AdminView({ params, basePath = "/admin" }) {
+  const { user, isSuperAdmin } = useAuth();
+  const tabs = useMemo(() => [
+    ["overview", "Overview"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
+  ], [isSuperAdmin]);
+  const requested = params?.get("tab");
+  const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
+  if (!user) return null;
+
+  return (
+    <div className="wrap pb-20 pt-6 sm:pt-8">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="kicker">{ROLE_LABEL[user.role]}</p>
+          <h1 className="page-title mt-1">Admin portal</h1>
+        </div>
+      </div>
+      <div className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+        {tabs.map(([k, label]) => (
+          <a key={k} href={`#${basePath}?tab=${k}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === k ? "border-clay text-ink" : "border-transparent text-ink-400 hover:text-ink"}`}>
+            {label}
+          </a>
+        ))}
+      </div>
+      {tab === "overview" && <Overview />}
+      {tab === "users" && <Users me={user} />}
+      {tab === "platforms" && isSuperAdmin && <Platforms />}
     </div>
   );
 }

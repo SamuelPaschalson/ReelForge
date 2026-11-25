@@ -1,61 +1,157 @@
-// In-memory project/job store.
-//
-// The filesystem (engine `out/<project>/`) is the source of truth for artifacts;
-// this store tracks live job status + parsed progress so the UI can poll. A
-// MySQL-backed store can implement the same small interface later (schema in
-// db/schema.sql) without touching the routes.
+// Project store: in-memory for speed, persisted to <project>/job.json so history
+// survives restarts with zero setup (MySQL in db.js is an optional mirror).
+// Emits "change" (project) events that drive the live SSE views.
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
 
-const projects = new Map();
+import { PROJECTS_DIR } from "./paths.js";
+import { STAGES } from "./progress.js";
+import { readJson, writeJsonAtomic } from "./fsutil.js";
 
-export const STAGES = ["ingest", "transcribe", "analyze", "select", "render"];
+export { STAGES };
+const LOG_MAX = 120;
+const ACTIVE = new Set(["queued", "running"]);
 
-export function createProject({ id, source, options, userId = null }) {
-  const project = {
-    id,
-    userId,
-    source, // { kind: 'upload'|'url', name, input }
-    options,
-    status: "queued", // queued | running | done | error
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    stages: Object.fromEntries(STAGES.map((s) => [s, "pending"])), // pending|running|done
-    message: "",
-    clips: [],
-    error: null,
-  };
-  projects.set(id, project);
-  return project;
-}
-
-export function getProject(id) {
-  return projects.get(id);
-}
-
-export function removeProject(id) {
-  projects.delete(id);
-}
-
-export function listProjects() {
-  return [...projects.values()].sort((a, b) => b.createdAt - a.createdAt);
-}
-
-export function updateProject(id, patch) {
-  const p = projects.get(id);
-  if (!p) return;
-  Object.assign(p, patch, { updatedAt: Date.now() });
-  return p;
-}
-
-export function markStage(id, stage, state) {
-  const p = projects.get(id);
-  if (!p || !(stage in p.stages)) return;
-  // Mark everything before this stage done when a later stage starts.
-  if (state === "running") {
-    const idx = STAGES.indexOf(stage);
-    for (let i = 0; i < idx; i++) {
-      if (p.stages[STAGES[i]] !== "done") p.stages[STAGES[i]] = "done";
-    }
+class ProjectStore extends EventEmitter {
+  constructor() {
+    super();
+    this.setMaxListeners(500); // one listener per open SSE stream
+    this.projects = new Map();
+    this.timers = new Map();
   }
-  p.stages[stage] = state;
-  p.updatedAt = Date.now();
+
+  jobFile(id) {
+    return path.join(PROJECTS_DIR, id, "job.json");
+  }
+
+  // Rebuild state from disk. Jobs that were queued/running when the server died
+  // are marked "interrupted" (retryable, the engine resumes from its cache).
+  loadFromDisk() {
+    if (!fs.existsSync(PROJECTS_DIR)) return 0;
+    let n = 0;
+    for (const id of fs.readdirSync(PROJECTS_DIR)) {
+      const p = readJson(this.jobFile(id));
+      if (!p || p.id !== id) continue;
+      if (ACTIVE.has(p.status)) {
+        p.status = "error";
+        p.interrupted = true;
+        p.error = "Interrupted by a server restart. Press Retry to resume.";
+        p.message = "";
+      }
+      this.projects.set(id, p);
+      n += 1;
+    }
+    return n;
+  }
+
+  create({ id, ownerId = null, source, options, idempotencyKey = null }) {
+    const now = Date.now();
+    const project = {
+      id,
+      ownerId,
+      source, // { kind: 'upload'|'url', name, input }
+      options,
+      status: "queued", // queued | running | done | error | canceled
+      job: "run",       // run | rerender
+      createdAt: now,
+      updatedAt: now,
+      startedAt: null,
+      finishedAt: null,
+      stages: Object.fromEntries(STAGES.map((s) => [s, "pending"])),
+      progress: 0,
+      message: "Waiting for a free worker…",
+      totalClips: null,
+      clips: [],
+      nFailed: 0,
+      llmUsed: false,
+      error: null,
+      errorDetail: null,
+      log: [],
+      idempotencyKey,
+    };
+    this.projects.set(id, project);
+    this.persist(project, true);
+    this.emit("change", project);
+    return project;
+  }
+
+  get(id) {
+    return this.projects.get(id);
+  }
+
+  list() {
+    return [...this.projects.values()].sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  update(id, patch, { immediate = false } = {}) {
+    const p = this.projects.get(id);
+    if (!p) return null;
+    Object.assign(p, patch, { updatedAt: Date.now() });
+    this.persist(p, immediate || "status" in patch);
+    this.emit("change", p);
+    return p;
+  }
+
+  addLog(id, msg) {
+    const p = this.projects.get(id);
+    if (!p || !msg) return;
+    const last = p.log[p.log.length - 1];
+    if (last && last.msg === msg) return;
+    p.log.push({ t: Date.now(), msg });
+    if (p.log.length > LOG_MAX) p.log.splice(0, p.log.length - LOG_MAX);
+  }
+
+  markStage(id, stage, state) {
+    const p = this.projects.get(id);
+    if (!p || !(stage in p.stages)) return;
+    if (state === "running") {
+      const idx = STAGES.indexOf(stage);
+      for (let i = 0; i < idx; i++) p.stages[STAGES[i]] = "done";
+    }
+    p.stages[stage] = state;
+  }
+
+  resetForRun(id, job = "run") {
+    const p = this.projects.get(id);
+    if (!p) return null;
+    const stages = Object.fromEntries(
+      STAGES.map((s) => [s, job === "rerender" && s !== "render" ? "done" : "pending"]),
+    );
+    return this.update(id, {
+      status: "queued", job, stages, progress: job === "rerender" ? 72 : 0,
+      message: "Waiting for a free worker…", error: null, errorDetail: null,
+      interrupted: false, finishedAt: null, totalClips: null,
+    }, { immediate: true });
+  }
+
+  remove(id) {
+    clearTimeout(this.timers.get(id));
+    this.timers.delete(id);
+    const p = this.projects.get(id);
+    this.projects.delete(id);
+    if (p) this.emit("removed", p);
+  }
+
+  // Debounced persistence: progress lines arrive many times a second.
+  persist(p, immediate = false) {
+    const write = () => {
+      this.timers.delete(p.id);
+      if (!this.projects.has(p.id)) return;
+      try {
+        writeJsonAtomic(this.jobFile(p.id), p);
+      } catch (e) {
+        console.warn(`[store] persist ${p.id} failed: ${e.message}`);
+      }
+    };
+    clearTimeout(this.timers.get(p.id));
+    if (immediate) write();
+    else this.timers.set(p.id, setTimeout(write, 500));
+  }
+
+  flushAll() {
+    for (const p of this.projects.values()) this.persist(p, true);
+  }
 }
+
+export const store = new ProjectStore();

@@ -1,9 +1,10 @@
 # Core Clip Engine dependencies.
 
 faster-whisper>=1.1.0     # local CPU transcription (CTranslate2, no Torch)
-yt-dlp>=2024.8.0          # URL ingestion
+numpy>=1.26               # audio + frame buffers
+yt-dlp>=2025.1.0          # URL ingestion (keep current: sites change often)
 pydantic>=2.6             # typed stage contracts
 typer>=0.12               # CLI
-opencv-python>=4.10       # reframe crop + face detection (OpenCV 5 uses YuNet)
+opencv-python>=4.10       # reframe face detection (YuNet DNN / Haar) + QA frame checks
 scenedetect>=0.6.4        # scene-change detection (video sources)
-anthropic>=0.40           # optional: LLM clip scoring (only used when a key is set)
+anthropic>=0.75           # optional: LLM clip scoring (structured outputs); only used with a key

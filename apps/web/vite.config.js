@@ -7,7 +7,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://localhost:3001",
+        // 127.0.0.1, not "localhost": the API binds IPv4 only, and on Windows
+        // "localhost" tries IPv6 (::1) first, causing refused-connection spam.
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
       },
     },

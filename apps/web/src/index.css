@@ -6,41 +6,60 @@
   html,
   body,
   #root {
-    height: 100%;
+    min-height: 100%;
   }
   html {
     scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Kill horizontal overflow: decorative glows/offscreen elements on the
+     landing page could push the page a few px wider than the viewport, adding
+     a stray scrollbar / right-side gap. `clip` on body/#root (never <html>) so
+     sticky headers and vertical scrolling stay intact. */
+  body,
+  #root {
+    overflow-x: clip;
+    max-width: 100%;
   }
   section[id] {
     scroll-margin-top: 5rem;
   }
   body {
-    @apply bg-cream text-ink font-sans antialiased;
-    /* faint warm grain of light, not a gradient slab */
+    @apply bg-cream font-sans text-ink antialiased;
+    font-feature-settings: "ss01", "cv11";
     background-image:
-      radial-gradient(1100px 520px at 72% -5%, rgba(203, 85, 41, 0.06), transparent 60%),
-      radial-gradient(900px 480px at 10% 0%, rgba(31, 77, 58, 0.05), transparent 55%);
+      radial-gradient(1200px 560px at 85% -10%, rgba(108, 71, 255, 0.08), transparent 60%),
+      radial-gradient(900px 500px at 0% 0%, rgba(255, 45, 122, 0.05), transparent 55%);
+    background-attachment: fixed;
   }
   ::selection {
-    background: rgba(203, 85, 41, 0.18);
+    background: rgba(108, 71, 255, 0.22);
   }
-  h1, h2, h3 {
-    @apply font-display tracking-[-0.01em];
-    font-optical-sizing: auto;
+  h1, h2, h3, h4 {
+    @apply font-display tracking-[-0.02em];
+  }
+  /* Keyboard focus ring for buttons and links. Text fields draw their own
+     (softer) focus state, so they never get a second box inside them. */
+  a:focus-visible, button:focus-visible, summary:focus-visible, [role="button"]:focus-visible, [tabindex]:focus-visible {
+    @apply outline-none ring-2 ring-clay/60 ring-offset-2 ring-offset-transparent;
+  }
+  input:focus, input:focus-visible, textarea:focus, textarea:focus-visible, select:focus-visible {
+    outline: none;
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: #d9cfbd transparent;
+    scrollbar-color: #cfc8ea transparent;
   }
-  *::-webkit-scrollbar { width: 11px; height: 11px; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
   *::-webkit-scrollbar-thumb {
-    background: #ddd2bf; border-radius: 999px;
+    background: #d6d0ee; border-radius: 999px;
     border: 3px solid transparent; background-clip: content-box;
   }
 }
 
 @layer components {
-  .wrap { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; }
+  /* Full-width page container with generous, responsive gutters. */
+  .wrap { @apply mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-10 2xl:px-14; }
 
   /* Frosted glass everywhere — cards read as light panels over the warm canvas. */
   .card {
@@ -55,41 +74,149 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-clay px-6 py-3
-      font-medium text-white shadow-clay transition-all duration-200
-      hover:-translate-y-0.5 hover:bg-clay-600 active:translate-y-0
-      disabled:translate-y-0 disabled:opacity-50 disabled:shadow-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-semibold text-white
+      shadow-clay transition-all duration-200 hover:brightness-110 active:translate-y-0
+      disabled:translate-y-0 disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100;
+    background-image: linear-gradient(135deg, #8466FF 0%, #6C47FF 45%, #5A34F0 100%);
   }
+  .btn-accent {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-semibold text-white
+      transition-all duration-200 hover:brightness-110;
+    background-image: linear-gradient(120deg, #FF2D7A 0%, #FF5A3C 55%, #FFA41B 100%);
+    box-shadow: 0 14px 32px -12px rgba(255, 45, 122, 0.55);
+  }
+  .btn-accent:hover { box-shadow: 0 18px 40px -12px rgba(255, 45, 122, 0.75); }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 18px 38px -12px rgba(108, 71, 255, 0.7); }
   .btn-dark {
     @apply inline-flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3
-      font-medium text-cream-50 transition hover:-translate-y-0.5 hover:bg-ink-700;
+      font-semibold text-cream-50 transition hover:bg-ink-700;
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 rounded-full border border-line
-      bg-paper px-5 py-2.5 text-sm font-medium text-ink transition
-      hover:border-ink-400/50 hover:shadow-soft;
+      bg-paper px-4 py-2.5 text-sm font-semibold text-ink transition
+      hover:border-clay/40 hover:text-clay-600 hover:shadow-soft disabled:opacity-50;
   }
   .eyebrow {
     @apply inline-flex items-center gap-2 rounded-full border border-line bg-paper
-      px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-pine;
+      px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-clay-600;
   }
   .chip {
-    @apply rounded-full border px-3.5 py-1.5 text-sm font-medium transition;
+    @apply rounded-full border px-3.5 py-1.5 text-sm font-semibold transition;
   }
   .input {
     @apply w-full rounded-xl border border-line bg-cream-50 px-4 py-2.5 text-sm text-ink
       placeholder:text-ink-400 transition focus:border-clay-300 focus:outline-none;
   }
   .chip-on { @apply border-clay bg-clay-100 text-clay-600; }
-  .chip-off { @apply border-line bg-cream-50 text-ink-500 hover:border-ink-400/40 hover:text-ink; }
+  .chip-off { @apply border-line bg-paper text-ink-500 hover:border-clay/40 hover:text-ink; }
 
-  .link-underline {
-    @apply relative text-ink-600 transition hover:text-ink;
-  }
   .skeleton { @apply relative overflow-hidden bg-cream-200; }
   .skeleton::after {
     content: ""; @apply absolute inset-0 animate-shimmer;
     background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
     transform: translateX(-100%);
   }
+
+  .progress-track { @apply relative h-3 w-full overflow-hidden rounded-full bg-cream-200; }
+  .progress-fill {
+    @apply absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ease-out;
+    background-image:
+      linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 50%,
+        rgba(255,255,255,0.2) 50%, rgba(255,255,255,0.2) 75%, transparent 75%, transparent),
+      linear-gradient(90deg, #6C47FF, #B04BFF 55%, #FF2D7A);
+    background-size: 28px 28px, 100% 100%;
+  }
+  .input {
+    @apply w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink
+      placeholder:text-ink-400 transition focus:border-clay/60 focus:outline-none focus:ring-4 focus:ring-clay/10;
+  }
+  .label { @apply mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-ink-600; }
+  .badge { @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold; }
+  .nav-link { @apply rounded-full px-3.5 py-2 text-sm font-semibold text-ink-500 transition hover:bg-cream-100 hover:text-ink; }
+  .nav-link-on { @apply bg-clay-100 text-clay-600 hover:bg-clay-100 hover:text-clay-600; }
+  .page-title { @apply font-display text-3xl font-bold tracking-tight sm:text-4xl; }
 }
+
+/* ---------------------------------------------------------------- landing */
+@layer components {
+  .landing-dark { @apply bg-night text-cream-50; }
+  .h-hero { @apply text-balance font-hero font-extrabold tracking-[-0.04em]; }
+  .h-section { @apply text-balance font-hero text-[2rem] font-bold leading-[1.08] tracking-[-0.035em] sm:text-5xl xl:text-[3.4rem]; }
+  .kicker { @apply text-xs font-bold uppercase tracking-[0.2em] text-clay; }
+  .kicker-dark { @apply text-xs font-bold uppercase tracking-[0.2em] text-lavender; }
+  .glass { @apply rounded-xl2 border border-white/10 bg-white/[0.04] backdrop-blur-md; }
+  .btn-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5
+      px-6 py-3 font-semibold text-cream-50 transition hover:border-white/30 hover:bg-white/10;
+  }
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(100deg, #FF2D7A 0%, #FF5A3C 45%, #FFA41B 100%);
+  }
+  .text-gradient-violet {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(100deg, #C9C2FF 0%, #8466FF 60%, #FF2D7A 100%);
+  }
+  .grid-fade {
+    background-image:
+      linear-gradient(rgba(201,194,255,0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(201,194,255,0.06) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, black 30%, transparent 75%);
+  }
+  .nav-link-dark { @apply rounded-full px-3.5 py-2 text-sm font-semibold text-cream-100/70 transition hover:bg-white/5 hover:text-cream-50; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* ---------------------------------------------------------------- 404 page */
+@keyframes nf-sweep {
+  0% { left: 0%; }
+  55% { left: var(--stop); }
+  62% { left: calc(var(--stop) + 1.5%); }
+  70%, 100% { left: var(--stop); }
+}
+@keyframes nf-spin { to { transform: rotate(360deg); } }
+@keyframes nf-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.2; } }
+@keyframes nf-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 45, 122, 0); background-color: rgba(255, 45, 122, 0.06); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 45, 122, 0.12); background-color: rgba(255, 45, 122, 0.14); }
+}
+@keyframes nf-drop {
+  0% { opacity: 0; transform: translateY(-0.25em) scale(0.96); }
+  60% { opacity: 1; transform: translateY(0.03em); }
+  100% { opacity: 1; transform: none; }
+}
+.nf-playhead { left: var(--stop); animation: nf-sweep 2.6s cubic-bezier(0.65, 0, 0.35, 1) 0.4s both; }
+.nf-ring { animation: nf-spin 6s linear infinite; }
+.nf-rec { animation: nf-blink 1.2s steps(1) infinite; }
+.nf-gap {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 45, 122, 0.16) 0 6px, transparent 6px 12px);
+  animation: nf-pulse 1.8s ease-in-out 3s infinite;
+}
+.nf-digit { display: inline-block; animation: nf-drop 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* ---------------------------------------------------------------- player volume slider */
+.rf-range {
+  -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(90deg, #fff var(--fill, 100%), rgba(255, 255, 255, 0.25) var(--fill, 100%));
+}
+.rf-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 3px rgba(255, 45, 122, 0.4); }
+.rf-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 0 0 3px rgba(255, 45, 122, 0.4); }
+.rf-range:focus { outline: none; }
+
+/* ---------------------------------------------------------------- loading sheen */
+@keyframes sheen { 0% { transform: translateX(0); } 100% { transform: translateX(400%); } }
+
+/* ---------------------------------------------------------------- cursor spotlight (cards) */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  opacity: 0; transition: opacity 0.35s ease;
+  background: radial-gradient(460px circle at var(--mx, 50%) var(--my, 50%), rgba(108, 71, 255, 0.13), transparent 45%);
+}
+.spotlight-dark::after { background: radial-gradient(460px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.09), transparent 45%); }
+.spotlight:hover::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .spotlight::after { display: none; } }

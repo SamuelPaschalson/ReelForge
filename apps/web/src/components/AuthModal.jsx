@@ -1,95 +1,103 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../auth/AuthContext.jsx";
-import { XIcon, Spinner, GoogleIcon } from "./Icons.jsx";
+import { closeGate, login, signup, useAuth, useGate } from "../auth.js";
+import { GoogleG } from "./PlatformIcon.jsx";
+import { ArrowRight, CheckIcon, Spinner, XIcon } from "./Icons.jsx";
 
-export default function AuthModal({ onClose }) {
-  const { login, signup, oauth } = useAuth();
-  const [mode, setMode] = useState("login");
+// The "create a free account to continue" moment. Opened by requireAccount()
+// when a guest tries to download, publish, or make more projects. On success
+// the guest's projects move into the account and the original action resumes.
+export default function AuthModal() {
+  const reason = useGate();
+  const { google } = useAuth();
+  const [mode, setMode] = useState("signup");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
+    if (!reason) return undefined;
+    setError(null);
+    const onKey = (e) => e.key === "Escape" && closeGate(null);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [reason]);
+
+  if (!reason) return null;
 
   async function submit(e) {
     e.preventDefault();
-    setErr(null);
     setBusy(true);
+    setError(null);
     try {
-      if (mode === "login") await login({ email, password });
-      else await signup({ email, password, name });
-      onClose();
-    } catch (e2) {
-      setErr(e2.message);
+      const user = mode === "signup" ? await signup(name, email, password) : await login(email, password);
+      setPassword("");
+      closeGate(user);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setBusy(false);
     }
   }
 
+  const here = window.location.hash.replace(/^#/, "") || "/projects";
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-md overflow-hidden rounded-xl2 border border-line bg-paper shadow-lift animate-fade-up" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold">{mode === "login" ? "Welcome back" : "Create your account"}</h2>
-          <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full text-ink-400 transition hover:bg-cream-100 hover:text-ink">
-            <XIcon width="18" height="18" />
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-night/70 p-4 backdrop-blur-sm" onClick={() => closeGate(null)}>
+      <div className="relative w-full max-w-md animate-pop-in overflow-hidden rounded-[1.6rem] bg-paper shadow-lift" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="relative overflow-hidden bg-night px-7 pb-6 pt-7 text-cream-50">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,45,122,0.35),transparent)]" />
+          <button onClick={() => closeGate(null)} aria-label="Close" className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-cream-100/70 hover:bg-white/10 hover:text-white">
+            <XIcon width="16" height="16" />
           </button>
+          <img src="/brand/logo-light.png" alt="ReelForge" className="h-7 w-auto" />
+          <h2 className="relative mt-5 font-display text-2xl font-bold leading-snug">{reason}</h2>
+          <ul className="relative mt-4 space-y-1.5 text-sm text-cream-100/75">
+            {["Free forever plan, no card needed", "Your projects and clips come with you", "Download, publish and schedule everywhere"].map((t) => (
+              <li key={t} className="flex items-center gap-2"><CheckIcon width="14" height="14" className="text-honey" /> {t}</li>
+            ))}
+          </ul>
         </div>
 
-        <form onSubmit={submit} className="space-y-4 px-6 py-6">
-          {oauth && (
+        <div className="px-7 pb-7 pt-6">
+          {google && (
             <>
-              <a href="/api/auth/google" className="btn-ghost w-full justify-center py-3">
-                <GoogleIcon /> Continue with Google
+              <a href={`/api/auth/google?next=${encodeURIComponent(here)}`}
+                className="flex w-full items-center justify-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 font-semibold text-ink shadow-soft transition">
+                <GoogleG size={20} /> Continue with Google
               </a>
-              <div className="flex items-center gap-3 text-xs text-ink-400">
+              <div className="my-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-ink-400">
                 <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
               </div>
             </>
           )}
-
-          {mode === "signup" && (
-            <Input label="Name" value={name} onChange={setName} type="text" placeholder="Your name" />
-          )}
-          <Input label="Email" value={email} onChange={setEmail} type="email" placeholder="you@example.com" required />
-          <Input label="Password" value={password} onChange={setPassword} type="password" placeholder="At least 8 characters" required />
-
-          {err && <p className="rounded-xl border border-clay/30 bg-clay-100 px-4 py-2.5 text-sm text-clay-600">{err}</p>}
-
-          <button type="submit" disabled={busy} className="btn-primary w-full">
-            {busy ? <Spinner width="18" height="18" /> : mode === "login" ? "Sign in" : "Create account"}
-          </button>
-
-          <p className="text-center text-sm text-ink-500">
-            {mode === "login" ? "New to ReelForge? " : "Already have an account? "}
-            <button type="button" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setErr(null); }} className="font-medium text-clay hover:underline">
-              {mode === "login" ? "Create one" : "Sign in"}
+          <form onSubmit={submit} className="space-y-3" noValidate>
+            {mode === "signup" && (
+              <input className="input py-3" autoComplete="name" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} />
+            )}
+            <input className="input py-3" type="email" autoComplete="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className="input py-3" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              placeholder={mode === "signup" ? "Password (8+ characters)" : "Password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+            {error && <p role="alert" className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2.5 text-sm text-magenta">{error}</p>}
+            <button className="btn-primary w-full py-3.5 text-[15px]" disabled={busy}>
+              {busy && <Spinner width="18" height="18" />}
+              {mode === "signup" ? "Create free account" : "Log in"} {!busy && <ArrowRight width="18" height="18" />}
+            </button>
+          </form>
+          <p className="mt-4 text-center text-sm text-ink-500">
+            {mode === "signup" ? "Already have an account?" : "New here?"}{" "}
+            <button type="button" className="font-semibold text-clay hover:text-clay-600" onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setError(null); }}>
+              {mode === "signup" ? "Log in" : "Create an account"}
             </button>
           </p>
-        </form>
+          {mode === "signup" && (
+            <p className="mt-3 text-center text-xs leading-relaxed text-ink-400">
+              By continuing you agree to our <a href="#/terms" onClick={() => closeGate()} className="font-semibold text-ink-600 underline underline-offset-2">Terms</a> and <a href="#/privacy" onClick={() => closeGate()} className="font-semibold text-ink-600 underline underline-offset-2">Privacy Policy</a>.
+            </p>
+          )}
+        </div>
       </div>
     </div>
-  );
-}
-
-function Input({ label, value, onChange, type, placeholder, required }) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-400">{label}</span>
-      <input
-        type={type}
-        value={value}
-        required={required}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-xl border border-line bg-cream-50 px-4 py-3 text-sm text-ink placeholder:text-ink-400 transition focus:border-clay-300 focus:outline-none"
-      />
-    </label>
   );
 }

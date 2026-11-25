@@ -25,6 +25,7 @@ class SourceMedia(BaseModel):
     has_audio: bool = False
     source_kind: Literal["upload", "url"] = "upload"
     source_url: Optional[str] = None
+    title: Optional[str] = None
 
 
 class Word(BaseModel):
@@ -52,8 +53,10 @@ class Analysis(BaseModel):
     model: Optional[str] = None
     words: list[Word] = Field(default_factory=list)
     sentences: list[Sentence] = Field(default_factory=list)
-    speech_segments: list[SpeechSegment] = Field(default_factory=list)  # Silero VAD (later)
-    scene_cuts: list[float] = Field(default_factory=list)               # PySceneDetect (later)
+    speech_segments: list[SpeechSegment] = Field(default_factory=list)  # Silero VAD
+    scene_cuts: list[float] = Field(default_factory=list)               # PySceneDetect
+    # True once stage 3 ran (even if it found nothing) so resume never repeats it.
+    analyzed: bool = False
 
 
 # --------------------------------------------------------------------------
@@ -64,6 +67,7 @@ class HeuristicScore(BaseModel):
     sentence_complete: float = 0.0
     speech_density: float = 0.0
     hook: float = 0.0
+    boundary: float = 0.0
     total: float = 0.0
 
 
@@ -90,13 +94,21 @@ class ClipCandidate(BaseModel):
     transcript: str = ""
     scores: ClipScores = Field(default_factory=ClipScores)
     suggested_title: Optional[str] = None
+    description: Optional[str] = None
+    hashtags: list[str] = Field(default_factory=list)
     selected: bool = False
+    filler: bool = False   # extra pick added because the user asked for more clips
+    part_index: Optional[int] = None   # "split into parts" mode: 1-based part number
+    part_total: Optional[int] = None
 
 
 # --------------------------------------------------------------------------
 # Edit plan (non-destructive) + render output
 # --------------------------------------------------------------------------
 class CropKeyframe(BaseModel):
+    """Crop window at clip-local time `t`. Between keyframes the window moves
+    linearly; two keyframes ~1 frame apart encode a hard cut."""
+
     t: float
     x: int
     y: int
@@ -105,8 +117,8 @@ class CropKeyframe(BaseModel):
 
 
 class Panel(BaseModel):
-    """One face panel: a source crop rect placed at a destination rect in the
-    output. Multiple panels compose a multi-speaker split layout."""
+    """One speaker panel of a split layout: a source rect (s*) scaled into a
+    destination rect (d*) of the output canvas."""
 
     sx: int
     sy: int
@@ -123,6 +135,25 @@ class AudioPlan(BaseModel):
     denoise: bool = False
 
 
+class EffectsPlan(BaseModel):
+    """Render-time effects. All deterministic; burned in by FFmpeg/libass."""
+
+    hook_title: Optional[str] = None      # big title card over the first seconds
+    hook_title_s: float = 2.8
+    progress_bar: bool = False            # retention bar along the bottom edge
+    progress_color: str = "0xFF2D7A"      # bar / waveform colour (FFmpeg 0xRRGGBB)
+    fade_out: bool = True                 # soft video + audio fade at the end (no abrupt cut)
+    watermark: Optional[str] = None       # text mark, e.g. "@handle"
+    watermark_image: Optional[str] = None # logo image path (ReelForge's or the user's)
+    watermark_position: str = "smart"     # smart | tl | tr | bl | br
+    watermark_motion: str = "static"      # static | hop (moves corner every N s: hard to crop)
+    watermark_every: float = 6.0
+    watermark_opacity: float = 0.8
+    captions: bool = True                 # burn captions in (off: clean video + .srt)
+    sfx: str = "off"                      # off | subtle | punchy (synthesised sound effects)
+    sfx_events: list[tuple[float, str]] = Field(default_factory=list)  # filled after captions
+
+
 class EditPlan(BaseModel):
     """The non-destructive record. Re-rendering reads this; the original is
     never modified. See docs/SPEC.md Sections 4 and 6."""
@@ -133,22 +164,37 @@ class EditPlan(BaseModel):
     aspect: str = "9:16"
     out_w: int = 1080
     out_h: int = 1920
+    # crop  = face-tracked crop window (crop_keyframes)
+    # fit   = whole frame letterboxed over a blurred copy of itself
+    # audio = audio-only source: branded background + captions (audiogram)
+    # split = two or three speakers stacked (panels), during split_ranges;
+    #         the tracked crop (crop_keyframes) covers the rest of the clip
+    layout: Literal["crop", "fit", "audio", "split"] = "crop"
     crop_keyframes: list[CropKeyframe] = Field(default_factory=list)
-    panels: list[Panel] = Field(default_factory=list)  # multi-speaker layout
+    panels: list[Panel] = Field(default_factory=list)
+    split_ranges: list[tuple[float, float]] = Field(default_factory=list)  # clip-local seconds
     caption_style_id: str = "bold_center"
+    strip_metadata: bool = True   # drop the source's metadata (device, location, dates, tags)
     audio: AudioPlan = Field(default_factory=AudioPlan)
+    effects: EffectsPlan = Field(default_factory=EffectsPlan)
 
     model_config = {"populate_by_name": True}
+
+    @property
+    def duration(self) -> float:
+        return max(0.0, self.out - self.in_)
 
 
 class QAReport(BaseModel):
     passed: bool = False
     not_black: Optional[bool] = None
     has_audio: Optional[bool] = None
+    audio_level_db: Optional[float] = None
     duration_ok: Optional[bool] = None
     captions_fit: Optional[bool] = None
     playable: Optional[bool] = None
-    reasons: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)    # blocking failures
+    warnings: list[str] = Field(default_factory=list)   # shipped, but flagged
 
 
 class ClipOutput(BaseModel):
@@ -157,12 +203,23 @@ class ClipOutput(BaseModel):
     srt_path: Optional[str] = None
     thumb: Optional[str] = None
     title: Optional[str] = None
+    description: Optional[str] = None
+    hashtags: list[str] = Field(default_factory=list)
+    transcript: Optional[str] = None
+    reason: Optional[str] = None
     start: Optional[float] = None
     end: Optional[float] = None
     score: Optional[float] = None
     aspect: str = "9:16"
+    layout: Optional[str] = None
+    caption_style_id: Optional[str] = None
+    caption_lang: Optional[str] = None
+    filler: bool = False
+    part_index: Optional[int] = None
+    part_total: Optional[int] = None
     status: Literal["planned", "rendering", "qa", "ready", "failed"] = "planned"
     qa: Optional[QAReport] = None
+    error: Optional[str] = None
 
 
 # --------------------------------------------------------------------------
@@ -180,4 +237,7 @@ class Manifest(BaseModel):
     n_sentences: int = 0
     n_candidates: int = 0
     n_selected: int = 0
+    llm_used: bool = False
+    n_requested: int = 0
+    complete: bool = False   # False while clips are still rendering
     clips: list[ClipOutput] = Field(default_factory=list)
