@@ -11,6 +11,13 @@ const fmt = (s) => {
   return `${m}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 };
 
+// Hear a sound from the bank (the same files the render uses).
+export function playSound(kind) {
+  const one = (k, delay = 0) => setTimeout(() => { const a = new Audio(`/sfx/${k}.flac`); a.volume = 0.8; a.play().catch(() => {}); }, delay);
+  if (kind === "intensify") { one("riser"); one("boom", 1150); } else one(kind);
+}
+const SOUND_DOT = { intensify: "bg-magenta", boom: "bg-clay", bass: "bg-clay", impact: "bg-clay", riser: "bg-honey" };
+
 function Nudge({ onClick, children, label }) {
   return (
     <button type="button" onClick={onClick} aria-label={label}
@@ -29,6 +36,10 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
   const [editing, setEditing] = useState(null); // word ms being edited
   const [busy, setBusy] = useState(false);
   const [playhead, setPlayhead] = useState(0);
+  const [sounds, setSounds] = useState([]);
+  const [soundsDirty, setSoundsDirty] = useState(false);
+  const [soundsAuto, setSoundsAuto] = useState(false); // "back to automatic" chosen
+  const [addKind, setAddKind] = useState("boom");
   const videoRef = useRef(null);
   const barRef = useRef(null);
   const drag = useRef(null);
@@ -37,7 +48,10 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
     setData(null);
     setError(null);
     api.clipEditor(projectId, clip.id)
-      .then((d) => { setData(d); setStart(d.start); setEnd(d.end); setOver(d.overrides || {}); })
+      .then((d) => {
+        setData(d); setStart(d.start); setEnd(d.end); setOver(d.overrides || {});
+        setSounds(d.sounds || []); setSoundsDirty(false); setSoundsAuto(false);
+      })
       .catch((e) => setError(e.message));
   }, [projectId, clip.id]);
 
@@ -55,7 +69,8 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
 
   const words = useMemo(() => (data?.words || []).filter((w) => w.end > start && w.start < end), [data, start, end]);
   const changed = data && (Math.abs(start - data.start) > 0.01 || Math.abs(end - data.end) > 0.01 ||
-    JSON.stringify(over) !== JSON.stringify(data.overrides || {}));
+    JSON.stringify(over) !== JSON.stringify(data.overrides || {}) || soundsDirty);
+  const setSoundList = (fn) => { setSounds((list) => fn(list).sort((a, b) => a.t - b.t)); setSoundsDirty(true); setSoundsAuto(false); };
 
   if (error) return <p className="rounded-xl border border-magenta/30 bg-magenta-100 p-3 text-sm text-magenta">{error}</p>;
   if (!data) return <div className="grid place-items-center py-12 text-clay"><Spinner width="22" height="22" /></div>;
@@ -88,7 +103,10 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
     setBusy(true);
     setError(null);
     try {
-      await api.editClip(projectId, clip.id, reset ? { reset: true } : { start, end, words: over });
+      await api.editClip(projectId, clip.id, reset ? { reset: true } : {
+        start, end, words: over,
+        ...(soundsDirty ? { sounds: soundsAuto ? null : sounds } : {}),
+      });
       onSaved?.();
     } catch (e) {
       setError(e.message);
@@ -117,6 +135,10 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
           ))}
           <span className="absolute inset-y-0 rounded-lg bg-clay/15 ring-2 ring-clay" style={{ left: pct(start), width: `calc(${pct(end)} - ${pct(start)})` }} />
           <span className="pointer-events-none absolute inset-y-0 w-[2px] bg-magenta" style={{ left: pct(Math.min(Math.max(playhead, data.from), data.to)) }} />
+          {sounds.filter((x) => x.t >= data.from && x.t <= data.to).map((x, i) => (
+            <span key={`${x.t}-${i}`} title={x.kind} className={`pointer-events-none absolute bottom-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full ring-2 ring-white ${SOUND_DOT[x.kind] || "bg-ink-500"}`}
+              style={{ left: pct(x.t) }} />
+          ))}
           {[["start", start], ["end", end]].map(([which, t]) => (
             <button key={which} type="button" aria-label={`Drag ${which}`} onPointerDown={onDown(which)}
               className="absolute top-1/2 grid h-14 w-4 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize place-items-center rounded-md bg-clay text-white shadow-clay"
@@ -159,6 +181,46 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* Sound effects */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="label">Sounds <span className="normal-case tracking-normal text-ink-400">
+            {soundsAuto ? "back to automatic on save" : data.soundsCustom || soundsDirty ? "your picks" : "picked automatically · change anything"}
+          </span></p>
+          {(data.soundsCustom || soundsDirty) && !soundsAuto && (
+            <button type="button" onClick={() => { setSoundsAuto(true); setSoundsDirty(true); }} className="text-xs font-semibold text-clay-600 hover:underline">Back to automatic</button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {sounds.filter((x) => x.t >= start - 0.01 && x.t <= end).length === 0 && <span className="text-xs text-ink-400">No sounds in this clip yet.</span>}
+          {sounds.map((x, i) => (x.t >= start - 0.01 && x.t <= end) && (
+            <span key={`${x.t}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-white py-1 pl-1 pr-1.5 text-xs font-semibold ring-1 ring-line">
+              <button type="button" onClick={() => playSound(x.kind)} aria-label={`Hear ${x.kind}`} title="Hear it"
+                className="grid h-6 w-6 place-items-center rounded-full bg-ink text-white transition hover:bg-clay">
+                <svg width="9" height="9" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" fill="currentColor" /></svg>
+              </button>
+              <button type="button" onClick={() => videoRef.current && (videoRef.current.currentTime = Math.max(start, x.t - 1))} title="Jump here" className="px-1 hover:text-clay-600">
+                {(data.soundKinds || []).find(([k]) => k === x.kind)?.[1] || x.kind} <span className="font-normal tabular-nums text-ink-400">{fmt(x.t - start)}</span>
+              </button>
+              <button type="button" onClick={() => setSoundList((l) => l.filter((_, j) => j !== i))} aria-label="Remove sound"
+                className="grid h-5 w-5 place-items-center rounded-full text-ink-400 hover:bg-magenta-100 hover:text-magenta">×</button>
+            </span>
+          ))}
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <select value={addKind} onChange={(e) => setAddKind(e.target.value)} aria-label="Sound to add"
+            className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink-700 focus:border-clay/60 focus:outline-none">
+            {(data.soundKinds || []).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+          <Nudge label="Hear it" onClick={() => playSound(addKind)}>Hear it</Nudge>
+          <Nudge label="Add at playhead" onClick={() => {
+            const t = Math.round(Math.min(Math.max(playhead, start), end - 0.2) * 1000) / 1000;
+            setSoundList((l) => [...l, { t, kind: addKind }]);
+          }}>+ Add at playhead</Nudge>
+          <span className="text-xs text-ink-400">Play the video, pause where you want it, then add. Intensify builds up into a boom with a quick zoom.</span>
         </div>
       </div>
 

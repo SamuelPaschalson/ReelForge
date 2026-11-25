@@ -177,7 +177,45 @@ def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> 
         watermark_opacity=cfg.watermark_opacity,
         captions=cfg.burn_captions,
         sfx=cfg.sfx,
+        overlays=_overlays_for(cand, cfg, title),
     )
+
+
+def _overlays_for(cand: ClipCandidate, cfg: Config, title: str | None):
+    """Brand kit overlays for one clip (None when the kit has none)."""
+    from pathlib import Path as _P
+
+    from .schemas import NowPlaying, Outro, OverlayPlan, Sticker
+
+    o = cfg.overlays or {}
+    if not isinstance(o, dict) or not o:
+        return None
+    hexok = lambda v, d: v.lstrip("#").upper() if isinstance(v, str) and len(v.lstrip("#")) == 6 else d  # noqa: E731
+    npc = None
+    n = o.get("nowPlaying") or {}
+    if n.get("on"):
+        words = (cand.transcript or "").split()
+        auto = title or cand.suggested_title or " ".join(words[:6])
+        npc = NowPlaying(
+            title=(str(n.get("title") or "").strip() or auto or "Now playing")[:60],
+            subtitle=(str(n.get("subtitle") or "").strip()[:60] or None),
+            y={"upper": 0.3, "center": 0.5, "lower": 0.66}.get(n.get("position"), 0.5),
+            controls=bool(n.get("controls")),
+            color=hexok(n.get("color"), "FFFFFF"),
+        )
+    stickers = [
+        Sticker(path=s["path"], position=s.get("position", "br"),
+                size={"s": 0.18, "m": 0.28, "l": 0.4}.get(s.get("size"), 0.28), show=s.get("show", "always"))
+        for s in (o.get("stickers") or [])[:3]
+        if isinstance(s, dict) and s.get("path") and _P(s["path"]).exists()
+    ]
+    out = o.get("outro") or {}
+    outro = (Outro(path=out["path"], seconds=max(1.0, min(5.0, float(out.get("seconds") or 2.5))),
+                   bg=hexok(out.get("bg"), "000000"))
+             if out.get("path") and _P(out["path"]).exists() else None)
+    if not (npc or stickers or outro):
+        return None
+    return OverlayPlan(now_playing=npc, stickers=stickers, outro=outro)
 
 
 def run_pipeline(
@@ -554,15 +592,35 @@ def _render_clips(
                 words = synth_words(clip_sents, lang)
             ass_path = clips_dir / f"{cand.id}.ass"
             cap = build_ass(words, plan, cap_style, ass_path, joiner="" if lang in NO_SPACE else " ")
-            if cfg.sfx in ("subtle", "punchy") and analysis.source.has_audio:
-                from .stages.sfx import plan_events
+            manual = edits.get("sfx")
+            if isinstance(manual, list) and analysis.source.has_audio:  # hand-placed in the editor
+                from .stages.sfx import manual_events
+
+                plan.effects.sfx_events = manual_events(manual, plan.in_, plan.duration)
+            elif cfg.sfx in ("subtle", "punchy") and analysis.source.has_audio:
+                from .media import word_loudness
+                from .stages.sfx import emphasis_moments, plan_events
 
                 cuts = [c - plan.in_ for c in analysis.scene_cuts if plan.in_ < c < plan.out]
+                cw = [(w.start - plan.in_, w.end - plan.in_, w.text) for w in src_words
+                      if w.start >= plan.in_ and w.end <= plan.out]
+                try:
+                    loud = word_loudness(analysis.source.path, plan.in_, plan.out, [(a, b) for a, b, _ in cw])
+                except Exception:  # noqa: BLE001 - emphasis is a nice-to-have
+                    loud = []
+                emphasis = emphasis_moments(cw, loud, plan.duration)
                 plan.effects.sfx_events = plan_events(cfg.sfx, plan.duration, bool(plan.effects.hook_title),
-                                                      cap.cue_starts or [], cuts)
+                                                      cap.cue_starts or [], cuts, emphasis=emphasis)
+
+            np_ass = None
+            if plan.effects.overlays and plan.effects.overlays.now_playing:
+                from .stages.overlay import now_playing_ass
+
+                np_ass = now_playing_ass(plan.effects.overlays.now_playing, plan.out_w, plan.out_h,
+                                         plan.duration, clips_dir / f"{cand.id}.np.ass", font=style.font)
 
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=analysis.source.has_audio,
-                        progress=lambda m, c=cand: log(f"[render {c.id}] {m}"))
+                        progress=lambda m, c=cand: log(f"[render {c.id}] {m}"), np_ass_path=np_ass)
 
             srt_path = clips_dir / f"{cand.id}.srt"
             orig_sents = clip_sents if (edits.get("words") and not lang) else clip_sentences(analysis, plan.in_, plan.out)

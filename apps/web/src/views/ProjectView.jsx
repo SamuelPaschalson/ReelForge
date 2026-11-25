@@ -163,6 +163,65 @@ function Details({ project, languages }) {
   );
 }
 
+// "Get more clips": add N new clips to a finished project. Finished clips are
+// kept; only the new ones are found and rendered.
+const MORE_MAX = 100;
+function MorePanel({ project, have, onDone }) {
+  const room = Math.max(0, MORE_MAX - have);
+  const presets = [5, 10, 20].filter((k) => k <= room);
+  const [add, setAdd] = useState(presets[1] || presets[0] || room);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  async function go() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.more(project.id, have + add);
+      onDone();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="card mb-6 animate-fade-up p-5">
+      <h3 className="font-bold">Get more clips</h3>
+      <p className="mt-1 text-sm text-ink-500">
+        You have {have}. Your finished clips stay as they are; only the new ones are found and rendered, with the same style.
+      </p>
+      {room === 0 ? (
+        <p className="mt-3 text-sm text-ink-500">This project has the most clips one project can hold ({MORE_MAX}).</p>
+      ) : (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-bold text-ink-500">Add</span>
+            {presets.map((k) => (
+              <button key={k} type="button" onClick={() => setAdd(k)} className={`chip ${add === k ? "chip-on" : "chip-off"}`}>+{k}</button>
+            ))}
+            <label className="chip chip-off inline-flex items-center gap-1.5">
+              <span className="text-xs">Custom</span>
+              <input type="number" min={1} max={room} value={add}
+                onChange={(e) => setAdd(Math.max(1, Math.min(room, parseInt(e.target.value, 10) || 1)))}
+                className="w-14 bg-transparent text-right font-semibold tabular-nums focus:outline-none" aria-label="How many more clips" />
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-ink-400">
+            {have + add} clips in total. The best moments were picked first, so later ones may score a little lower.
+          </p>
+          {error && <p className="mt-3 rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-sm text-magenta">{error}</p>}
+          <div className="mt-4 flex gap-2">
+            <button type="button" onClick={go} disabled={busy} className="btn-primary px-5 py-2.5 text-sm">
+              {busy ? <Spinner width="16" height="16" /> : <PlusIcon width="16" height="16" />} Make {add} more
+            </button>
+            <button type="button" onClick={onDone} className="btn-ghost">Cancel</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function RestylePanel({ project, onDone, workspace }) {
   const o = project.options || {};
   const [aspect, setAspect] = useState(o.aspect || "9:16");
@@ -301,6 +360,7 @@ export default function ProjectView({ projectId }) {
   const [missing, setMissing] = useState(false);
   const [openClip, setOpenClip] = useState(null);
   const [restyle, setRestyle] = useState(false);
+  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
 
@@ -429,7 +489,12 @@ export default function ProjectView({ projectId }) {
           {["error", "canceled"].includes(project.status) && <RetryButton busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />}
           {project.status === "done" && clips.length > 0 && (
             <>
-              <button onClick={() => setRestyle((v) => !v)} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
+              {!partsMode && (
+                <button onClick={() => { setMore((v) => !v); setRestyle(false); }} className={`btn-ghost ${more ? "border-clay text-clay-600" : ""}`}>
+                  <PlusIcon width="16" height="16" /> More clips
+                </button>
+              )}
+              <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
                 <LayersIcon width="16" height="16" /> Restyle
               </button>
               <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
@@ -531,6 +596,7 @@ export default function ProjectView({ projectId }) {
       )}
 
       {/* ------------------------------------------------ results */}
+      {!working && more && project.status === "done" && <MorePanel project={project} have={clips.length} onDone={() => setMore(false)} />}
       {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
 
       {project.status === "done" && clips.length === 0 && (

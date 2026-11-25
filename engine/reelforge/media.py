@@ -181,3 +181,28 @@ def _safe_float(value, default: float) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def word_loudness(src: str | Path, start: float, end: float,
+                  spans: list[tuple[float, float]]) -> list[float]:
+    """RMS level (dB) of the audio under each (start, end) span, in clip time.
+
+    Decodes only [start, end] of the source as 8 kHz mono, which is cheap
+    (a minute of audio is under 1 MB). Returns [] if decoding fails.
+    """
+    import numpy as np
+
+    sr = 8000
+    cmd = [ffmpeg_bin(), "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.05, end - start):.3f}",
+           "-i", str(src), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    audio = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    out = []
+    for s, e in spans:
+        a, b = int(max(0.0, s) * sr), int(max(s + 0.05, e) * sr)
+        seg = audio[a:b]
+        rms = float(np.sqrt(np.mean(seg * seg))) if seg.size else 0.0
+        out.append(20 * np.log10(max(rms, 1e-5)))
+    return out

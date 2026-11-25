@@ -168,44 +168,22 @@ export default function WatermarkPicker({ value, onChange }) {
 
 // ---------------------------------------------------------------- sound effects
 // Plays a browser-synthesised preview that matches the engine's sounds.
+// A short demo of each mode, played from the same sound files the render uses.
 export function playPreview(mode) {
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return;
-  const ctx = new Ctx();
-  const level = mode === "punchy" ? 0.5 : 0.28;
-  const whoosh = (at) => {
-    const len = 0.55;
-    const buf = ctx.createBuffer(1, ctx.sampleRate * len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    let b = 0;
-    for (let i = 0; i < d.length; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 4; } // pinkish
-    const src = ctx.createBufferSource(); src.buffer = buf;
-    const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(600, ctx.currentTime + at);
-    bp.frequency.exponentialRampToValueAtTime(3200, ctx.currentTime + at + 0.3);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
-    g.gain.exponentialRampToValueAtTime(level, ctx.currentTime + at + 0.22);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + len);
-    src.connect(bp).connect(g).connect(ctx.destination);
-    src.start(ctx.currentTime + at);
-  };
-  const pop = (at) => {
-    const o = ctx.createOscillator(); o.frequency.value = 1150;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(level * 0.6, ctx.currentTime + at);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.07);
-    o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.08);
-  };
-  whoosh(0);
-  if (mode === "punchy") { pop(0.75); pop(1.15); whoosh(1.5); } else whoosh(1.0);
-  setTimeout(() => ctx.close(), 2600);
+  const seq = mode === "punchy"
+    ? [["whoosh", 0], ["pop", 650], ["pop", 1050], ["riser", 1400], ["boom", 2550]]
+    : [["whoosh", 0], ["boom", 900]];
+  const vol = mode === "punchy" ? 0.85 : 0.55;
+  for (const [k, at] of seq) {
+    setTimeout(() => { const a = new Audio(`/sfx/${k}.flac`); a.volume = vol; a.play().catch(() => {}); }, at);
+  }
 }
 
 export function SoundPicker({ value, onChange }) {
   const OPTIONS = [
     ["off", "Off", "Just the voice"],
-    ["subtle", "Subtle", "Soft whoosh on the hook and scene changes"],
-    ["punchy", "Punchy", "Bigger whooshes plus a pop on each caption"],
+    ["subtle", "Subtle", "Soft whoosh on the hook and cuts, a low boom on the strongest lines"],
+    ["punchy", "Punchy", "Builds up into the biggest moment with a zoom, booms, and caption pops"],
   ];
   return (
     <div>
@@ -228,7 +206,7 @@ export function SoundPicker({ value, onChange }) {
           </div>
         ))}
       </div>
-      <p className="mt-1.5 text-xs text-ink-400">Sounds are made by ReelForge, so they're free to use anywhere you post.</p>
+      <p className="mt-1.5 text-xs text-ink-400">Placed where the speaker hits hardest. Fine-tune any clip in its Edit tab. Sounds are made by ReelForge, free to use anywhere you post.</p>
     </div>
   );
 }

@@ -102,6 +102,17 @@ function parseOptions(body, plan) {
 // (Creator/Pro) may change or remove it. Enforced server-side so the UI can't
 // be bypassed.
 const freeWatermarkForced = () => getSetting("FREE_PLAN_WATERMARK") === "on";
+// Brand overlays (now playing, stickers, outro) are a Pro feature; staff can
+// always use them (to test). Enforced here so the UI can't be bypassed.
+const canUseOverlays = (user) => !!user && (user.plan === "pro" || isStaff(user));
+function enforcePlanOverlays(options, user) {
+  if (options.brandKit?.overlays && !canUseOverlays(user)) {
+    const { overlays, ...rest } = options.brandKit;
+    options.brandKit = rest;
+  }
+  return options;
+}
+
 function enforcePlanWatermark(options, user) {
   const paid = user && (user.plan === "creator" || user.plan === "pro");
   if (!paid && freeWatermarkForced()) {
@@ -349,6 +360,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   requireLlmForCaptions(options, req);
   if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
   enforcePlanWatermark(options, req.user);
+  enforcePlanOverlays(options, req.user);
   const fp = IdempotencyStore.fingerprint(scope, {
     options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null,
   });
@@ -443,7 +455,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
   if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
-  const n = req.body?.n != null ? Math.min(50, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n;
+  const n = req.body?.n != null ? Math.min(100, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n; // up to 100 per project
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
   store.update(p.id, { options: { ...p.options, n, fill: true } });
   store.resetForRun(p.id, "run");
@@ -513,6 +525,7 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   else if (kitId && isUserId(req.user)) await applyBrandKit(merged, req.user.id, kitId);
   else Object.assign(merged, { brandKit: p.options.brandKit || null, brandKitId: p.options.brandKitId || null, brandKitName: p.options.brandKitName || null });
   enforcePlanWatermark(merged, req.user);
+  enforcePlanOverlays(merged, req.user);
   store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
   store.resetForRun(p.id, "rerender");
   jobs.enqueue(p.id);
@@ -558,9 +571,43 @@ app.get("/api/watermark/logo/:id", wrap(async (req, res) => {
   res.sendFile(file);
 }));
 
+// ---------------------------------------------------------------- brand overlay assets
+// Stickers and outro cards: PNG, JPEG, WebP or animated GIF, up to 6 MB,
+// type checked from the bytes, stored per owner.
+const assetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024, files: 1 } });
+const ASSET_DIR = path.join(DATA_DIR, "brand-assets");
+const ASSET_RE = /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp|gif)$/;
+app.post("/api/brand/assets", (req, res, next) => assetUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Images and GIFs can be up to 6 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  if (!isUserId(req.user)) throw new AuthError(401, "Create a free account to upload brand assets.", "auth_required");
+  if (!canUseOverlays(req.user)) throw new HttpError(402, "Brand overlays are part of the Pro plan.");
+  if (!req.file) throw new HttpError(400, "Choose an image or GIF.");
+  const b = req.file.buffer;
+  const ext = sniffImage(b) || (b.length > 6 && b.toString("ascii", 0, 3) === "GIF" ? "gif" : null);
+  if (!ext) throw new HttpError(400, "Use a PNG, JPG, WebP or GIF.");
+  const dir = path.join(ASSET_DIR, req.user.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const id = `${nanoid(16)}.${ext}`;
+  fs.writeFileSync(path.join(dir, id), b);
+  res.status(201).json({ id, url: `/api/brand/assets/${id}` });
+}));
+app.get("/api/brand/assets/:id", wrap(async (req, res) => {
+  if (!ASSET_RE.test(req.params.id) || !isUserId(req.user)) throw new HttpError(404, "Not found");
+  const file = path.join(ASSET_DIR, req.user.id, req.params.id);
+  if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
+  res.set("Cache-Control", "private, max-age=86400");
+  res.sendFile(file);
+}));
+
 // ---------------------------------------------------------------- clip editor
 // Trim a clip and fix caption words, then re-render just that clip. Edits are
 // stored next to the clip (clips/<id>.edits.json) and applied by the engine.
+const SOUND_KINDS = [
+  ["whoosh", "Whoosh"], ["swoosh", "Swoosh"], ["pop", "Pop"], ["ding", "Ding"],
+  ["riser", "Riser"], ["boom", "Boom"], ["impact", "Impact"], ["bass", "Bass drop"], ["intensify", "Intensify"],
+];
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf-8")); } catch { return null; } };
 
 function clipBounds(projectDir, clipId) {
@@ -587,7 +634,14 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
   const words = (analysis.words || [])
     .filter((w) => w.end > from && w.start < to)
     .map((w) => ({ ms: String(Math.round(w.start * 1000)), start: w.start, end: w.end, text: w.text }));
-  res.json({ clipId, start, end, original: bounds, from, to, duration, words, overrides: edits.words || {}, edited: !!(edits.start || edits.words) });
+  const plan = readJson(path.join(dir, "clips", `${clipId}.plan.json`));
+  const auto = (plan?.effects?.sfx_events || []).map(([t, kind]) => ({ t: Math.round((t + (plan.in || 0)) * 1000) / 1000, kind }));
+  const sounds = Array.isArray(edits.sfx) ? edits.sfx : auto;
+  res.json({
+    clipId, start, end, original: bounds, from, to, duration, words, overrides: edits.words || {},
+    sounds, soundsCustom: Array.isArray(edits.sfx), soundKinds: SOUND_KINDS,
+    edited: !!(edits.start || edits.words || edits.sfx),
+  });
 }));
 
 app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
@@ -614,7 +668,17 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
     for (const [k, v] of Object.entries(b.words && typeof b.words === "object" ? b.words : {}).slice(0, 1000)) {
       if (/^\d{1,9}$/.test(k) && typeof v === "string") words[k] = v.replace(/[\u0000-\u001f{}\\]/g, "").trim().slice(0, 40);
     }
-    fs.writeFileSync(file, JSON.stringify({ start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words }));
+    // Sounds: a list replaces the automatic ones for this clip; null = automatic again.
+    // (not sent at all: keep this clip's current sounds)
+    let sfx = b.sounds === undefined ? (readJson(file) || {}).sfx : undefined;
+    if (Array.isArray(b.sounds)) {
+      sfx = b.sounds.slice(0, 36)
+        .map((x) => ({ t: Math.round(Number(x?.t) * 1000) / 1000, kind: String(x?.kind || "") }))
+        .filter((x) => Number.isFinite(x.t) && x.t >= 0 && x.t <= duration && SOUND_KINDS.some(([k]) => k === x.kind));
+    }
+    fs.writeFileSync(file, JSON.stringify({
+      start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words, ...(sfx ? { sfx } : {}),
+    }));
   }
   store.update(p.id, { rerenderClips: [clipId] });
   store.resetForRun(p.id, "rerender");

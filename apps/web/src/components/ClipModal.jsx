@@ -158,6 +158,7 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const keyRef = useRef(null);
+  const postsRef = useRef(null);
 
   useEffect(() => {
     api.accounts().then((d) => {
@@ -197,6 +198,8 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
       }, keyRef.current);
       keyRef.current = null;
       setSelected({});
+      // Show the result where the eye is: the post status sits at the top.
+      requestAnimationFrame(() => postsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -219,10 +222,37 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
     );
   }
 
+  const posted = jobs.filter((j) => j.status === "published");
+  const inFlight = jobs.filter((j) => !["published", "failed", "canceled"].includes(j.status));
   return (
     <div className="space-y-4 text-sm">
+      {jobs.length > 0 && (
+        <div ref={postsRef} className="scroll-mt-4 rounded-2xl border border-line bg-cream-50 p-3">
+          <p className="mb-2 font-display text-sm font-bold text-ink">
+            {inFlight.length ? "Posting now…" : posted.length ? `Posted to ${posted.length} channel${posted.length === 1 ? "" : "s"}` : "This clip's posts"}
+          </p>
+          <ul className="space-y-2">
+            {jobs.map((j) => (
+              <li key={j.id} className="flex animate-slide-in items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2">
+                <span className="flex min-w-0 items-center gap-2"><PlatformBadge platform={j.platform} small /> <span className="truncate">{j.accountName}</span></span>
+                <span className="flex items-center gap-2">
+                  <PublishStatus status={j.status} />
+                  {j.result?.url && (
+                    <a href={j.result.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-clay-600 hover:underline">
+                      View <ExternalIcon width="13" height="13" />
+                    </a>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {posted.some((j) => j.platform === "youtube") && (
+            <p className="mt-2 text-xs text-ink-400">New YouTube uploads can take a few minutes to finish processing before they play.</p>
+          )}
+        </div>
+      )}
       <div>
-        <p className="label">Post to <span className="normal-case tracking-normal text-ink-400">tap a channel to select it</span></p>
+        <p className="label">{jobs.length ? "Post again to" : "Post to"} <span className="normal-case tracking-normal text-ink-400">tap a channel to select it</span></p>
         <div className="flex flex-wrap gap-2">
           {accounts.map((a) => (
             <button key={a.id} type="button" role="checkbox" aria-checked={!!selected[a.id]} onClick={() => setSelected((s) => ({ ...s, [a.id]: !s[a.id] }))}
@@ -288,22 +318,7 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
         {!chosen.length ? "Select a channel above" : `${when ? "Schedule" : "Publish"} to ${chosen.length === 1 ? chosen[0].name : `${chosen.length} channels`}`}
       </button>
 
-      {jobs.length > 0 && (
-        <div>
-          <p className="label">This clip's posts</p>
-          <ul className="space-y-2">
-            {jobs.map((j) => (
-              <li key={j.id} className="flex animate-slide-in items-center justify-between gap-2 rounded-xl border border-line bg-cream-50 px-3 py-2">
-                <span className="flex min-w-0 items-center gap-2"><PlatformBadge platform={j.platform} small /> <span className="truncate">{j.accountName}</span></span>
-                <span className="flex items-center gap-2">
-                  <PublishStatus status={j.status} />
-                  {j.result?.url && <a href={j.result.url} target="_blank" rel="noreferrer" className="text-clay"><ExternalIcon width="15" height="15" /></a>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+
     </div>
   );
 }

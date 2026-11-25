@@ -84,7 +84,8 @@ def qa_clip(out_path: Path, plan: EditPlan, captions_fit: bool = True) -> QARepo
         report.reasons = [f"probe failed: {exc}"]
         return report
 
-    plan_duration = plan.duration
+    # An outro card adds its seconds after the clip.
+    plan_duration = plan.duration + (plan.effects.overlays.outro_s if plan.effects.overlays else 0.0)
     report.playable = info.width is not None
     report.has_audio = info.has_audio
     report.duration_ok = abs(info.duration - plan_duration) <= DURATION_TOL

@@ -50,6 +50,18 @@ def _apply_brand(cfg: Config, brand_kit: str | None) -> None:
     cfg.brand_kit = data
 
 
+def _apply_overlays(cfg: Config, overlays: str | None) -> None:
+    """--overlays JSON (asset paths already resolved by the API)."""
+    if not overlays:
+        return
+    import json
+    try:
+        data = json.loads(overlays)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"--overlays is not valid JSON: {exc}") from exc
+    cfg.overlays = data if isinstance(data, dict) else None
+
+
 def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_title,
                        progress_bar, watermark, fade=None, denoise=None, trim=None,
                        caption_lang=None, part_label=None, clean_meta=None, wm=None) -> None:
@@ -131,6 +143,7 @@ def run(
     progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar", help="Retention progress bar"),
     watermark: str = typer.Option(None, "--watermark", help="Small corner text mark (e.g. @handle)"),
     brand_kit: str = typer.Option(None, "--brand-kit", help="Caption designer JSON (font, colours, position, ...)"),
+    overlays: str = typer.Option(None, "--overlays", help="Brand overlays JSON (now playing, stickers, outro)"),
     fade: bool = typer.Option(None, "--fade/--no-fade", help="Fade in/out each clip (default on)"),
     denoise: bool = typer.Option(None, "--denoise/--no-denoise", help="Reduce background noise"),
     trim: bool = typer.Option(None, "--trim/--no-trim", help="Trim dead air at clip edges (default on)"),
@@ -189,6 +202,7 @@ def run(
     if vocabulary:
         cfg.vocabulary = vocabulary.strip()[:300] or None
     _apply_brand(cfg, brand_kit)
+    _apply_overlays(cfg, overlays)
 
     from .pipeline import run_pipeline
 
@@ -213,6 +227,7 @@ def rerender(
     progress_bar: bool = typer.Option(None, "--progress-bar/--no-progress-bar"),
     watermark: str = typer.Option(None, "--watermark"),
     brand_kit: str = typer.Option(None, "--brand-kit"),
+    overlays: str = typer.Option(None, "--overlays"),
     fade: bool = typer.Option(None, "--fade/--no-fade"),
     denoise: bool = typer.Option(None, "--denoise/--no-denoise"),
     trim: bool = typer.Option(None, "--trim/--no-trim"),
@@ -239,6 +254,7 @@ def rerender(
                        _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
     _caption_place(cfg, caption_y, caption_anim)
     _apply_brand(cfg, brand_kit)
+    _apply_overlays(cfg, overlays)
     from .pipeline import rerender_project
 
     try:
@@ -339,3 +355,22 @@ def doctor():
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("sfx-bank")
+def sfx_bank(
+    out_dir: Path = typer.Option(None, "--out", help="Folder (default: the engine's assets/sfx)"),
+    web_dir: Path = typer.Option(None, "--web", help="Also copy them here, for previews in the app"),
+):
+    """Render the sound-effect bank (FLAC) from the built-in synthesis."""
+    import shutil
+
+    from .media import ffmpeg_bin
+    from .stages.sfx import build_bank
+
+    made = build_bank(ffmpeg_bin(), out_dir)
+    for f in made:
+        if web_dir:
+            web_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, web_dir / f.name)
+        typer.echo(f"{f.name}  {f.stat().st_size // 1024} KB")

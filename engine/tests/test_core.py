@@ -594,8 +594,8 @@ def test_sfx_events_are_spaced_and_whooshes_win():
 def test_sfx_are_mixed_under_the_voice():
     plan = _plan(sfx="punchy")
     plan.effects.sfx_events = [(0.05, "whoosh"), (2.0, "pop")]
-    graph, _ = build_filtergraph(plan, True, None)
-    assert "anoisesrc" in graph and "sine=f=" in graph and "adelay=2000:all=1" in graph
+    graph, _ = build_filtergraph(plan, True, None)  # no bank inputs: synthesised in the graph
+    assert "anoisesrc" in graph and "aevalsrc" in graph and "adelay=2000:all=1" in graph
     assert "amix=inputs=3:duration=first:normalize=0" in graph
     assert graph.index("loudnorm") < graph.index("amix")
 

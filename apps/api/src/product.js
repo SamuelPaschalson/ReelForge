@@ -75,8 +75,41 @@ export function sanitizeKit(input = {}) {
   if (k.watermarkMotion !== undefined) out.watermarkMotion = ["hop", "roam"].includes(k.watermarkMotion) ? k.watermarkMotion : "static";
   if (k.watermarkEvery !== undefined) out.watermarkEvery = Math.round(Math.min(60, Math.max(2, Number(k.watermarkEvery) || 6)));
   if (k.watermarkOpacity !== undefined) out.watermarkOpacity = Math.round(Math.min(1, Math.max(0.1, Number(k.watermarkOpacity) || 0.8)) * 100) / 100;
+  if (k.overlays !== undefined && k.overlays !== null) out.overlays = sanitizeOverlays(k.overlays);
   if (out.watermarkMode === "text" && !out.watermark) out.watermarkMode = "none";
   if (out.watermarkMode === "logo" && !out.watermarkLogo) out.watermarkMode = "none";
+  return out;
+}
+
+// Brand overlays (Pro): now-playing card, up to 3 stickers, an outro card.
+// Assets are referenced by id (uploaded via /api/brand/assets), never by path.
+export const ASSET_ID_RE = /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp|gif)$/;
+const SPOTS = ["tl", "tc", "tr", "ml", "c", "mr", "bl", "bc", "br"];
+function sanitizeOverlays(o) {
+  if (typeof o !== "object") throw new ProductError(400, "Overlays must be an object.");
+  const txt = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u001f{}\\]/g, "").trim().slice(0, n) : "");
+  const hex = (v, d) => (typeof v === "string" && HEX.test(v) ? v.toUpperCase() : d);
+  const out = {};
+  if (["none", "music", "podcast", "social", "clean"].includes(o.template)) out.template = o.template;
+  const n = o.nowPlaying || {};
+  if (n.on) {
+    out.nowPlaying = {
+      on: true, title: txt(n.title, 60), subtitle: txt(n.subtitle, 60),
+      position: ["upper", "center", "lower"].includes(n.position) ? n.position : "center",
+      controls: !!n.controls, color: hex(n.color, "#FFFFFF"),
+    };
+  }
+  const stickers = Array.isArray(o.stickers) ? o.stickers : [];
+  out.stickers = stickers.slice(0, 3).filter((s) => s && ASSET_ID_RE.test(String(s.asset))).map((s) => ({
+    asset: String(s.asset),
+    position: SPOTS.includes(s.position) ? s.position : "br",
+    size: ["s", "m", "l"].includes(s.size) ? s.size : "m",
+    show: ["always", "start", "end"].includes(s.show) ? s.show : "always",
+  }));
+  const ou = o.outro || {};
+  if (ou.asset && ASSET_ID_RE.test(String(ou.asset))) {
+    out.outro = { asset: String(ou.asset), seconds: Math.round(Math.min(5, Math.max(1, Number(ou.seconds) || 2.5)) * 10) / 10, bg: hex(ou.bg, "#000000") };
+  }
   return out;
 }
 

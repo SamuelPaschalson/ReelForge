@@ -85,17 +85,31 @@ def build_filtergraph(
     has_audio: bool,
     ass_name: str | None,
     wm_input: int | None = None,
+    inputs: dict | None = None,
+    np_ass_name: str | None = None,
 ) -> tuple[str, bool]:
-    """Return (filter_complex, has_audio_out). Video ends at [v], audio at [a]."""
+    """Return (filter_complex, has_audio_out). Video ends at [v], audio at [a].
+
+    inputs: extra FFmpeg input indices: {"sfx": {kind: i}, "stickers": [i...],
+    "outro": i}. np_ass_name: the now-playing text layer (drawn under captions).
+    """
+    from .sfx import LEVELS, MANUAL_LEVEL, filter_parts, zoom_filter, zoom_moments
+
     W, H = plan.out_w, plan.out_h
     dur = max(0.05, plan.duration)
     parts: list[str] = []
+    inputs = inputs or {}
+    ov = plan.effects.overlays
+    npc = ov.now_playing if ov else None
 
     audio_label = None
     if has_audio:
         chain = "[0:a]"
+        if npc:  # the card's bars listen to the clip's own sound
+            parts.append("[0:a]asplit=2[a0][anp]")
+            chain = "[a0]"
         if plan.layout == "audio":
-            parts.append("[0:a]asplit=2[aw][an]")
+            parts.append(f"{chain}asplit=2[aw][an]")
             chain = "[an]"
         if plan.audio.denoise:
             chain = f"{chain}{DENOISE},"
@@ -105,17 +119,16 @@ def build_filtergraph(
             afade = f",afade=t=in:st=0:d={FADE_IN_S},afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
         body = (f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11,aresample=48000"
                 if plan.audio.normalize_lufs is not None else "aresample=48000")
-        fx_events = plan.effects.sfx_events if plan.effects.sfx in ("subtle", "punchy") else []
+        fx_events = plan.effects.sfx_events  # automatic or hand-placed (filled by the pipeline)
         if fx_events:
-            from .sfx import LEVELS, filter_parts
-
             parts.append(f"{chain}{body},aformat=sample_rates=48000:channel_layouts=stereo[am]")
-            sfx_parts, labels = filter_parts(fx_events, LEVELS[plan.effects.sfx])
+            sfx_parts, labels = filter_parts(fx_events, LEVELS.get(plan.effects.sfx, MANUAL_LEVEL),
+                                             inputs.get("sfx"))
             parts.extend(sfx_parts)
             parts.append(f"[am]{''.join(labels)}amix=inputs={len(labels) + 1}:duration=first:normalize=0"
                          f"{afade}[a]")
         else:
-            parts.append(f"{chain}{body}{afade}[a]")
+            parts.append(f"{chain}{body},aformat=sample_rates=48000:channel_layouts=stereo{afade}[a]")
         audio_label = "[a]"
 
     if plan.layout == "audio":
@@ -173,6 +186,10 @@ def build_filtergraph(
         )
 
     current = "[base]"
+    zooms = zoom_moments(plan.effects.sfx_events) if plan.layout in ("crop", "fit") else []
+    if zooms:  # "intensify": a quick punch-in on the picture
+        parts.append(f"{current}{zoom_filter(zooms, W, H)}[zb]")
+        current = "[zb]"
     if plan.effects.progress_bar:
         bar_h = max(6, H // 160)
         parts.append(f"color=c={plan.effects.progress_color}:s={W}x{bar_h}:r=30:d={dur:.3f}[bar]")
@@ -196,12 +213,51 @@ def build_filtergraph(
                          f"format=rgba,colorchannelmixer=aa={op:.2f}[wm]")
             parts.append(f"{current}[wm]overlay=x='{xe}':y='{ye}':enable='{wm_enable(segs)}':eof_action=repeat[wmo]")
             current = "[wmo]"
+    # Brand kit overlays: now-playing card, then stickers (all under captions).
+    if npc:
+        from .overlay import bars_parts, progress_line_parts
+
+        if has_audio:
+            bp, blabel, (bx, by) = bars_parts("[anp]", npc, W, H, dur)
+            parts.extend(bp)
+            parts.append(f"{current}{blabel}overlay={bx}:{by}:shortest=1[npv]")
+            current = "[npv]"
+        lp, current = progress_line_parts(current, npc, W, H, dur)
+        parts.extend(lp)
+    if ov and ov.stickers:
+        from .overlay import sticker_enable, sticker_xy
+
+        for i, (st, idx) in enumerate(zip(ov.stickers, inputs.get("stickers") or [])):
+            sw = max(16, int(W * max(0.08, min(0.6, st.size))) // 2 * 2)
+            x, y = sticker_xy(st.position, W)
+            en = sticker_enable(st.show, dur)
+            when = f":enable='{en}'" if en else ""
+            parts.append(f"[{idx}:v]scale={sw}:-2,format=rgba[stk{i}]")
+            parts.append(f"{current}[stk{i}]overlay=x={x}:y={y}:shortest=1{when}[stv{i}]")
+            current = f"[stv{i}]"
+
     # Fade AFTER captions so text fades with the picture (no floating captions).
-    tail = f"ass={ass_name}" if ass_name else "null"
+    layers = [f"ass={np_ass_name}"] if np_ass_name else []
+    if ass_name:
+        layers.append(f"ass={ass_name}")
+    tail = ",".join(layers) or "null"
     if plan.effects.fade_out:
         fo = fade_out_s(dur)
         tail += f",fade=t=in:st=0:d={FADE_IN_S},fade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
-    parts.append(f"{current}{tail}[v]")
+
+    outro_idx = inputs.get("outro")
+    if ov and ov.outro and outro_idx is not None:
+        from .overlay import outro_parts
+
+        parts.append(f"{current}{tail},fps=30,format=yuv420p,setsar=1[vm]")
+        parts.extend(outro_parts(ov.outro, outro_idx, W, H))
+        if audio_label:  # the main audio becomes [am0]; the joined result is [a]
+            parts = [x[:-3] + "[am0]" if x.endswith("[a]") else x for x in parts]
+            parts.append("[vm][am0][ov][oa]concat=n=2:v=1:a=1[v][a]")
+        else:
+            parts.append("[vm][ov]concat=n=2:v=1:a=0[v]")
+    else:
+        parts.append(f"{current}{tail}[v]")
     return ";".join(parts), audio_label is not None
 
 
@@ -211,6 +267,7 @@ def render_clip(
     ass_path: Path | None = None,
     has_audio: bool = True,
     progress: ProgressFn | None = None,
+    np_ass_path: Path | None = None,
 ) -> Path:
     def log(msg: str) -> None:
         if progress:
@@ -218,16 +275,38 @@ def render_clip(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     duration = max(0.05, plan.duration)
+    from .overlay import input_args
+    from .sfx import bank_path, needed_kinds
+
     wm = plan.effects.watermark_image if plan.effects.watermark_image and Path(plan.effects.watermark_image).exists() else None
-    graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None)
+    extra: list[str] = ["-i", str(Path(wm).resolve())] if wm else []
+    nxt = 2 if wm else 1
+    inputs: dict = {"sfx": {}, "stickers": []}
+    for kind in needed_kinds(plan.effects.sfx_events) if has_audio else []:
+        extra += ["-i", str(bank_path(kind))]
+        inputs["sfx"][kind] = nxt
+        nxt += 1
+    ov = plan.effects.overlays
+    if ov:
+        ov.stickers = [st for st in ov.stickers if Path(st.path).exists()]
+        for st in ov.stickers:
+            extra += input_args(str(Path(st.path).resolve()))
+            inputs["stickers"].append(nxt)
+            nxt += 1
+        if ov.outro and Path(ov.outro.path).exists():
+            extra += input_args(str(Path(ov.outro.path).resolve()))
+            inputs["outro"] = nxt
+            nxt += 1
+    graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None,
+                                         inputs, np_ass_path.name if np_ass_path else None)
 
     tmp = out_path.with_name(out_path.stem + ".part.mp4")
     cmd = [
         ffmpeg_bin(), "-y", "-v", "error",
-        "-ss", f"{plan.in_:.3f}",
+        # the clip is cut at the input, so looping stickers can't stretch it
+        "-ss", f"{plan.in_:.3f}", "-t", f"{duration:.3f}",
         "-i", plan.source_asset,
-        *(["-i", str(Path(wm).resolve())] if wm else []),
-        "-t", f"{duration:.3f}",
+        *extra,
         "-filter_complex", graph,
         "-map", "[v]",
     ]

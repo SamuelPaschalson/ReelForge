@@ -79,7 +79,31 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
   args.push(o.partLabel === false ? "--no-part-label" : "--part-label");
   args.push("--watermark", mode === "text" && o.watermark ? o.watermark : "");
-  if (o.brandKit && typeof o.brandKit === "object") args.push("--brand-kit", JSON.stringify(o.brandKit));
+  if (o.brandKit && typeof o.brandKit === "object") {
+    const { overlays, ...kit } = o.brandKit;
+    args.push("--brand-kit", JSON.stringify(kit));
+    const ov = resolveOverlays(overlays, ownerId);
+    if (ov) args.push("--overlays", JSON.stringify(ov));
+  }
+}
+
+// Overlay asset ids -> files of this owner (missing files are dropped).
+const ASSET_RE = /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp|gif)$/;
+function resolveOverlays(ov, ownerId) {
+  if (!ov || typeof ov !== "object" || !ownerId) return null;
+  const file = (id) => {
+    if (!ASSET_RE.test(String(id || ""))) return null;
+    const f = path.join(DATA_DIR, "brand-assets", String(ownerId), String(id));
+    return fs.existsSync(f) ? f : null;
+  };
+  const stickers = (ov.stickers || []).map((s) => ({ ...s, path: file(s.asset) })).filter((s) => s.path);
+  const outroPath = ov.outro ? file(ov.outro.asset) : null;
+  const out = {
+    nowPlaying: ov.nowPlaying?.on ? ov.nowPlaying : null,
+    stickers,
+    outro: outroPath ? { ...ov.outro, path: outroPath } : null,
+  };
+  return out.nowPlaying || stickers.length || out.outro ? out : null;
 }
 
 export function readManifestClips(id) {

@@ -135,6 +135,44 @@ class AudioPlan(BaseModel):
     denoise: bool = False
 
 
+class NowPlaying(BaseModel):
+    """A "now playing" card: live audio bars, a title, a progress line and an
+    optional subtitle / player buttons (brand kit overlay, Pro)."""
+
+    title: str
+    subtitle: Optional[str] = None
+    y: float = 0.5                  # card centre, 0 top .. 1 bottom
+    controls: bool = False          # previous / pause / next buttons
+    color: str = "FFFFFF"           # RRGGBB
+
+
+class Sticker(BaseModel):
+    """An image or animated GIF placed on the video."""
+
+    path: str
+    position: str = "br"            # tl tc tr ml c mr bl bc br
+    size: float = 0.28              # width as a share of the frame width
+    show: str = "always"            # always | start (first 5 s) | end (last 5 s)
+
+
+class Outro(BaseModel):
+    """An end card appended after the clip (image or animated GIF)."""
+
+    path: str
+    seconds: float = 2.5
+    bg: str = "000000"              # RRGGBB behind the card
+
+
+class OverlayPlan(BaseModel):
+    now_playing: Optional[NowPlaying] = None
+    stickers: list[Sticker] = Field(default_factory=list)
+    outro: Optional[Outro] = None
+
+    @property
+    def outro_s(self) -> float:
+        return self.outro.seconds if self.outro else 0.0
+
+
 class EffectsPlan(BaseModel):
     """Render-time effects. All deterministic; burned in by FFmpeg/libass."""
 
@@ -152,6 +190,7 @@ class EffectsPlan(BaseModel):
     captions: bool = True                 # burn captions in (off: clean video + .srt)
     sfx: str = "off"                      # off | subtle | punchy (synthesised sound effects)
     sfx_events: list[tuple[float, str]] = Field(default_factory=list)  # filled after captions
+    overlays: Optional[OverlayPlan] = None   # brand kit overlays (Pro)
 
 
 class EditPlan(BaseModel):
