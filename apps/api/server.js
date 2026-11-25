@@ -97,12 +97,14 @@ function parseOptions(body, plan) {
   };
 }
 
-// Free (and guest) exports always carry the ReelForge watermark; only paid
-// plans (Creator/Pro) may change or remove it. Enforced server-side so the UI
-// can't be bypassed.
+// Admin switch (Settings > Free plan watermark), off by default: when on, free
+// (and guest) exports always carry the ReelForge watermark and only paid plans
+// (Creator/Pro) may change or remove it. Enforced server-side so the UI can't
+// be bypassed.
+const freeWatermarkForced = () => getSetting("FREE_PLAN_WATERMARK") === "on";
 function enforcePlanWatermark(options, user) {
   const paid = user && (user.plan === "creator" || user.plan === "pro");
-  if (!paid) {
+  if (!paid && freeWatermarkForced()) {
     options.watermarkMode = "reelforge";
     options.watermark = null;
     options.watermarkLogo = null;
@@ -327,6 +329,7 @@ app.get("/api/workspace", (req, res) => {
     },
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
+    freeWatermark: freeWatermarkForced(),
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
   });

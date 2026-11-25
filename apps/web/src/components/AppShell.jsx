@@ -159,7 +159,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-honey">
             <ArrowUpIcon width="13" height="13" /> Upgrade
           </p>
-          <p className="mt-1.5 text-sm font-semibold leading-snug">Unlock more models, longer videos and no watermark.</p>
+          <p className="mt-1.5 text-sm font-semibold leading-snug">Unlock more models{workspace?.freeWatermark ? ", longer videos and no watermark." : " and longer videos."}</p>
         </a>
       )}
 

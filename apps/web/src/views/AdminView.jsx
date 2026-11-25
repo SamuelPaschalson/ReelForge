@@ -322,6 +322,48 @@ function SignupDefaultCard({ settings, onSaved }) {
   );
 }
 
+function FreeWatermarkCard({ settings, onSaved }) {
+  const cur = settings.find((s) => s.name === "FREE_PLAN_WATERMARK");
+  const [on, setOn] = useState(cur?.value === "on");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function save(next) {
+    setOn(next);
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { settings: s } = await authApi.admin.saveSettings({ FREE_PLAN_WATERMARK: next ? "on" : "" });
+      onSaved(s);
+      setMsg({ ok: true, text: "Saved" });
+    } catch (e) {
+      setOn(!next);
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 2000);
+    }
+  }
+  return (
+    <div className="card mb-5 p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="font-display text-lg font-bold">Free plan watermark</h3>
+          <p className="mt-1 max-w-xl text-sm text-ink-500">
+            {on
+              ? "On: free accounts and guests always export with the ReelForge watermark. Creator and Pro can change or remove it."
+              : "Off: everyone, free plan included, picks their own watermark or none. Good while growing."}
+          </p>
+        </div>
+        <button type="button" role="switch" aria-checked={on} aria-label="Force the ReelForge watermark on free plans" disabled={busy} onClick={() => save(!on)}
+          className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${on ? "bg-clay" : "bg-line"}`}>
+          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-6" : "left-1"}`} />
+        </button>
+      </div>
+      {msg && <p className={`mt-2 text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
 function Platforms() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -333,6 +375,7 @@ function Platforms() {
   return (
     <div>
       <SignupDefaultCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
+      <FreeWatermarkCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">
         <LockIcon width="18" height="18" className="mt-0.5 shrink-0 text-clay" />
         <p>These are <b>your</b> developer app keys. Users never see them; they just click <b>Connect</b>. Keys are encrypted in the database (AES-256-GCM) and secrets are never sent back to the browser.</p>

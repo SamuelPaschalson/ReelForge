@@ -72,12 +72,12 @@ function readDuration(file) {
   });
 }
 
-export function LanguageSelect({ value, onChange, languages, disabled, includeOriginal = true, className = "" }) {
+export function LanguageSelect({ value, onChange, languages, disabled, includeOriginal = true, originalLabel = "Original language", className = "" }) {
   const entries = Object.entries(languages || {}).sort((a, b) => a[1].localeCompare(b[1]));
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}
       className={`input cursor-pointer appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%238C88A3%22 stroke-width=%222.5%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[right_0.9rem_center] bg-no-repeat pr-9 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}>
-      {includeOriginal && <option value="">Original language</option>}
+      {includeOriginal && <option value="">{originalLabel}</option>}
       {entries.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
     </select>
   );
@@ -204,7 +204,7 @@ export default function Uploader({ onCreated, preset = null }) {
 
   const link = normalizeLink(url);
   const validUrl = !!link;
-  const { user } = useAuth();
+  const { user, workspace } = useAuth();
   const allowedModels = user?.models || ["base"];
   const [kits, setKits] = useState([]);
   const [brandKitId, setBrandKitId] = useState("none");
@@ -606,10 +606,20 @@ export default function Uploader({ onCreated, preset = null }) {
             </div>
             <p className="text-xs text-ink-400">{burnCaptions ? "Captions are burned into the video." : "No captions burned in (subtitle files still included)."}</p>
           </div>
-          <div className={burnCaptions ? "" : "pointer-events-none opacity-50"}>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">Subtitle language</p>
-            <LanguageSelect value={speechLang} onChange={setSpeechLang} languages={health?.languages} className="w-full" />
-            <p className="mt-1.5 text-xs text-ink-400">Detected automatically. Pick the spoken language if it gets it wrong.</p>
+        </div>
+        <div className={`grid gap-5 sm:grid-cols-2 ${burnCaptions ? "" : "pointer-events-none opacity-50"}`}>
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">Spoken language</p>
+            <LanguageSelect value={speechLang} onChange={setSpeechLang} languages={health?.languages} originalLabel="Detect automatically" className="w-full" />
+            <p className="mt-1.5 text-xs text-ink-400">Captions are written in this language. Pick it if detection gets it wrong.</p>
+          </div>
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">
+              Translate captions to {health && !health.llm && <span className="normal-case tracking-normal">(currently unavailable)</span>}
+            </p>
+            <LanguageSelect value={captionLang} onChange={setCaptionLang} languages={health?.languages} disabled={health && !health.llm}
+              originalLabel="No translation" className="w-full" />
+            <p className="mt-1.5 text-xs text-ink-400">Burns captions in another language, translated by AI. Subtitle files in any language are also available per clip.</p>
           </div>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
@@ -654,7 +664,14 @@ export default function Uploader({ onCreated, preset = null }) {
               <p className="mt-1.5 text-xs text-ink-400">Helps captions spell names and unusual words correctly. You can also fix any word later in a clip's Edit tab.</p>
             </div>
             <SoundPicker value={sfx} onChange={setSfx} />
-            <WatermarkPicker value={wm} onChange={setWm} />
+            {workspace?.freeWatermark && !["creator", "pro"].includes(user?.plan) ? (
+              <div className="rounded-xl2 border border-line bg-cream-50 p-4 text-sm text-ink-600">
+                <p className="label">Watermark</p>
+                Free plan clips include the ReelForge watermark. <a href="#/billing" className="font-semibold text-clay-600 hover:underline">Upgrade</a> to use your own logo or remove it.
+              </div>
+            ) : (
+              <WatermarkPicker value={wm} onChange={setWm} />
+            )}
             <div>
               <div>
                 <label className="label flex items-center gap-1.5">
