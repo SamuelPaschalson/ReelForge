@@ -219,7 +219,14 @@ export function buildAnalytics(projects, publishJobs, days = 30) {
     for (const c of p.clips || []) {
       clipSeconds += Number(c.duration) || 0;
       if (c.score != null) { scoreSum += c.score; scored += 1; }
-      top.push({ projectId: p.id, clipId: c.id, title: c.title || p.source?.title || c.id, score: c.score ?? 0, duration: c.duration, hasThumb: c.hasThumb, version: c.version || 0 });
+      const lead = String(c.transcript || "").trim().split(/\s+/).filter(Boolean);
+      top.push({
+        projectId: p.id, clipId: c.id,
+        // the clip's own title, else its opening words; the source video separately
+        title: c.title || (lead.length ? `“${lead.slice(0, 8).join(" ")}${lead.length > 8 ? "…" : ""}”` : c.id),
+        projectTitle: p.source?.title || p.source?.name || "",
+        score: c.score ?? 0, duration: c.duration, hasThumb: c.hasThumb, version: c.version || 0,
+      });
     }
     if (p.createdAt >= since && byDay[dayKey(p.createdAt)]) {
       byDay[dayKey(p.createdAt)].projects += 1;

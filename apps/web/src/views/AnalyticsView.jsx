@@ -137,7 +137,10 @@ export default function AnalyticsView() {
                       {c.thumbUrl ? <img src={withToken(c.thumbUrl)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-ink-400"><FilmIcon width="22" height="22" /></div>}
                       <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-bold text-white">Score {c.score}</span>
                     </div>
-                    <p className="line-clamp-2 p-2.5 text-xs font-semibold">{c.title}</p>
+                    <div className="px-2.5 pb-3 pt-2.5">
+                      <p className="line-clamp-2 text-xs font-semibold leading-snug text-ink" title={c.title}>{c.title}</p>
+                      {c.projectTitle && <p className="mt-1 truncate text-[11px] text-ink-400" title={c.projectTitle}>{c.projectTitle}</p>}
+                    </div>
                   </a>
                 ))}
               </div>
