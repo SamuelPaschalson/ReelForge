@@ -1,4 +1,4 @@
-# ReelForge — Engineering Specification (v0.1)
+# RinDrow — Engineering Specification (v0.1)
 
 > Status: **Draft for review** · Date: 2026-11-23 · Author: engineering
 > Scope of this document: the **Core Clip Engine** (first milestone) and the architecture it slots into. The full SaaS (auth, billing, multi-channel, publishing, browser editor, analytics) is described in `tool.txt` and summarised here only where it constrains engine design.

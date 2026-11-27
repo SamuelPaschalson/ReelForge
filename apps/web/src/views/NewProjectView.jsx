@@ -23,7 +23,7 @@ export default function NewProjectView({ params }) {
       <div className="mb-6 max-w-2xl">
         <h1 className="page-title">New project</h1>
         <p className="mt-2 text-ink-500">
-          Drop in a long video or paste a link. ReelForge finds the best moments, follows the
+          Drop in a long video or paste a link. RinDrow finds the best moments, follows the
           speaker into vertical, adds captions, and gets everything ready to publish.
         </p>
       </div>

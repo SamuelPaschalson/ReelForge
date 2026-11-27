@@ -80,7 +80,7 @@ export default function BentoFooter() {
           <Tile className="flex flex-col justify-between lg:col-span-5 lg:row-span-2">
             <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[radial-gradient(closest-side,rgba(255,45,122,0.28),transparent)] transition duration-700 group-hover:scale-110" />
             <div className="relative">
-              <img src="/brand/logo-light.png" alt="ReelForge" className="h-9 w-auto sm:h-10" draggable="false" />
+              <img src="/brand/logo-light.png" alt="RinDrow" className="h-9 w-auto sm:h-10" draggable="false" />
               <p className="mt-8 max-w-md font-hero text-3xl font-extrabold leading-[1.1] tracking-tight text-cream-50 sm:text-4xl">
                 One long video in.<br /><span className="text-gradient">A month of shorts</span> out.
               </p>
@@ -159,12 +159,12 @@ export default function BentoFooter() {
         {/* Giant wordmark */}
         <div aria-hidden="true" className="pointer-events-none mt-12 select-none overflow-hidden text-center">
           <span className="block whitespace-nowrap bg-gradient-to-b from-white/[0.16] to-transparent bg-clip-text font-hero font-extrabold leading-[0.85] tracking-[-0.06em] text-transparent" style={{ fontSize: "min(17vw, 15rem)" }}>
-            ReelForge
+            RinDrow
           </span>
         </div>
 
         <div className="mt-2 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-cream-100/45 sm:flex-row">
-          <p>© {new Date().getFullYear()} ReelForge. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} RinDrow. All rights reserved.</p>
           <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-semibold">
             <a href="/privacy" className="transition hover:text-cream-50">Privacy</a>
             <a href="/terms" className="transition hover:text-cream-50">Terms</a>

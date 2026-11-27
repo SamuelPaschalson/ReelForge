@@ -696,7 +696,7 @@ def test_vocabulary_changes_the_transcript_cache_key():
     from reelforge.stages.transcribe import model_tag
 
     assert model_tag(Config(whisper_model="base")) == "faster-whisper/base"
-    assert model_tag(Config(whisper_model="base", vocabulary="ReelForge, Makiyejon")).startswith("faster-whisper/base+v")
+    assert model_tag(Config(whisper_model="base", vocabulary="RinDrow, Makiyejon")).startswith("faster-whisper/base+v")
 
 
 def test_word_edits_replace_and_remove_words(tmp_path):

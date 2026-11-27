@@ -1,4 +1,4 @@
-# ReelForge: Roadmap & Audit
+# RinDrow: Roadmap & Audit
 
 _Last updated 2026-11-24._
 

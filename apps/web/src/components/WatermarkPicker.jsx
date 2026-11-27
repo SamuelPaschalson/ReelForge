@@ -20,7 +20,7 @@ export function watermarkPayload(w) {
   };
 }
 
-const MODES = [["none", "None"], ["reelforge", "ReelForge"], ["text", "Your text"], ["logo", "Your logo"]];
+const MODES = [["none", "None"], ["reelforge", "RinDrow"], ["text", "Your text"], ["logo", "Your logo"]];
 const POSITIONS = [["smart", "Smart"], ["tl", "Top left"], ["tr", "Top right"], ["bl", "Bottom left"], ["br", "Bottom right"]];
 const HOP = ["tr", "bl", "tl", "br"];
 const SPOT = { tl: "left-[9%] top-[8%]", tr: "right-[9%] top-[8%]", bl: "left-[9%] bottom-[22%]", br: "right-[9%] bottom-[22%]" };
@@ -206,7 +206,7 @@ export function SoundPicker({ value, onChange }) {
           </div>
         ))}
       </div>
-      <p className="mt-1.5 text-xs text-ink-400">Placed where the speaker hits hardest. Fine-tune any clip in its Edit tab. Sounds are made by ReelForge, free to use anywhere you post.</p>
+      <p className="mt-1.5 text-xs text-ink-400">Placed where the speaker hits hardest. Fine-tune any clip in its Edit tab. Sounds are made by RinDrow, free to use anywhere you post.</p>
     </div>
   );
 }

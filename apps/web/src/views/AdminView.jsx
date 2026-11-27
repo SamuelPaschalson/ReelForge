@@ -350,11 +350,11 @@ function FreeWatermarkCard({ settings, onSaved }) {
           <h3 className="font-display text-lg font-bold">Free plan watermark</h3>
           <p className="mt-1 max-w-xl text-sm text-ink-500">
             {on
-              ? "On: free accounts and guests always export with the ReelForge watermark. Creator and Pro can change or remove it."
+              ? "On: free accounts and guests always export with the RinDrow watermark. Creator and Pro can change or remove it."
               : "Off: everyone, free plan included, picks their own watermark or none. Good while growing."}
           </p>
         </div>
-        <button type="button" role="switch" aria-checked={on} aria-label="Force the ReelForge watermark on free plans" disabled={busy} onClick={() => save(!on)}
+        <button type="button" role="switch" aria-checked={on} aria-label="Force the RinDrow watermark on free plans" disabled={busy} onClick={() => save(!on)}
           className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${on ? "bg-clay" : "bg-line"}`}>
           <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-6" : "left-1"}`} />
         </button>

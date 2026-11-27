@@ -180,7 +180,7 @@ const Dot = ({ c }) => (
   <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-line"
     style={isNone(c) ? { backgroundImage: "linear-gradient(135deg, #fff 45%, #FF2D7A 45% 55%, #fff 55%)" } : { background: c }} />
 );
-const WM_LABEL = { none: "No watermark", reelforge: "ReelForge logo", logo: "Your logo", text: "Text" };
+const WM_LABEL = { none: "No watermark", reelforge: "RinDrow logo", logo: "Your logo", text: "Text" };
 const SIZE_LABEL = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : "");
 

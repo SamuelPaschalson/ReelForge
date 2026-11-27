@@ -14,7 +14,7 @@ import { HOME, PAGES, PLANS, PRICING_PAGE } from "../seo/pages.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(here, "..", "dist");
-const SITE = (process.env.SITE_URL || "https://reelforge.xyz").replace(/\/+$/, "");
+const SITE = (process.env.SITE_URL || "https://rindrow.com").replace(/\/+$/, "");
 const TODAY = new Date().toISOString().slice(0, 10);
 const OG_IMAGE = `${SITE}/brand/og-image.jpg`;
 
@@ -24,11 +24,11 @@ const url = (p) => (p === "/" ? `${SITE}/` : `${SITE}${p}`);
 
 // ------------------------------------------------------------------ structured data
 const ORG = {
-  "@type": "Organization", "@id": `${SITE}/#org`, name: "ReelForge", url: `${SITE}/`,
+  "@type": "Organization", "@id": `${SITE}/#org`, name: "RinDrow", url: `${SITE}/`,
   logo: `${SITE}/brand/favicon-192.png`,
 };
 const APP = {
-  "@type": "SoftwareApplication", "@id": `${SITE}/#app`, name: "ReelForge", url: `${SITE}/`,
+  "@type": "SoftwareApplication", "@id": `${SITE}/#app`, name: "RinDrow", url: `${SITE}/`,
   applicationCategory: "MultimediaApplication", operatingSystem: "Web",
   description: HOME.description, publisher: { "@id": `${SITE}/#org` }, image: OG_IMAGE,
   offers: PLANS.map((p) => ({
@@ -54,13 +54,13 @@ function metaTags({ title, description, pathName, type = "website" }) {
     `<meta name="description" content="${esc(description)}" />`,
     `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
     `<link rel="canonical" href="${u}" />`,
-    `<meta property="og:site_name" content="ReelForge" />`,
+    `<meta property="og:site_name" content="RinDrow" />`,
     `<meta property="og:type" content="${type}" />`,
     `<meta property="og:url" content="${u}" />`,
     `<meta property="og:title" content="${esc(title)}" />`,
     `<meta property="og:description" content="${esc(description)}" />`,
     `<meta property="og:image" content="${OG_IMAGE}" />`,
-    `<meta property="og:image:alt" content="ReelForge turns one long video into many short clips" />`,
+    `<meta property="og:image:alt" content="RinDrow turns one long video into many short clips" />`,
     `<meta property="og:locale" content="en_US" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${esc(title)}" />`,
@@ -84,7 +84,7 @@ function shellFor(shell, meta, ldHtml, bodyHtml) {
 const TOOLS = PAGES.map((p) => [p.nav, `/${p.slug}`]);
 const NAV = `
 <header class="sx-head"><div class="sx-wrap sx-row">
-  <a href="/" class="sx-logo" aria-label="ReelForge home"><img src="/brand/logo-dark.png" alt="ReelForge" width="150" height="34" /></a>
+  <a href="/" class="sx-logo" aria-label="RinDrow home"><img src="/brand/logo-dark.png" alt="RinDrow" width="145" height="34" /></a>
   <nav class="sx-nav" aria-label="Main">
     <a href="/features">Features</a><a href="/pricing">Pricing</a>
     <a href="/#/login" class="sx-hide-sm">Log in</a>
@@ -94,13 +94,13 @@ const NAV = `
 const FOOT = `
 <footer class="sx-foot"><div class="sx-wrap">
   <div class="sx-foot-grid">
-    <div><img src="/brand/logo-dark.png" alt="ReelForge" width="140" height="32" />
+    <div><img src="/brand/logo-dark.png" alt="RinDrow" width="137" height="32" />
       <p>One long video, a month of shorts. Clip, caption, add sound and post to YouTube, TikTok, Instagram and Facebook.</p></div>
     <div><p class="sx-foot-h">Tools</p>${TOOLS.slice(0, 6).map(([n, h]) => `<a href="${h}">${esc(n)}</a>`).join("")}</div>
     <div><p class="sx-foot-h">More</p>${TOOLS.slice(6).map(([n, h]) => `<a href="${h}">${esc(n)}</a>`).join("")}</div>
     <div><p class="sx-foot-h">Company</p><a href="/pricing">Pricing</a><a href="/features">All features</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
   </div>
-  <p class="sx-copy">© ${new Date().getFullYear()} ReelForge. All rights reserved.</p>
+  <p class="sx-copy">© ${new Date().getFullYear()} RinDrow. All rights reserved.</p>
 </div></footer>`;
 
 const faqHtml = (faqs) => `<div class="sx-faq">${faqs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>`;
@@ -174,13 +174,13 @@ function featuresHub() {
   const main = `
 <section class="sx-hero"><div class="sx-wrap">
   <p class="sx-kicker">Features</p>
-  <h1>Everything ReelForge does</h1>
+  <h1>Everything RinDrow does</h1>
   <p class="sx-lead">From one long video to posted shorts: clipping, framing, captions, sound, branding and publishing, in one place.</p>
 </div></section>
 <section class="sx-sec"><div class="sx-wrap">
   <div class="sx-grid sx-grid-3">${PAGES.map((p) => `<a class="sx-card sx-link" href="/${p.slug}"><p class="sx-kicker">${esc(p.kicker)}</p><h3>${esc(p.nav)}</h3><p>${esc(p.description)}</p></a>`).join("")}</div>
 </div></section>${ctaBand()}`;
-  const meta = { title: "Features: Clipping, Captions, Sound, Posting | ReelForge", description: "Every ReelForge feature: AI clipping, speaker tracking, animated captions in 27 languages, smart sound effects, brand overlays and auto-posting.", pathName: "/features" };
+  const meta = { title: "Features: Clipping, Captions, Sound, Posting | RinDrow", description: "Every RinDrow feature: AI clipping, speaker tracking, animated captions in 27 languages, smart sound effects, brand overlays and auto-posting.", pathName: "/features" };
   const ldHtml = graph(
     crumbs([["Home", "/"], ["Features", "/features"]]),
     { "@type": "ItemList", itemListElement: PAGES.map((p, i) => ({ "@type": "ListItem", position: i + 1, url: url(`/${p.slug}`), name: p.nav })) },
@@ -222,7 +222,7 @@ function notFound() {
   <p class="sx-lead">The link may be old or mistyped. Try one of these instead.</p>
   <div class="sx-actions sx-center-row"><a class="sx-btn" href="/">Go home</a><a class="sx-btn sx-ghost" href="/features">See features</a></div>
 </div></section>`;
-  return staticPage({ meta: { title: "Page not found | ReelForge", description: "This page doesn't exist.", pathName: "/404" }, ldHtml: "", main })
+  return staticPage({ meta: { title: "Page not found | RinDrow", description: "This page doesn't exist.", pathName: "/404" }, ldHtml: "", main })
     .replace(/<meta name="robots"[^>]*>/, '<meta name="robots" content="noindex, follow" />');
 }
 
@@ -231,7 +231,7 @@ function homeBody() {
   return `<main class="seo-pre">
 <h1>${esc(HOME.h1)}</h1>
 <p>${esc(HOME.intro)}</p>
-<h2>What ReelForge does</h2>
+<h2>What RinDrow does</h2>
 <ul>${PAGES.map((p) => `<li><a href="/${p.slug}">${esc(p.nav)}</a>: ${esc(p.description)}</li>`).join("")}</ul>
 <h2>Pricing</h2>
 <ul>${PLANS.map((p) => `<li>${p.name}: $${p.price}${p.price === "0" ? "" : " a month"}, ${p.credits.toLocaleString("en-US")} credits</li>`).join("")}</ul>
@@ -251,13 +251,13 @@ const write = (rel, content) => {
   fs.writeFileSync(f, content);
 };
 
-const SITE_NODE = { "@type": "WebSite", "@id": `${SITE}/#site`, url: `${SITE}/`, name: "ReelForge", publisher: { "@id": `${SITE}/#org` } };
+const SITE_NODE = { "@type": "WebSite", "@id": `${SITE}/#site`, url: `${SITE}/`, name: "RinDrow", publisher: { "@id": `${SITE}/#org` } };
 write("index.html", shellFor(shell, { title: HOME.title, description: HOME.description, pathName: "/" },
   graph(ORG, SITE_NODE, APP, faqLd(HOME.faqs)), homeBody()));
 
 for (const [slug, title, description] of [
-  ["privacy", "Privacy Policy | ReelForge", "How ReelForge collects, uses and protects your data, videos and connected accounts."],
-  ["terms", "Terms of Service | ReelForge", "The terms for using ReelForge, including content rights, plans, credits and publishing."],
+  ["privacy", "Privacy Policy | RinDrow", "How RinDrow collects, uses and protects your data, videos and connected accounts."],
+  ["terms", "Terms of Service | RinDrow", "The terms for using RinDrow, including content rights, plans, credits and publishing."],
 ]) {
   write(`${slug}.html`, shellFor(shell, { title, description, pathName: `/${slug}` },
     graph(crumbs([["Home", "/"], [title.split(" |")[0], `/${slug}`]])),
@@ -286,13 +286,13 @@ Sitemap: ${SITE}/sitemap.xml
 `);
 
 write("manifest.webmanifest", JSON.stringify({
-  name: "ReelForge", short_name: "ReelForge", description: HOME.description,
+  name: "RinDrow", short_name: "RinDrow", description: HOME.description,
   start_url: "/", display: "standalone", background_color: "#0B0720", theme_color: "#0B0720",
   icons: [{ src: "/brand/favicon-192.png", sizes: "192x192", type: "image/png" }, { src: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
 }, null, 2));
 
 // For AI search assistants: a plain summary with links (llmstxt.org).
-write("llms.txt", `# ReelForge
+write("llms.txt", `# RinDrow
 
 > ${HOME.description}
 

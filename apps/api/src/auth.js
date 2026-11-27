@@ -267,7 +267,7 @@ export async function loadUser(req, res, next) {
 }
 
 // ---------------------------------------------------------------- guests
-// Visitors can try ReelForge before signing up. A guest is an anonymous,
+// Visitors can try RinDrow before signing up. A guest is an anonymous,
 // HttpOnly cookie token; projects they create are owned by "guest_<hash>" and
 // move into their account the moment they sign up or log in.
 export const guestIdFor = (token) => `guest_${sha256(token).slice(0, 24)}`;

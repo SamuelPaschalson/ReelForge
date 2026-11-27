@@ -23,7 +23,7 @@ import typer
 from . import __version__
 from .config import Config
 
-app = typer.Typer(add_completion=False, help="ReelForge Core Clip Engine")
+app = typer.Typer(add_completion=False, help="RinDrow Core Clip Engine")
 
 
 def _echo(msg: str) -> None:

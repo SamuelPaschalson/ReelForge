@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Create (or update) a ReelForge account from the command line.
+// Create (or update) a RinDrow account from the command line.
 //
 //   npm run user:create -- --email boss@company.com --name "Boss" --role superadmin
 //   npm run user:create -- --email ada@example.com --name "Ada" --plan pro

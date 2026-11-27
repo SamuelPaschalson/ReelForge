@@ -363,7 +363,7 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
           <p className="mt-1.5 text-xs text-ink-400">
             {tiktokMode === "draft"
               ? "The video lands in your TikTok inbox; open TikTok to add a sound and post. Works for every account."
-              : "Until TikTok approves ReelForge, direct posts can only be private (Only me). Use Send to drafts to post publicly."}
+              : "Until TikTok approves RinDrow, direct posts can only be private (Only me). Use Send to drafts to post publicly."}
           </p>
         </div>
       )}

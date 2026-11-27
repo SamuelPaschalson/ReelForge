@@ -1,4 +1,4 @@
-# ReelForge
+# RinDrow
 
 Turn a long video (file or link) into ranked, face-tracked, captioned short-form clips, then publish them to YouTube, TikTok, Instagram and Facebook. Runs on your own machine.
 
@@ -63,7 +63,7 @@ Adding an Anthropic key enables Claude (`claude-haiku-5-5`) clip scoring. Withou
 
 ## Publishing setup
 
-Each platform needs **your own developer app**. ReelForge never ships shared credentials. Set the values in `apps/api/.env`, restart the API, then open **Accounts** in the web app and click **Connect**.
+Each platform needs **your own developer app**. RinDrow never ships shared credentials. Set the values in `apps/api/.env`, restart the API, then open **Accounts** in the web app and click **Connect**.
 
 | Platform | Create | Redirect URI | Caveats |
 |---|---|---|---|
@@ -80,7 +80,7 @@ How publishing stays safe:
 
 ## Accounts & security
 
-ReelForge is multi-user. **MySQL is required** (`MYSQL_*` in `apps/api/.env`); tables are created and upgraded automatically.
+RinDrow is multi-user. **MySQL is required** (`MYSQL_*` in `apps/api/.env`); tables are created and upgraded automatically.
 
 - **Sign-up / login** by email + password or **Continue with Google**. The first account (or `SUPERADMIN_EMAIL`) becomes the **super admin**.
 - **Roles:** super admin (everything, including platform keys) · staff (manage users) · member. **Plans** (Free / Creator / Pro) gate the transcription models.

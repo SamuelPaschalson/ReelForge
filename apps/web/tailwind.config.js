@@ -4,7 +4,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        // ReelForge brand system (from the logo): deep indigo, lavender "R",
+        // RinDrow brand system (from the logo): deep indigo, lavender "R",
         // magenta -> orange play triangle. Token names are kept stable so every
         // screen re-themes from here.
         cream: { DEFAULT: "#F6F5FB", 50: "#FBFAFE", 100: "#EFEDF8", 200: "#E2DEF0" },   // app canvas (cool, airy)

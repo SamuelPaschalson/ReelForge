@@ -21,7 +21,7 @@ async function call(path, { method = "GET", body, headers = {} } = {}) {
   try {
     res = await fetch(path, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
-    throw new ApiError("Can't reach the ReelForge server. Is the API running?", 0);
+    throw new ApiError("Can't reach the RinDrow server. Is the API running?", 0);
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) window.dispatchEvent(new CustomEvent("reelforge:unauthorized", { detail: 401 }));

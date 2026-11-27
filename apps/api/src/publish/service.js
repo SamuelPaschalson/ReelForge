@@ -92,12 +92,12 @@ export function explainPublishError(err = {}) {
     spam_risk_too_many_posts: ["TikTok's daily posting limit for this account is reached. Try again tomorrow.", { limit: true }],
     spam_risk_too_many_pending_share: ["This TikTok account has too many videos waiting in its inbox. Post or delete some in the TikTok app, then try again.", { limit: true }],
     spam_risk_user_banned_from_posting: ["TikTok has paused posting for this account. Check notifications in the TikTok app.", { limit: true }],
-    reached_active_user_cap: ["ReelForge's TikTok app has reached today's limit of posting accounts while TikTok reviews it. Try again tomorrow.", { limit: true }],
-    unaudited_client_can_only_post_to_private_accounts: ["Until TikTok approves ReelForge, direct posts must be private. Choose Send to drafts, or set privacy to Only me.", {}],
+    reached_active_user_cap: ["RinDrow's TikTok app has reached today's limit of posting accounts while TikTok reviews it. Try again tomorrow.", { limit: true }],
+    unaudited_client_can_only_post_to_private_accounts: ["Until TikTok approves RinDrow, direct posts must be private. Choose Send to drafts, or set privacy to Only me.", {}],
     privacy_level_option_mismatch: ["That privacy setting isn't available for this TikTok account. Pick another one.", {}],
     access_token_invalid: [`Your TikTok login has expired. ${RECONNECT}`, { reconnect: true }],
     scope_not_authorized: [`TikTok needs permission to post. ${RECONNECT}`, { reconnect: true }],
-    rate_limit_exceeded: ["TikTok is busy right now; ReelForge will retry shortly.", { limit: true, transient: true }],
+    rate_limit_exceeded: ["TikTok is busy right now; RinDrow will retry shortly.", { limit: true, transient: true }],
   }[code];
   if (tt) return { msg: tt[0], ...tt[1] };
   if (/TikTok rejected the video: (\w+)/.test(m)) {
@@ -109,7 +109,7 @@ export function explainPublishError(err = {}) {
       picture_size_check_failed: "the video size wasn't accepted",
       video_pull_failed: "TikTok couldn't fetch the upload",
       publish_cancelled: "the post was cancelled in TikTok",
-      auth_removed: "ReelForge's access was removed in TikTok",
+      auth_removed: "RinDrow's access was removed in TikTok",
       spam_risk_too_many_posts: "the daily posting limit was reached",
     }[reason];
     if (why) return { msg: `TikTok didn't accept this video: ${why}.`, reconnect: reason === "auth_removed" };
@@ -118,10 +118,10 @@ export function explainPublishError(err = {}) {
   if (code === 190 || code === 102) return { msg: `Your Facebook login has expired or changed. ${RECONNECT}`, reconnect: true };
   if (code === 10 || code === 200 || (code >= 200 && code <= 299)) return { msg: `Meta needs permission again to post here. ${RECONNECT}`, reconnect: true };
   if (code === 368) return { msg: "Meta has temporarily blocked posting from this account. Check the account in Facebook, then try later.", limit: true };
-  if ([4, 17, 32, 613].includes(code)) return { msg: "Meta is limiting requests right now; ReelForge will retry shortly.", limit: true, transient: true };
+  if ([4, 17, 32, 613].includes(code)) return { msg: "Meta is limiting requests right now; RinDrow will retry shortly.", limit: true, transient: true };
   if (sub === 2207042 || /content publishing limit/i.test(m)) return { msg: "Instagram's limit of 50 posts a day from apps is reached for this account. Try again tomorrow.", limit: true };
   if (sub === 2207026 || sub === 2207009) return { msg: "Instagram didn't accept the video format. Restyle the clip and try again." };
-  if (sub === 2207001 || sub === 2207003) return { msg: "Instagram had a problem processing the video; ReelForge will retry.", transient: true };
+  if (sub === 2207001 || sub === 2207003) return { msg: "Instagram had a problem processing the video; RinDrow will retry.", transient: true };
   if (sub === 2207020) return { msg: "Instagram's upload session expired; try again." };
   return { msg: m || "Something went wrong while posting." };
 }

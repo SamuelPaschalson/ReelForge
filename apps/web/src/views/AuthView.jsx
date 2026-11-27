@@ -39,7 +39,7 @@ function BrandPanel() {
       <div className="pointer-events-none absolute inset-0 grid-fade" />
       <div className="pointer-events-none absolute -left-40 -top-40 h-[40rem] w-[40rem] rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.35),transparent)]" />
       <div className="pointer-events-none absolute -bottom-40 -right-40 h-[34rem] w-[34rem] rounded-full bg-[radial-gradient(closest-side,rgba(255,45,122,0.22),transparent)]" />
-      <a href="#/" className="relative w-fit"><img src="/brand/logo-light.png" alt="ReelForge" className="h-9 w-auto" /></a>
+      <a href="#/" className="relative w-fit"><img src="/brand/logo-light.png" alt="RinDrow" className="h-9 w-auto" /></a>
       <div className="relative">
         <h2 className="h-hero text-5xl leading-[1.02] xl:text-6xl">
           One long video.<br />A month of <span className="text-gradient">shorts.</span>
@@ -165,7 +165,7 @@ export default function AuthView({ mode = "login", params }) {
           </form>
 
           <p className="mt-6 text-center text-sm text-ink-500">
-            {isSignup ? "Already have an account?" : "New to ReelForge?"}{" "}
+            {isSignup ? "Already have an account?" : "New to RinDrow?"}{" "}
             <a href={switchHref} className="font-semibold text-clay hover:text-clay-600">{isSignup ? "Log in" : "Create an account"}</a>
           </p>
           {isSignup && (

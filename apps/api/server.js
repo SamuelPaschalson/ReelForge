@@ -28,7 +28,7 @@ import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from
 
 const VERSION = "0.3.0";
 const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
-// Guests can try ReelForge without an account, within limits; signing up
+// Guests can try RinDrow without an account, within limits; signing up
 // keeps their projects and unlocks downloads, publishing and more projects.
 const GUEST_MAX_PROJECTS = Math.max(1, parseInt(process.env.GUEST_MAX_PROJECTS, 10) || 2);
 const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 6), 60 * 60_000);
@@ -98,7 +98,7 @@ function parseOptions(body, plan) {
 }
 
 // Admin switch (Settings > Free plan watermark), off by default: when on, free
-// (and guest) exports always carry the ReelForge watermark and only paid plans
+// (and guest) exports always carry the RinDrow watermark and only paid plans
 // (Creator/Pro) may change or remove it. Enforced server-side so the UI can't
 // be bypassed.
 const freeWatermarkForced = () => getSetting("FREE_PLAN_WATERMARK") === "on";
@@ -185,7 +185,7 @@ async function applyBrandKit(options, ownerId, kitId) {
   options.brandKitId = kit.id;
   options.brandKitName = kit.name;
   if (c.preset) options.captionStyle = c.preset;
-  // The kit's watermark (text, ReelForge or the owner's logo) wins when it has one.
+  // The kit's watermark (text, RinDrow or the owner's logo) wins when it has one.
   if (c.watermarkMode && c.watermarkMode !== "none") Object.assign(options, watermarkOptions(c));
   else if (c.watermark && !c.watermarkMode) Object.assign(options, { watermark: c.watermark, watermarkMode: "text" });
   if (typeof c.progressBar === "boolean") options.progressBar = c.progressBar;
@@ -1014,7 +1014,7 @@ try {
   await initDb();
 } catch (e) {
   console.error(`\n[db] Can't connect to MySQL: ${e.message}`);
-  console.error("     ReelForge needs MySQL for accounts. Check MYSQL_* in apps/api/.env and that MySQL is running.\n");
+  console.error("     RinDrow needs MySQL for accounts. Check MYSQL_* in apps/api/.env and that MySQL is running.\n");
   process.exit(1);
 }
 await loadSettings();
@@ -1031,7 +1031,7 @@ setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
 
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
-  console.log(`ReelForge API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);
+  console.log(`RinDrow API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);
   console.log(`  ${users} · restored ${restored} project(s), ${nAccounts} connected account(s), ${nJobs} publish job(s)`);
   console.log(`  ${config.maxConcurrentJobs} worker(s) · LLM ${llmConfigured() ? "on" : "off"} · max ${MAX_ACTIVE_PER_USER} active job(s) per user`);
   if (!firstAdmin) console.log("  No users yet: the first person to sign up becomes the super admin.");

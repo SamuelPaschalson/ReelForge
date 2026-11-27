@@ -73,7 +73,7 @@ const APP_NAV = [
   ["Analytics", "/analytics"],
 ];
 
-// Pages anyone can open. Guests can try ReelForge (create projects, watch
+// Pages anyone can open. Guests can try RinDrow (create projects, watch
 // them render, preview clips) before having an account.
 const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms"]);
 const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
@@ -308,7 +308,7 @@ export default function App() {
         <footer className="border-t border-line bg-paper/60">
           <div className="wrap flex flex-col items-center justify-between gap-3 py-6 text-sm text-ink-400 sm:flex-row">
             <Logo size={24} onClick={() => navigate("/")} />
-            <p className="text-center">© {new Date().getFullYear()} ReelForge. All rights reserved.</p>
+            <p className="text-center">© {new Date().getFullYear()} RinDrow. All rights reserved.</p>
             <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-semibold text-ink-500">
               <a href="/privacy" className="underline-offset-4 hover:text-ink hover:underline">Privacy</a>
               <a href="/terms" className="underline-offset-4 hover:text-ink hover:underline">Terms</a>

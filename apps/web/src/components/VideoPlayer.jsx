@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// ReelForge's own player: brand scrubber, big play state, speed, volume,
+// RinDrow's own player: brand scrubber, big play state, speed, volume,
 // fullscreen and hotkeys. Native controls are never shown, so there is no
 // browser download menu; `protect` also blocks the context menu (guests).
 

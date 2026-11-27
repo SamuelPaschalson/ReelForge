@@ -10,13 +10,13 @@ export const PLANS = [
 ];
 
 export const HOME = {
-  title: "ReelForge | Turn one long video into a month of shorts",
+  title: "RinDrow | Turn one long video into a month of shorts",
   description: "Turn long videos into captioned, face-tracked shorts with sound effects, and post them to YouTube Shorts, TikTok, Instagram and Facebook. Free to start.",
   h1: "Turn one long video into a month of shorts",
-  intro: "Paste a link or upload a podcast, sermon, interview or stream. ReelForge finds the strongest standalone moments, keeps the speaker in frame, adds animated captions, sound effects and your branding, and posts the clips for you.",
+  intro: "Paste a link or upload a podcast, sermon, interview or stream. RinDrow finds the strongest standalone moments, keeps the speaker in frame, adds animated captions, sound effects and your branding, and posts the clips for you.",
   faqs: [
-    ["What does ReelForge do?", "It turns one long video into many short vertical clips. It picks the best standalone moments, tracks faces so the speaker stays in frame, adds captions, sound effects and branding, and publishes to YouTube, TikTok, Instagram and Facebook."],
-    ["Is ReelForge free?", "Yes. The Free plan includes 150 credits a month, and one credit covers one minute of source video. Paid plans are $6 and $12 a month."],
+    ["What does RinDrow do?", "It turns one long video into many short vertical clips. It picks the best standalone moments, tracks faces so the speaker stays in frame, adds captions, sound effects and branding, and publishes to YouTube, TikTok, Instagram and Facebook."],
+    ["Is RinDrow free?", "Yes. The Free plan includes 150 credits a month, and one credit covers one minute of source video. Paid plans are $6 and $12 a month."],
     ["Which platforms can I post to?", "YouTube (Shorts or regular videos), TikTok, Instagram Reels and Facebook Reels, with scheduling on paid plans."],
     ["Can I edit the clips?", "Yes. Trim any clip, fix caption words, move or add sound effects, restyle every clip at once, or translate the captions."],
     ["Does the score predict views?", "No. The score rates how well a clip stands on its own: a strong opening, a complete thought and a clean ending. Any clip can be the one that takes off."],
@@ -27,15 +27,15 @@ export const PAGES = [
   {
     slug: "podcast-clips",
     nav: "Podcast clips",
-    title: "Podcast Clip Maker: Turn Episodes into Shorts | ReelForge",
+    title: "Podcast Clip Maker: Turn Episodes into Shorts | RinDrow",
     description: "Turn podcast episodes into vertical clips with split-screen speakers, animated captions and sound effects. Post to Shorts, TikTok and Reels. Free to start.",
     kicker: "For podcasters",
     h1: "Turn every podcast episode into a week of clips",
-    intro: "Upload an episode or paste its YouTube link. ReelForge finds the moments that stand on their own, frames whoever is talking and captions every word.",
-    steps: ["Add your episode (video or audio-only)", "ReelForge picks the best moments and frames the speakers", "Review, tweak and post or schedule everywhere"],
+    intro: "Upload an episode or paste its YouTube link. RinDrow finds the moments that stand on their own, frames whoever is talking and captions every word.",
+    steps: ["Add your episode (video or audio-only)", "RinDrow picks the best moments and frames the speakers", "Review, tweak and post or schedule everywhere"],
     features: [
       ["Split screen that follows the talker", "Two hosts or a guest on screen? Each gets a panel, and framing follows whoever is speaking."],
-      ["Audio-only episodes too", "No video? ReelForge makes an audiogram: your brand colours with a live waveform and captions."],
+      ["Audio-only episodes too", "No video? RinDrow makes an audiogram: your brand colours with a live waveform and captions."],
       ["Captions people actually read", "Word-by-word animated captions in 8 styles, placed anywhere on screen."],
       ["Sound effects where it hits", "Booms and build-ups land on the lines the speaker hits hardest, measured from their voice."],
       ["Clips or parts", "Pick the best moments, or split a whole episode into Part 1, Part 2, Part 3 for series posting."],
@@ -51,11 +51,11 @@ export const PAGES = [
   {
     slug: "youtube-shorts-maker",
     nav: "YouTube Shorts maker",
-    title: "YouTube Shorts Maker from Long Videos | ReelForge",
+    title: "YouTube Shorts Maker from Long Videos | RinDrow",
     description: "Paste a YouTube link and get Shorts that keep the speaker in frame, with animated captions and hook titles. Publish straight to your channel. Free to start.",
     kicker: "For YouTubers",
     h1: "Make YouTube Shorts from any long video",
-    intro: "Paste a YouTube link or upload a file. ReelForge turns it into vertical Shorts with captions and posts them to your channel, scheduled if you like.",
+    intro: "Paste a YouTube link or upload a file. RinDrow turns it into vertical Shorts with captions and posts them to your channel, scheduled if you like.",
     steps: ["Paste a link and pick the download quality", "Choose clip length, count and caption style", "Publish to your channel or schedule for later"],
     features: [
       ["Shorts or regular uploads", "Vertical and square clips under 3 minutes post as Shorts; 16:9 clips post as regular videos."],
@@ -65,7 +65,7 @@ export const PAGES = [
       ["No double posts", "Retries never post the same clip twice to the same channel."],
     ],
     faqs: [
-      ["Can ReelForge post directly to YouTube?", "Yes. Connect your channel once, then publish or schedule clips from the clip screen."],
+      ["Can RinDrow post directly to YouTube?", "Yes. Connect your channel once, then publish or schedule clips from the clip screen."],
       ["Will my clips show up as Shorts?", "Vertical or square clips up to 3 minutes are posted as Shorts. Wider or longer clips go up as regular videos."],
       ["Do I need rights to the video?", "Yes. Only process videos you own or have permission to use."],
       ["Can I schedule Shorts?", "Yes. Pick a date and time and YouTube publishes the clip then."],
@@ -75,11 +75,11 @@ export const PAGES = [
   {
     slug: "tiktok-clip-maker",
     nav: "TikTok clip maker",
-    title: "TikTok Clip Maker: Long Video to TikToks | ReelForge",
+    title: "TikTok Clip Maker: Long Video to TikToks | RinDrow",
     description: "Turn long videos into TikTok-ready vertical clips with captions, sound effects and your branding. Send to TikTok drafts or post directly. Free to start.",
     kicker: "For TikTok",
     h1: "Turn long videos into TikToks in minutes",
-    intro: "ReelForge cuts your long video into punchy vertical clips sized for TikTok, captions them and sends them to your account as drafts or live posts.",
+    intro: "RinDrow cuts your long video into punchy vertical clips sized for TikTok, captions them and sends them to your account as drafts or live posts.",
     steps: ["Upload or paste a link", "Pick Punchy sound effects and a caption style", "Send to TikTok drafts or post directly"],
     features: [
       ["Built for the For You page", "Clips open on a strong line, and dead air at the start and end is trimmed."],
@@ -99,7 +99,7 @@ export const PAGES = [
   {
     slug: "instagram-reels-maker",
     nav: "Instagram Reels maker",
-    title: "Instagram Reels Maker from Long Videos | ReelForge",
+    title: "Instagram Reels Maker from Long Videos | RinDrow",
     description: "Create Instagram Reels and Facebook Reels from long videos: vertical framing, animated captions, branding and scheduling in one place. Free to start.",
     kicker: "For Instagram and Facebook",
     h1: "Reels from your long videos, ready to post",
@@ -123,11 +123,11 @@ export const PAGES = [
   {
     slug: "sermon-clips",
     nav: "Sermon clips",
-    title: "Sermon Clips: Turn Church Services into Shorts | ReelForge",
+    title: "Sermon Clips: Turn Church Services into Shorts | RinDrow",
     description: "Turn sermons, praise sessions and church events into captioned vertical clips for YouTube, TikTok, Instagram and Facebook. Free to start.",
     kicker: "For churches and ministries",
     h1: "Share your sermons as daily clips",
-    intro: "Upload a service or paste its livestream link. ReelForge finds the strongest moments of the message, captions every word and gets them ready to post all week.",
+    intro: "Upload a service or paste its livestream link. RinDrow finds the strongest moments of the message, captions every word and gets them ready to post all week.",
     steps: ["Add the service recording or livestream link", "Pick clips or split the whole message into parts", "Post or schedule across your church's channels"],
     features: [
       ["Moments that stand alone", "Clips start and end on complete thoughts, so a verse or point lands on its own."],
@@ -147,11 +147,11 @@ export const PAGES = [
   {
     slug: "auto-captions",
     nav: "Auto captions",
-    title: "Auto Captions for Short Videos, Animated | ReelForge",
+    title: "Auto Captions for Short Videos, Animated | RinDrow",
     description: "Animated word-by-word captions for Shorts, TikTok and Reels: 8 styles, any position, pop, bounce, karaoke and typewriter animations. Free to start.",
     kicker: "Captions",
     h1: "Animated captions that keep people watching",
-    intro: "ReelForge transcribes every word with exact timing and burns in captions that pop, bounce or highlight word by word, wherever you want them on screen.",
+    intro: "RinDrow transcribes every word with exact timing and burns in captions that pop, bounce or highlight word by word, wherever you want them on screen.",
     steps: ["Add a video", "Pick a style, animation and position (see live previews)", "Fix any word in the editor, then export or post"],
     features: [
       ["8 caption styles", "Bold pop, karaoke, boxed, neon, minimal and more, each previewed before you choose."],
@@ -171,11 +171,11 @@ export const PAGES = [
   {
     slug: "split-video-into-parts",
     nav: "Split video into parts",
-    title: "Split a Long Video into Parts (Part 1, 2, 3) | ReelForge",
+    title: "Split a Long Video into Parts (Part 1, 2, 3) | RinDrow",
     description: "Cut a long video into equal parts at natural pauses, with Part 1, Part 2 labels and captions, ready for series posting. Free to start.",
     kicker: "Parts",
     h1: "Split any long video into Part 1, Part 2, Part 3",
-    intro: "Choose how long each part should be. ReelForge cuts the whole video at natural pauses so no sentence is chopped in half, and labels every part.",
+    intro: "Choose how long each part should be. RinDrow cuts the whole video at natural pauses so no sentence is chopped in half, and labels every part.",
     steps: ["Add a video and choose Split into parts", "Set the length of each part, or a platform limit", "Download or post the series"],
     features: [
       ["Cuts at pauses", "Parts end between sentences, not in the middle of a word."],
@@ -195,23 +195,23 @@ export const PAGES = [
   {
     slug: "video-sound-effects",
     nav: "Sound effects",
-    title: "Add Sound Effects to Short Videos Automatically | ReelForge",
+    title: "Add Sound Effects to Short Videos Automatically | RinDrow",
     description: "Whooshes, booms, risers and an intensify moment placed where the speaker hits hardest, or exactly where you choose. For Shorts, TikTok and Reels.",
     kicker: "Sound effects",
     h1: "Sound effects that land on the big moments",
-    intro: "ReelForge listens to how hard each word is spoken and places sounds on the moments that matter. Prefer control? Add any sound at any second yourself.",
-    steps: ["Pick Subtle or Punchy (hear them first)", "ReelForge places sounds on the hook, cuts and strongest lines", "Move, remove or add sounds in the clip editor"],
+    intro: "RinDrow listens to how hard each word is spoken and places sounds on the moments that matter. Prefer control? Add any sound at any second yourself.",
+    steps: ["Pick Subtle or Punchy (hear them first)", "RinDrow places sounds on the hook, cuts and strongest lines", "Move, remove or add sounds in the clip editor"],
     features: [
       ["Placed by the voice", "The engine measures loudness under every word and finds the lines that hit hardest."],
       ["Intensify", "A riser builds into a boom with a quick zoom-in on the strongest moment."],
       ["8 sounds", "Whoosh, swoosh, pop, ding, riser, boom, impact and bass drop."],
       ["Never over the voice", "Sounds sit under speech and are spaced out so clips never feel noisy."],
-      ["Free to use", "The sounds are made by ReelForge, so you can post them anywhere."],
+      ["Free to use", "The sounds are made by RinDrow, so you can post them anywhere."],
     ],
     faqs: [
       ["Can I choose where sounds go?", "Yes. In the clip editor, pause where you want a sound and add it at the playhead."],
       ["Will sound effects drown out the speaker?", "No. They're mixed under the voice after its loudness is levelled."],
-      ["Are the sounds copyright-free?", "Yes. They're made by ReelForge and free to use on any platform."],
+      ["Are the sounds copyright-free?", "Yes. They're made by RinDrow and free to use on any platform."],
       ["Can I turn them off?", "Yes. Choose Off, or remove sounds from a single clip."],
     ],
     related: ["tiktok-clip-maker", "podcast-clips", "auto-captions"],
@@ -219,11 +219,11 @@ export const PAGES = [
   {
     slug: "speaker-tracking",
     nav: "Speaker tracking",
-    title: "Auto Reframe to Vertical with Face Tracking | ReelForge",
+    title: "Auto Reframe to Vertical with Face Tracking | RinDrow",
     description: "Turn 16:9 video into 9:16 with face tracking that keeps the speaker in frame, and split screen that follows whoever is talking. Free to start.",
     kicker: "Framing",
     h1: "Keep the speaker in frame, automatically",
-    intro: "Wide videos lose the speaker when cropped to vertical. ReelForge tracks faces through every shot and follows whoever is talking.",
+    intro: "Wide videos lose the speaker when cropped to vertical. RinDrow tracks faces through every shot and follows whoever is talking.",
     steps: ["Add a wide video", "Pick Auto, Crop, Fit or Split framing", "Get vertical clips with the speaker centred"],
     features: [
       ["Face tracking", "The crop follows the speaker smoothly and jumps cleanly on scene cuts."],
@@ -243,14 +243,14 @@ export const PAGES = [
   {
     slug: "translate-video-captions",
     nav: "Translate captions",
-    title: "Translate Video Captions into 27 Languages | ReelForge",
+    title: "Translate Video Captions into 27 Languages | RinDrow",
     description: "Burn translated captions into short clips or download subtitles in 27 languages, including Yoruba, Hausa, Igbo, Swahili, French and Arabic.",
     kicker: "Languages",
     h1: "Reach new audiences in 25+ languages",
-    intro: "Speak in one language, post in many. ReelForge transcribes your clip, then burns in captions translated into the language you choose.",
-    steps: ["Pick the spoken language, or let ReelForge detect it", "Choose a language to translate captions into", "Download subtitle files in any language"],
+    intro: "Speak in one language, post in many. RinDrow transcribes your clip, then burns in captions translated into the language you choose.",
+    steps: ["Pick the spoken language, or let RinDrow detect it", "Choose a language to translate captions into", "Download subtitle files in any language"],
     features: [
-      ["Spoken language detection", "ReelForge detects the language, or you pick it if it guesses wrong."],
+      ["Spoken language detection", "RinDrow detects the language, or you pick it if it guesses wrong."],
       ["Burned-in translation", "Captions are translated and timed to the speech."],
       ["Subtitle files", "Download .srt subtitles per clip in 25+ languages."],
       ["Same styles", "Translated captions use your caption style and brand kit."],
@@ -267,12 +267,12 @@ export const PAGES = [
   {
     slug: "opusclip-alternative",
     nav: "OpusClip alternative",
-    title: "An OpusClip Alternative for Everyday Creators | ReelForge",
-    description: "Looking for an OpusClip alternative? ReelForge clips, captions, adds sound effects and posts your shorts from $0, with $6 and $12 plans.",
+    title: "An OpusClip Alternative for Everyday Creators | RinDrow",
+    description: "Looking for an OpusClip alternative? RinDrow clips, captions, adds sound effects and posts your shorts from $0, with $6 and $12 plans.",
     kicker: "Compare",
     h1: "An OpusClip alternative built for everyday creators",
-    intro: "If you want AI clipping with full control over every clip, and a price that suits daily posting, ReelForge is worth a try. Start free and compare for yourself.",
-    steps: ["Start free with 150 credits", "Run the same video through ReelForge", "Compare the clips, the control and the price"],
+    intro: "If you want AI clipping with full control over every clip, and a price that suits daily posting, RinDrow is worth a try. Start free and compare for yourself.",
+    steps: ["Start free with 150 credits", "Run the same video through RinDrow", "Compare the clips, the control and the price"],
     features: [
       ["Plans from $0", "Free, Creator at $6 a month and Pro at $12 a month."],
       ["Edit every clip", "Trim, fix caption words and place sound effects, then re-render just that clip."],
@@ -281,9 +281,9 @@ export const PAGES = [
       ["Honest scores", "Scores rate how well a clip stands alone; we don't promise views."],
     ],
     faqs: [
-      ["Is ReelForge cheaper?", "Our paid plans are $6 and $12 a month, with a free plan. Compare with current pricing on any tool you're considering."],
+      ["Is RinDrow cheaper?", "Our paid plans are $6 and $12 a month, with a free plan. Compare with current pricing on any tool you're considering."],
       ["Can I move my workflow over?", "Yes. Paste the same links or upload the same files and you'll have clips in one run."],
-      ["Does ReelForge auto-post?", "Yes, to YouTube, TikTok, Instagram and Facebook, with scheduling."],
+      ["Does RinDrow auto-post?", "Yes, to YouTube, TikTok, Instagram and Facebook, with scheduling."],
       ["Is there a free trial?", "The Free plan is free forever, with 150 credits a month."],
     ],
     related: ["podcast-clips", "youtube-shorts-maker", "video-sound-effects"],
@@ -293,8 +293,8 @@ export const PAGES = [
 // Simple static pages (no feature layout).
 export const PRICING_PAGE = {
   slug: "pricing",
-  title: "Pricing: Free, $6 and $12 Plans | ReelForge",
-  description: "ReelForge pricing: Free forever, Creator at $6 a month and Pro at $12 a month. One credit covers one minute of video; clipping and captions are included.",
+  title: "Pricing: Free, $6 and $12 Plans | RinDrow",
+  description: "RinDrow pricing: Free forever, Creator at $6 a month and Pro at $12 a month. One credit covers one minute of video; clipping and captions are included.",
   h1: "Simple pricing for daily creators",
   intro: "Start free. One credit covers one minute of source video, and clipping and captions are always included.",
   faqs: [

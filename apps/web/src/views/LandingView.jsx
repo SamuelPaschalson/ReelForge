@@ -89,7 +89,7 @@ function Hero() {
           </h1>
 
           <p className="mx-auto mt-6 max-w-xl animate-fade-up text-[17px] leading-relaxed text-cream-100/65 [animation-delay:650ms] lg:mx-0">
-            ReelForge finds the moments worth posting, follows the speaker into vertical, adds
+            RinDrow finds the moments worth posting, follows the speaker into vertical, adds
             animated captions, and publishes everywhere. All in one place.
           </p>
 
@@ -199,7 +199,7 @@ function Compare() {
         <Reveal delay={120} variant="right">
           <div className="spotlight spotlight-dark relative h-full overflow-hidden rounded-xl3 bg-night p-8 text-cream-50 shadow-lift">
             <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.4),transparent)]" />
-            <img src="/brand/logo-light.png" alt="ReelForge" className="relative h-7 w-auto" />
+            <img src="/brand/logo-light.png" alt="RinDrow" className="relative h-7 w-auto" />
             <ul className="relative mt-5 space-y-4">
               {AUTO.map((m) => (
                 <li key={m} className="flex gap-3 text-cream-100/90">
@@ -241,7 +241,7 @@ function FinalCTA() {
           <div className="pointer-events-none absolute left-1/2 top-[-12rem] h-[30rem] w-[56rem] -translate-x-1/2 animate-glow rounded-full bg-[radial-gradient(closest-side,rgba(108,71,255,0.45),transparent)]" />
           <p className="kicker-dark relative">Ready when you are</p>
           <SplitText className="h-hero relative mx-auto mt-4 max-w-3xl text-4xl leading-[1.02] sm:text-6xl" delay={250} text="Your next 30 posts are" accent="already recorded." />
-          <p className="relative mx-auto mt-5 max-w-md text-cream-100/65">Drop in a video and see what ReelForge pulls out of it. Free to start, no card needed.</p>
+          <p className="relative mx-auto mt-5 max-w-md text-cream-100/65">Drop in a video and see what RinDrow pulls out of it. Free to start, no card needed.</p>
           <div className="relative mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <button onClick={() => scrollTo("start")} className="btn-accent px-8 py-4 text-base">
               Upload a video <ArrowRight width="18" height="18" />

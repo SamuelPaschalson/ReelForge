@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { openCookieSettings } from "../components/CookieConsent.jsx";
 
-// Privacy Policy + Terms of Service. Written to match what ReelForge actually
+// Privacy Policy + Terms of Service. Written to match what RinDrow actually
 // does with data (see apps/api). Company details come from the environment so
 // the operator can set them without code changes:
-//   VITE_LEGAL_ENTITY       registered company name      (default "ReelForge")
+//   VITE_LEGAL_ENTITY       registered company name      (default "RinDrow")
 //   VITE_LEGAL_EMAIL        privacy / legal contact      (strongly recommended)
 //   VITE_LEGAL_ADDRESS      postal address               (optional)
 //   VITE_LEGAL_JURISDICTION governing law, e.g. "Nigeria" or "the State of Delaware, USA"
 // Have a lawyer review both documents before launch.
 
-const ENTITY = import.meta.env.VITE_LEGAL_ENTITY || "ReelForge";
+const ENTITY = import.meta.env.VITE_LEGAL_ENTITY || "RinDrow";
 const EMAIL = import.meta.env.VITE_LEGAL_EMAIL || "";
 const ADDRESS = import.meta.env.VITE_LEGAL_ADDRESS || "";
 const JURISDICTION = import.meta.env.VITE_LEGAL_JURISDICTION || "";
@@ -25,7 +25,7 @@ function Contact() {
 const PRIVACY = [
   ["overview", "Overview", (
     <>
-      <p>This Privacy Policy explains how {ENTITY} ("ReelForge", "we", "us") collects, uses and protects your information when you use the ReelForge website and app (the "Service"). We collect only what we need to run the Service, we never sell your personal information, and we don't use your videos to advertise to you.</p>
+      <p>This Privacy Policy explains how {ENTITY} ("RinDrow", "we", "us") collects, uses and protects your information when you use the RinDrow website and app (the "Service"). We collect only what we need to run the Service, we never sell your personal information, and we don't use your videos to advertise to you.</p>
     </>
   )],
   ["collect", "Information we collect", (
@@ -35,7 +35,7 @@ const PRIVACY = [
       <p><b>Connected channels.</b> When you connect YouTube, TikTok, Instagram or Facebook, we store the access tokens those platforms issue (encrypted) and basic channel details such as the channel name, so we can publish on your behalf. We only post what you ask us to post.</p>
       <p><b>Billing.</b> Payments are processed by Stripe. We receive your plan, payment status and a Stripe customer reference. We never see or store your full card number.</p>
       <p><b>Technical data.</b> IP address, browser and device type, and security logs (for example sign-in attempts), used to keep the Service secure and prevent abuse.</p>
-      <p><b>Guests.</b> If you try ReelForge without an account, we set a guest cookie so your projects stay linked to your browser.</p>
+      <p><b>Guests.</b> If you try RinDrow without an account, we set a guest cookie so your projects stay linked to your browser.</p>
     </>
   )],
   ["use", "How we use your information", (
@@ -55,17 +55,17 @@ const PRIVACY = [
     <>
       <p>We don't sell or rent personal information. We share it only:</p>
       <ul>
-        <li>With service providers who help us run ReelForge (hosting, payments by Stripe, AI processing, email), under contracts that limit their use of your data.</li>
+        <li>With service providers who help us run RinDrow (hosting, payments by Stripe, AI processing, email), under contracts that limit their use of your data.</li>
         <li>With the platforms you connect, when you publish to them. Their own privacy policies then apply to what you post.</li>
-        <li>When required by law, or to protect the rights, safety and security of our users, the public or ReelForge.</li>
+        <li>When required by law, or to protect the rights, safety and security of our users, the public or RinDrow.</li>
         <li>As part of a merger, acquisition or sale of assets, in which case we'll tell you before your information becomes subject to a different policy.</li>
       </ul>
     </>
   )],
   ["platforms", "YouTube, Google, TikTok and Meta", (
     <>
-      <p>ReelForge uses the YouTube API Services to upload videos you choose. By connecting YouTube you also agree to the <a className="font-semibold text-clay-600 hover:underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a>, and Google's handling of your data is described in the <a className="font-semibold text-clay-600 hover:underline" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>.</p>
-      <p>You can disconnect any channel at any time from Channels in ReelForge, which deletes the stored tokens. You can also revoke ReelForge's access from your Google account's <a className="font-semibold text-clay-600 hover:underline" href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">security settings</a>, or from your TikTok, Instagram or Facebook app settings.</p>
+      <p>RinDrow uses the YouTube API Services to upload videos you choose. By connecting YouTube you also agree to the <a className="font-semibold text-clay-600 hover:underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a>, and Google's handling of your data is described in the <a className="font-semibold text-clay-600 hover:underline" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>.</p>
+      <p>You can disconnect any channel at any time from Channels in RinDrow, which deletes the stored tokens. You can also revoke RinDrow's access from your Google account's <a className="font-semibold text-clay-600 hover:underline" href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">security settings</a>, or from your TikTok, Instagram or Facebook app settings.</p>
     </>
   )],
   ["retention", "How long we keep information", (
@@ -77,7 +77,7 @@ const PRIVACY = [
     </ul>
   )],
   ["metadata", "Metadata in your exports", (
-    <p>By default, files you export from ReelForge have the source file's metadata removed (such as device, location, dates and tags). You can choose to keep it in a project's options.</p>
+    <p>By default, files you export from RinDrow have the source file's metadata removed (such as device, location, dates and tags). You can choose to keep it in a project's options.</p>
   )],
   ["cookies", "Cookies", (
     <p>We use essential cookies to keep you signed in, protect your account and keep guest projects for 24 hours. Optional analytics run only with your consent. You can change your choice at any time in <button type="button" onClick={openCookieSettings} className="font-semibold text-clay-600 underline-offset-4 hover:underline">Cookie settings</button>.</p>
@@ -95,7 +95,7 @@ const PRIVACY = [
     <p>We and our service providers may process information in countries other than yours. Where required, we use appropriate safeguards such as standard contractual clauses.</p>
   )],
   ["children", "Children", (
-    <p>ReelForge isn't for children under 13 (or under 16 in the EEA and UK). We don't knowingly collect their information. If you believe a child has given us personal information, contact us and we'll delete it.</p>
+    <p>RinDrow isn't for children under 13 (or under 16 in the EEA and UK). We don't knowingly collect their information. If you believe a child has given us personal information, contact us and we'll delete it.</p>
   )],
   ["changes", "Changes to this policy", (
     <p>We may update this policy as the Service changes. If the changes are significant we'll notify you in the app or by email before they take effect. The date at the top shows when it was last updated.</p>
@@ -107,7 +107,7 @@ const PRIVACY = [
 
 const TERMS = [
   ["agreement", "Agreement", (
-    <p>These Terms of Service ("Terms") are an agreement between you and {ENTITY} for your use of ReelForge (the "Service"). By using the Service you agree to these Terms and to our <a href="/privacy" className="font-semibold text-clay-600 hover:underline">Privacy Policy</a>. If you use ReelForge for an organization, you confirm you're authorized to accept these Terms for it.</p>
+    <p>These Terms of Service ("Terms") are an agreement between you and {ENTITY} for your use of RinDrow (the "Service"). By using the Service you agree to these Terms and to our <a href="/privacy" className="font-semibold text-clay-600 hover:underline">Privacy Policy</a>. If you use RinDrow for an organization, you confirm you're authorized to accept these Terms for it.</p>
   )],
   ["account", "Your account", (
     <ul>
@@ -136,7 +136,7 @@ const TERMS = [
     </>
   )],
   ["copyright", "Copyright complaints", (
-    <p>We respect intellectual property. If you believe content on ReelForge infringes your copyright, send a notice to <Contact /> with: your contact details, the work you say is infringed, where the material is on our Service, a statement that you believe in good faith the use isn't authorized, a statement that your notice is accurate and that you're the owner or authorized to act for the owner, and your signature. We'll act on valid notices and may close the accounts of repeat infringers.</p>
+    <p>We respect intellectual property. If you believe content on RinDrow infringes your copyright, send a notice to <Contact /> with: your contact details, the work you say is infringed, where the material is on our Service, a statement that you believe in good faith the use isn't authorized, a statement that your notice is accurate and that you're the owner or authorized to act for the owner, and your signature. We'll act on valid notices and may close the accounts of repeat infringers.</p>
   )],
   ["platforms", "Third-party platforms", (
     <p>Publishing to YouTube, TikTok, Instagram or Facebook is subject to those platforms' own terms and policies, which you agree to follow. We aren't responsible for their availability, decisions (such as removing a video or limiting reach) or changes to their services.</p>
@@ -153,7 +153,7 @@ const TERMS = [
     <p>AI features such as moment ranking, titles and caption translation can make mistakes. Review clips, titles, captions and translations before you publish them.</p>
   )],
   ["availability", "Changes and availability", (
-    <p>We're always improving ReelForge and may add, change or remove features. We aim for high availability but don't guarantee the Service will be uninterrupted or error-free. Keep your own copies of important videos.</p>
+    <p>We're always improving RinDrow and may add, change or remove features. We aim for high availability but don't guarantee the Service will be uninterrupted or error-free. Keep your own copies of important videos.</p>
   )],
   ["termination", "Suspension and termination", (
     <p>You can stop using the Service and delete your account at any time. We may suspend or end your access if you break these Terms, if required by law, or to protect users or the Service. Sections that by their nature should survive termination will survive.</p>
@@ -187,7 +187,7 @@ export default function LegalView({ doc = "privacy" }) {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = `${isPrivacy ? "Privacy Policy" : "Terms of Service"} · ReelForge`;
+    document.title = `${isPrivacy ? "Privacy Policy" : "Terms of Service"} · RinDrow`;
     window.scrollTo({ top: 0 });
     return () => { document.title = prev; };
   }, [isPrivacy]);
@@ -220,7 +220,7 @@ export default function LegalView({ doc = "privacy" }) {
           <p className="mt-4 max-w-2xl text-cream-100/70">
             {isPrivacy
               ? "What we collect, why, and the control you have over it. Written to be read, not skimmed past."
-              : "The rules for using ReelForge, in plain language."}
+              : "The rules for using RinDrow, in plain language."}
           </p>
           <p className="mt-6 text-xs font-bold uppercase tracking-[0.18em] text-cream-100/45">Last updated {UPDATED}</p>
         </div>

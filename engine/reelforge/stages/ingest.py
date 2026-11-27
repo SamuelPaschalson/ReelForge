@@ -37,7 +37,7 @@ def ingest(input_str: str, project_dir: Path, cfg: Config | None = None,
     else:
         source = _ingest_file(input_str)
     if not source.has_audio:
-        raise ValueError("This file has no audio track. ReelForge needs speech to find clips.")
+        raise ValueError("This file has no audio track. RinDrow needs speech to find clips.")
     if source.duration <= 0:
         raise ValueError("Could not read the media duration. The file may be corrupt.")
     if source.duration > cfg.max_source_s:

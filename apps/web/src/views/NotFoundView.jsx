@@ -70,7 +70,7 @@ export default function NotFoundView({ path = "" }) {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = "Page not found · ReelForge";
+    document.title = "Page not found · RinDrow";
     const onKey = (e) => {
       if (["INPUT", "TEXTAREA"].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.toLowerCase() === "h") navigate("/");
@@ -121,7 +121,7 @@ export default function NotFoundView({ path = "" }) {
         </p>
 
         <div className="mt-8 flex animate-fade-up flex-wrap items-center justify-center gap-3 [animation-delay:200ms]">
-          <a href="#/" className="btn-accent px-6 py-3.5 text-sm">Back to ReelForge <ArrowRight width="16" height="16" /></a>
+          <a href="#/" className="btn-accent px-6 py-3.5 text-sm">Back to RinDrow <ArrowRight width="16" height="16" /></a>
           <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : navigate("/"))}
             className="rounded-full border border-white/20 px-6 py-3.5 text-sm font-bold text-cream-50 transition hover:bg-white/10">
             Go back

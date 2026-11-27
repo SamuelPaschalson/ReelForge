@@ -140,7 +140,7 @@ function Details({ project, languages }) {
       ? [["Made", "Sequential parts"], ["Part length", `about ${Math.floor(o.partLen / 60)}:${String(o.partLen % 60).padStart(2, "0")}`], ["Part numbers", o.partLabel === false ? "Off" : "On"]]
       : [["Clips requested", o.n], ["Clip length", o.minLen ? `${o.minLen} to ${o.maxLen} seconds` : "Auto"]]),
     ["Metadata", o.cleanMetadata === false ? "Kept" : "Cleaned"],
-    ["Watermark", { reelforge: "ReelForge", text: o.watermark ? `“${o.watermark}”` : "Text", logo: "Your logo" }[o.watermarkMode || (o.watermark ? "text" : "")] || "None"],
+    ["Watermark", { reelforge: "RinDrow", text: o.watermark ? `“${o.watermark}”` : "Text", logo: "Your logo" }[o.watermarkMode || (o.watermark ? "text" : "")] || "None"],
     ["Sound effects", { subtle: "Subtle", punchy: "Punchy" }[o.sfx] || "Off"],
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
@@ -342,7 +342,7 @@ function GuestBanner({ hours = 24 }) {
   return (
     <div className="mb-6 flex animate-fade-up flex-col gap-4 overflow-hidden rounded-2xl bg-night p-5 text-cream-50 shadow-lift sm:flex-row sm:items-center sm:p-6">
       <div className="min-w-0 flex-1">
-        <p className="font-display text-lg font-bold">You're trying ReelForge as a guest</p>
+        <p className="font-display text-lg font-bold">You're trying RinDrow as a guest</p>
         <p className="mt-1 text-sm text-cream-100/70">
           Preview everything free. Create a free account to <b className="text-cream-50">download</b>, <b className="text-cream-50">publish</b> and keep your clips. Guest videos are deleted after {hours} hours.
         </p>
@@ -605,7 +605,7 @@ export default function ProjectView({ projectId }) {
           <h2 className="mt-5 text-xl font-bold">No clips found</h2>
           <p className="mt-2 max-w-sm text-sm text-ink-500">
             We couldn't find clippable speech in this video{project.nFailed ? ` (${project.nFailed} clip${project.nFailed > 1 ? "s" : ""} failed quality checks)` : ""}.
-            ReelForge works from spoken content. Try a video with clear narration or dialogue.
+            RinDrow works from spoken content. Try a video with clear narration or dialogue.
           </p>
           <a href="#/" className="btn-primary mt-6"><PlusIcon width="18" height="18" /> New project</a>
         </div>

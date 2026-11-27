@@ -66,7 +66,7 @@ export default {
       },
     });
     if (!tok.refresh_token) {
-      throw new PublishError("Google returned no refresh token. Remove ReelForge's access at myaccount.google.com/permissions and connect again.");
+      throw new PublishError("Google returned no refresh token. Remove RinDrow's access at myaccount.google.com/permissions and connect again.");
     }
     const { data } = await request(`${API}/channels?part=snippet&mine=true`, {
       headers: { Authorization: `Bearer ${tok.access_token}` },

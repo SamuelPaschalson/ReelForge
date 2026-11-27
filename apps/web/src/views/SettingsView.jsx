@@ -62,7 +62,7 @@ export default function SettingsView() {
       </div>
 
       <div className="space-y-6">
-        <Section title="Profile" description="How your name appears in ReelForge.">
+        <Section title="Profile" description="How your name appears in RinDrow.">
           <form onSubmit={(e) => { e.preventDefault(); runProfile(() => authApi.updateProfile(name), "Saved"); }} className="grid gap-4 sm:max-w-md">
             <div><label className="label">Name</label><input className="input py-3" value={name} onChange={(e) => setName(e.target.value)} /></div>
             <div><label className="label">Email</label><input className="input py-3 text-ink-400" value={user.email} disabled /></div>
@@ -102,7 +102,7 @@ export default function SettingsView() {
               <button
                 className="inline-flex items-center gap-2 rounded-full bg-magenta px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
                 disabled={del.busy || !confirm}
-                onClick={() => window.confirm("Delete your ReelForge account and everything in it?") &&
+                onClick={() => window.confirm("Delete your RinDrow account and everything in it?") &&
                   runDel(async () => { await authApi.deleteAccount(user.hasPassword ? { password: confirm } : { email: confirm }); navigate("/"); }, "Deleted")}
               >
                 {del.busy && <Spinner width="16" height="16" />} Delete my account

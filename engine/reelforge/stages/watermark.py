@@ -1,7 +1,7 @@
 """Watermark placement (pure functions, unit tested).
 
 A watermark can be text (e.g. "@handle", drawn by libass) or an image (the
-ReelForge logo or the user's own logo, overlaid by FFmpeg). Both use the same
+RinDrow logo or the user's own logo, overlaid by FFmpeg). Both use the same
 placement plan:
 
   position  smart | tl | tr | bl | br
@@ -20,7 +20,7 @@ from pathlib import Path
 
 CORNERS = ("tl", "tr", "bl", "br")
 HOP_ORDER = ("tr", "bl", "tl", "br")  # diagonal hops: never the same edge twice in a row
-ASSET_LOGO = Path(__file__).resolve().parents[1] / "assets" / "reelforge-logo.png"
+ASSET_LOGO = Path(__file__).resolve().parents[1] / "assets" / "brand-logo.png"
 
 
 def resolve_image(value: str | None) -> str | None:

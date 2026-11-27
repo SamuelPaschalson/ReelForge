@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-// Cookie consent. ReelForge only sets strictly necessary cookies today
+// Cookie consent. RinDrow only sets strictly necessary cookies today
 // (sign-in session, guest projects, OAuth state), which need no consent, but
 // we say so plainly and record the choice for anything optional we add later
 // (analytics). Call hasConsent("analytics") before loading anything optional.
@@ -105,7 +105,7 @@ export default function CookieConsent() {
               <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.07] p-3.5">
                 <div>
                   <p className="text-sm font-bold">Product analytics</p>
-                  <p className="mt-0.5 text-xs text-cream-100/60">Anonymous usage stats that help us improve ReelForge. Off unless you allow it.</p>
+                  <p className="mt-0.5 text-xs text-cream-100/60">Anonymous usage stats that help us improve RinDrow. Off unless you allow it.</p>
                 </div>
                 <Switch on={analytics} onChange={setAnalytics} label="Product analytics" />
               </div>

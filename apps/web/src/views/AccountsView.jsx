@@ -96,7 +96,7 @@ export default function AccountsView({ params }) {
             <div className="card mt-4 flex flex-col items-center px-6 py-12 text-center">
               <span className="grid h-14 w-14 place-items-center rounded-full bg-clay-100 text-clay"><ShareIcon width="24" height="24" /></span>
               <p className="mt-4 font-semibold">No channels connected yet</p>
-              <p className="mt-1 max-w-sm text-sm text-ink-500">Connect one above and your clips can go straight from ReelForge to your audience.</p>
+              <p className="mt-1 max-w-sm text-sm text-ink-500">Connect one above and your clips can go straight from RinDrow to your audience.</p>
             </div>
           ) : (
             <ul className="mt-4 grid gap-3 lg:grid-cols-2">

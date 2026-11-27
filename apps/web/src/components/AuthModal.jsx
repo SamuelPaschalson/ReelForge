@@ -51,7 +51,7 @@ export default function AuthModal() {
           <button onClick={() => closeGate(null)} aria-label="Close" className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-cream-100/70 hover:bg-white/10 hover:text-white">
             <XIcon width="16" height="16" />
           </button>
-          <img src="/brand/logo-light.png" alt="ReelForge" className="h-7 w-auto" />
+          <img src="/brand/logo-light.png" alt="RinDrow" className="h-7 w-auto" />
           <h2 className="relative mt-5 font-display text-2xl font-bold leading-snug">{reason}</h2>
           <ul className="relative mt-4 space-y-1.5 text-sm text-cream-100/75">
             {["Free forever plan, no card needed", "Your projects and clips come with you", "Download, publish and schedule everywhere"].map((t) => (

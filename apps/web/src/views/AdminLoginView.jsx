@@ -69,7 +69,7 @@ export default function AdminLoginView({ adminPath }) {
             {busy ? <Spinner width="18" height="18" /> : <LockIcon width="16" height="16" />} Sign in to admin <ArrowRight width="16" height="16" />
           </button>
         </form>
-        <p className="mt-6 text-center text-xs text-cream-100/40"><a href="#/" className="hover:text-cream-100">← Back to ReelForge</a></p>
+        <p className="mt-6 text-center text-xs text-cream-100/40"><a href="#/" className="hover:text-cream-100">← Back to RinDrow</a></p>
       </div>
     </div>
   );

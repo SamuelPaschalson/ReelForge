@@ -104,7 +104,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
     <div className={`flex h-full flex-col gap-1 py-5 ${compact ? "px-3" : "px-4"}`}>
       <div className={`flex items-center pb-4 ${compact ? "flex-col gap-3" : "justify-between px-1.5"}`}>
         {compact ? (
-          <button type="button" onClick={() => navigate("/projects")} aria-label="ReelForge home" className="grid h-10 w-10 place-items-center">
+          <button type="button" onClick={() => navigate("/projects")} aria-label="RinDrow home" className="grid h-10 w-10 place-items-center">
             <img src="/brand/mark.png" alt="" className="h-8 w-8" draggable="false" />
           </button>
         ) : (

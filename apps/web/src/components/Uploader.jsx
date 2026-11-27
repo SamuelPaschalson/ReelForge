@@ -660,14 +660,14 @@ export default function Uploader({ onCreated, preset = null }) {
             <div>
               <label className="label">Words to get right</label>
               <input className="input" maxLength={300} value={vocabulary} onChange={(e) => setVocabulary(e.target.value)}
-                placeholder="Names, brands, slang: e.g. ReelForge, Makiyejon, jollof" />
+                placeholder="Names, brands, slang: e.g. RinDrow, Makiyejon, jollof" />
               <p className="mt-1.5 text-xs text-ink-400">Helps captions spell names and unusual words correctly. You can also fix any word later in a clip's Edit tab.</p>
             </div>
             <SoundPicker value={sfx} onChange={setSfx} />
             {workspace?.freeWatermark && !["creator", "pro"].includes(user?.plan) ? (
               <div className="rounded-xl2 border border-line bg-cream-50 p-4 text-sm text-ink-600">
                 <p className="label">Watermark</p>
-                Free plan clips include the ReelForge watermark. <a href="#/billing" className="font-semibold text-clay-600 hover:underline">Upgrade</a> to use your own logo or remove it.
+                Free plan clips include the RinDrow watermark. <a href="#/billing" className="font-semibold text-clay-600 hover:underline">Upgrade</a> to use your own logo or remove it.
               </div>
             ) : (
               <WatermarkPicker value={wm} onChange={setWm} />

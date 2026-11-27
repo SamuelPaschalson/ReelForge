@@ -74,7 +74,7 @@ export default function ProjectsView() {
         <div className="card overflow-hidden">
           <div className="grid items-center gap-8 p-8 sm:p-12 lg:grid-cols-[1.2fr_1fr]">
             <div>
-              <p className="kicker">Welcome to ReelForge</p>
+              <p className="kicker">Welcome to RinDrow</p>
               <h2 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">Turn your first long video into clips</h2>
               <ol className="mt-6 space-y-4">
                 {[

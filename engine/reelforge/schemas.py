@@ -182,7 +182,7 @@ class EffectsPlan(BaseModel):
     progress_color: str = "0xFF2D7A"      # bar / waveform colour (FFmpeg 0xRRGGBB)
     fade_out: bool = True                 # soft video + audio fade at the end (no abrupt cut)
     watermark: Optional[str] = None       # text mark, e.g. "@handle"
-    watermark_image: Optional[str] = None # logo image path (ReelForge's or the user's)
+    watermark_image: Optional[str] = None # logo image path (RinDrow's or the user's)
     watermark_position: str = "smart"     # smart | tl | tr | bl | br
     watermark_motion: str = "static"      # static | hop (moves corner every N s: hard to crop)
     watermark_every: float = 6.0

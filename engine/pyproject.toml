@@ -1,7 +1,7 @@
 [project]
 name = "reelforge-engine"
 version = "0.2.0"
-description = "ReelForge Core Clip Engine, long video to short-form clips."
+description = "RinDrow Core Clip Engine, long video to short-form clips."
 requires-python = ">=3.10"
 dependencies = [
     "faster-whisper>=1.1.0",

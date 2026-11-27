@@ -39,7 +39,7 @@ export default function CreateHero() {
     <section className="relative isolate mb-8 overflow-hidden rounded-[28px] bg-night px-5 pb-8 pt-10 text-cream-50 sm:px-8 sm:pt-12">
       {/* faint giant wordmark + glows */}
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -z-10 -translate-y-1/2 select-none whitespace-nowrap text-center font-hero font-extrabold leading-none tracking-[-0.06em] text-white/[0.045]" style={{ fontSize: "min(19vw, 15rem)" }}>
-        ReelForge
+        RinDrow
       </span>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-20 bg-[radial-gradient(60%_80%_at_10%_0%,rgba(108,71,255,0.16),transparent_70%)]" />
 

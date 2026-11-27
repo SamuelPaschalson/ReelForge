@@ -1,6 +1,6 @@
 // Meta: Facebook Login OAuth + Graph API: Instagram Reels and Facebook Page Reels.
 //
-// One "Connect Meta" yields one ReelForge account per Facebook Page you manage
+// One "Connect Meta" yields one RinDrow account per Facebook Page you manage
 // and one per Instagram professional account linked to those Pages.
 //
 // Uploads use Meta's resumable upload host (rupload.facebook.com), so no public
