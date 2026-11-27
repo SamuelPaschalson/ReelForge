@@ -39,6 +39,8 @@ export const newIdempotencyKey = () =>
 // Create a project. Uses XHR for real upload progress; the idempotency key makes
 // a retried submit return the same project instead of starting a second job.
 export function createProject({ file, url, options, idempotencyKey, onProgress, signal }) {
+  // Desktop app: process the file where it is instead of uploading a copy.
+  const localPath = file && window.desktopApi?.getPathForFile ? window.desktopApi.getPathForFile(file) : null;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/projects");
@@ -56,7 +58,11 @@ export function createProject({ file, url, options, idempotencyKey, onProgress, 
     xhr.onabort = () => reject(new ApiError("Upload canceled.", -1));
     signal?.addEventListener("abort", () => xhr.abort());
 
-    if (file) {
+    if (localPath && window.desktopApi?.isDesktop) {
+      onProgress?.(100);
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.send(JSON.stringify({ localPath, ...options }));
+    } else if (file) {
       const fd = new FormData();
       for (const [k, v] of Object.entries(options)) if (v != null) fd.append(k, String(v));
       fd.append("file", file); // last, so fields are parsed before the file streams

@@ -1,0 +1,14 @@
+{
+  "name": "rindrow",
+  "version": "1.0.0",
+  "description": "RinDrow — Turn one long video into a month of shorts",
+  "private": true,
+  "scripts": {
+    "desktop:dev": "pnpm --dir apps/desktop dev",
+    "desktop:pack": "pnpm --dir apps/desktop pack",
+    "desktop:dist": "pnpm --dir apps/desktop dist",
+    "api:start": "npm --prefix apps/api start",
+    "web:dev": "npm --prefix apps/web run dev",
+    "web:build": "npm --prefix apps/web run build"
+  }
+}

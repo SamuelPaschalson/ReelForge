@@ -12,7 +12,7 @@ import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src
 import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
 import { PRICING, creditBreakdown } from "./src/credits.js";
-import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow } from "./src/db.js";
+import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabled } from "./src/db.js";
 import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
   AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
@@ -250,9 +250,12 @@ function summaryView(p) {
 // from a missing one (404, never 403, so ids can't be probed).
 // The owner is the signed-in user, or the guest cookie for visitors trying it.
 async function findProject(req, id) {
-  if (!req.actorId || !isValidProjectId(id)) throw new HttpError(404, "Not found");
+  if (!isValidProjectId(id)) throw new HttpError(404, "Not found");
   const p = store.get(id) || (await loadProject(id));
-  if (!p || p.ownerId !== req.actorId) throw new HttpError(404, "Not found");
+  if (!p) throw new HttpError(404, "Not found");
+  if (process.env.DESKTOP_MODE !== "1" && (!req.actorId || p.ownerId !== req.actorId)) {
+    throw new HttpError(404, "Not found");
+  }
   return p;
 }
 
@@ -397,6 +400,12 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   let source;
   if (req.file) {
     source = { kind: "upload", name: req.file.originalname.slice(0, 200), input: req.file.path };
+  } else if (body.localPath && process.env.DESKTOP_MODE === "1") {
+    const lp = path.resolve(String(body.localPath));
+    if (!MEDIA_EXTS.has(path.extname(lp).toLowerCase()) || !fs.existsSync(lp) || !fs.statSync(lp).isFile()) {
+      throw new HttpError(400, "Choose a video or audio file.");
+    }
+    source = { kind: "upload", name: path.basename(lp).slice(0, 200), input: lp };
   } else if (body.url) {
     const href = await validatePublicUrl(body.url);
     source = { kind: "url", name: href, input: href };
@@ -420,6 +429,9 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
 }));
 
 app.get("/api/projects", (req, res) => {
+  if (process.env.DESKTOP_MODE === "1") {
+    return res.json(store.list().map(summaryView).slice(0, 200));
+  }
   if (!req.actorId) return res.json([]);
   res.json(store.list().filter((p) => p.ownerId === req.actorId).map(summaryView).slice(0, 200));
 });
@@ -1013,21 +1025,27 @@ function claimLegacyProjects(ownerId) {
 try {
   await initDb();
 } catch (e) {
-  console.error(`\n[db] Can't connect to MySQL: ${e.message}`);
-  console.error("     RinDrow needs MySQL for accounts. Check MYSQL_* in apps/api/.env and that MySQL is running.\n");
-  process.exit(1);
+  if (process.env.DESKTOP_MODE === "1") {
+    console.warn(`[db] MySQL offline: ${e.message} (desktop mode: running in standalone local mode)`);
+  } else {
+    console.error(`\n[db] Can't connect to MySQL: ${e.message}`);
+    console.error("     RinDrow needs MySQL for accounts. Check MYSQL_* in apps/api/.env and that MySQL is running.\n");
+    process.exit(1);
+  }
 }
 await loadSettings();
 const restored = store.loadFromDisk();
-const nAccounts = await accounts.load();
-const nJobs = await publisher.load();
-const firstAdmin = await qOne(`SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at LIMIT 1`);
+const nAccounts = dbEnabled() ? await accounts.load() : 0;
+const nJobs = dbEnabled() ? await publisher.load() : 0;
+const firstAdmin = dbEnabled() ? await qOne(`SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at LIMIT 1`) : null;
 if (firstAdmin) claimLegacyProjects(firstAdmin.id);
-publisher.start();
-purgeExpiredSessions();
-purgeGuestProjects();
-setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
-setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
+if (dbEnabled()) publisher.start();
+if (dbEnabled()) {
+  purgeExpiredSessions();
+  purgeGuestProjects();
+  setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
+  setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
+}
 
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";

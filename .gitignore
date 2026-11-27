@@ -46,3 +46,8 @@ tool1.txt
 tool2.txt
 tool3.txt
 test1.mp4
+# Desktop build outputs (large; rebuilt by apps/desktop/scripts/prepare.cjs)
+/dist-desktop/
+/apps/desktop/build-resources/
+/apps/desktop/brand.json
+/assets/bin/

@@ -2,7 +2,7 @@
 // encrypted in MySQL and cached in memory. Users never see these: they only
 // click "Connect". Environment variables remain a fallback (and win nothing:
 // a value saved in Settings overrides the .env value).
-import { q } from "./db.js";
+import { q, dbEnabled } from "./db.js";
 import { decrypt, encrypt } from "./crypto.js";
 import { setSettingsResolver } from "./config.js";
 
@@ -32,6 +32,10 @@ const cache = new Map();
 
 export async function loadSettings() {
   cache.clear();
+  if (!dbEnabled()) {
+    setSettingsResolver((name) => getSetting(name));
+    return;
+  }
   for (const row of await q(`SELECT name, value_enc FROM settings`)) {
     try {
       cache.set(row.name, decrypt(row.value_enc));

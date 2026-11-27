@@ -1,0 +1,19 @@
+{
+  "name": "rindrow-desktop",
+  "productName": "RinDrow",
+  "version": "1.0.0",
+  "description": "RinDrow: turn one long video into a month of shorts",
+  "main": "main.cjs",
+  "author": "RinDrow",
+  "scripts": {
+    "start": "node run-desktop.cjs",
+    "dev": "node run-desktop.cjs",
+    "prepare-resources": "node scripts/prepare.cjs",
+    "pack": "node scripts/prepare.cjs && electron-builder --dir",
+    "dist": "node scripts/prepare.cjs && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  }
+}

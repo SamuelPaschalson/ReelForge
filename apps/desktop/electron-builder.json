@@ -1,0 +1,36 @@
+{
+  "appId": "com.rindrow.app",
+  "productName": "RinDrow",
+  "artifactName": "${productName}-Setup-${version}.${ext}",
+  "directories": {
+    "output": "../../dist-desktop"
+  },
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "brand.json",
+    "assets/**/*"
+  ],
+  "extraResources": [
+    { "from": "build-resources/api", "to": "api" },
+    { "from": "build-resources/web", "to": "web" },
+    { "from": "build-resources/engine", "to": "engine" },
+    { "from": "build-resources/python", "to": "python" },
+    { "from": "build-resources/bin", "to": "bin" }
+  ],
+  "compression": "normal",
+  "win": {
+    "icon": "assets/icon.ico",
+    "signAndEditExecutable": false,
+    "target": [{ "target": "nsis", "arch": ["x64"] }]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "RinDrow",
+    "uninstallDisplayName": "RinDrow"
+  }
+}

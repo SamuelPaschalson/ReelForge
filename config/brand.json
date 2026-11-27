@@ -1,0 +1,11 @@
+{
+  "name": "rindrow",
+  "displayName": "RinDrow",
+  "productName": "RinDrow",
+  "appId": "com.rindrow.app",
+  "version": "1.0.0",
+  "tagline": "Turn one long video into a month of shorts",
+  "description": "AI-powered desktop app that turns long videos into face-tracked, captioned vertical shorts.",
+  "copyright": "Copyright © 2026 RinDrow",
+  "author": "RinDrow"
+}

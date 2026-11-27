@@ -14,7 +14,7 @@
 import crypto from "node:crypto";
 
 import { config } from "./config.js";
-import { q, qOne } from "./db.js";
+import { q, qOne, dbEnabled } from "./db.js";
 import { getSetting } from "./settings.js";
 import { hashPassword, randomToken, sha256, verifyDummy, verifyPassword } from "./crypto.js";
 
@@ -239,6 +239,23 @@ export const endAllSessions = (userId) => q(`DELETE FROM sessions WHERE user_id 
 
 // Resolve the session cookie into req.user (or null). Never throws.
 export async function loadUser(req, res, next) {
+  // Desktop build only: one local user on this machine (the API listens on
+  // 127.0.0.1). A server whose database is down never gets here.
+  if (process.env.DESKTOP_MODE === "1") {
+    req.user = {
+      id: "desktop_creator",
+      name: "RinDrow Creator",
+      email: "creator@rindrow.local",
+      role: "superadmin",
+      plan: "pro",
+      credits: 999999,
+      status: "active",
+      created_at: 0,
+      last_login_at: Date.now(),
+    };
+    req.actorId = "desktop_creator";
+    return next();
+  }
   req.user = null;
   try {
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
