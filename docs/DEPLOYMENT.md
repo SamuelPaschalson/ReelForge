@@ -162,13 +162,47 @@ Platform keys (Google, YouTube, TikTok, Meta), the Anthropic key and the Stripe 
 - **Meta:** App Review for publishing permissions, plus Business Verification.
 - **Stripe:** point the webhook at `https://api.<domain>/api/billing/webhook`.
 
+## Next step: the professional desktop app (1.1)
+
+The desktop app must look and behave like a product, not the website in a window. Do this **before** the next package.
+
+### What the user sees
+1. **Open RinDrow:** a clean, branded sign-in screen. No landing page, marketing sections, pricing tables, cookie banner or guest mode.
+2. **Sign up or Sign in:** opens our website's sign-in page in the browser (email or Google). New users sign up there.
+3. **Back to the app:** after signing in, the browser sends the user back to RinDrow automatically (the app registers a `rindrow://` link, or uses a local callback), and the app opens straight to their **Projects**.
+4. **From then on:** the app stays signed in until the user logs out, and opens straight to Projects each time.
+
+### What the app shows and hides
+| Keep (the work) | Remove from the desktop app |
+|---|---|
+| Projects, New project, the clip editor, Publishing, Channels, Brand kit, Analytics | Landing page, SEO pages, pricing sections, FAQ, footer |
+| Account card with plan and credits from **our server** | Guest mode and "try it free" flows |
+| Plan & billing (opens our website in the browser to pay) | **Admin portal** link (admins use the website only) |
+| Settings: account, AI key, storage folder, sign out | Cookie banner (no tracking in the app) |
+
+### Bring your own Anthropic key
+- **Saving the key:** in Settings, a user can paste their own Anthropic API key. It's saved **encrypted in our database** against their account (same AES-256-GCM encryption as platform keys), so it follows them to any computer they sign in on. It's never shown again in full, only the last 4 characters.
+- **With their own key:** AI features (clip review, titles, hashtags, caption translation) use it and **cost no credits**. The key is sent to their own app only for the job that needs it, over HTTPS.
+- **Without a key:** AI features run through our server with our key and cost credits, as priced.
+- **Removing it:** users can remove their key at any time; it's deleted from our database.
+
+### The user's PC does the heavy work
+Transcription, clip finding, face tracking, captions, sound effects, overlays and rendering all stay on the user's computer, as in 1.0. Our server only handles sign-in, plans and credits, job tickets, saved brand kits, keys and publishing passes.
+
+### Branding polish
+- **Installer:** a RinDrow sidebar image (164×314) on the welcome and finish pages, a header image (150×57), and the RinDrow icon. This replaces the default blue graphic.
+- **Window:** a branded splash screen while the engine starts; the window title is "RinDrow".
+- **Small details:** "RinDrow" with the icon in the Start menu, taskbar, Add/Remove Programs and notifications; version and support links in Settings.
+
 ## Build order
 
 | # | Step | Status |
 |---|---|---|
 | 1 | Desktop app bundles the engine, Python and FFmpeg and runs locally | Done (1.0.0, standalone) |
 | 2 | Deploy the hosted API, database and website on our domain | To do |
-| 3 | Desktop sign-in through the browser (PKCE) with tokens in `safeStorage` | To do |
+| **3** | **Professional desktop app (1.1):** sign-in screen with browser redirect and return, no landing or guest pages, no admin link, branded installer and splash (see "Next step" above) | **Next** |
+| 3a | Desktop sign-in through the browser (PKCE) with tokens in `safeStorage` | Part of step 3 |
+| 3b | Users' own Anthropic keys, stored encrypted in our database; AI with their key costs no credits | Part of step 3 |
 | 4 | Job tickets: reserve, sign, settle and refund credits on the server | To do |
 | 5 | Remove the local Pro superadmin; add the per-launch local API secret | To do (**required before distributing**) |
 | 6 | Publishing via short-lived per-post passes from the server | To do |
@@ -176,7 +210,7 @@ Platform keys (Google, YouTube, TikTok, Meta), the Anthropic key and the Stripe 
 | 8 | Auto-updates, minimum-version check, code signing | To do |
 | 9 | Offline grace period (72 h signed plan cache) | To do |
 
-Steps 2 to 5 are the minimum before anyone outside the team installs the app.
+Steps 2 to 5 are the minimum before anyone outside the team installs the app. Step 3 is the next piece of work.
 
 ## Bypass test checklist (run before each release)
 
