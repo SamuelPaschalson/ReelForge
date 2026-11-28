@@ -1,0 +1,194 @@
+# RinDrow: Deployment & Anti-Bypass Plan
+
+_Last updated 2026-11-28. Applies to the desktop app (`apps/desktop`, branch `feature/desktop-app`) and the hosted server._
+
+## The short version
+
+The desktop app does the heavy work on the user's computer (transcribing, finding clips, rendering). Everything that decides **who may do what, and how much**, lives on our hosted server: accounts, plans, credits, publishing keys, AI keys and payments.
+
+The current desktop build (1.0.0) is a **standalone prototype**: no sign-in, and every user is a local Pro account with 999,999 credits. **Do not distribute it** until the hosted sign-in described here is built and the local Pro account is removed.
+
+## The rule that drives everything
+
+> Anything on the user's computer can be changed by the user.
+
+Files, settings, the database, environment variables, even the app's own code (an Electron app can be unpacked and edited). So:
+
+- **Never trust the desktop app to enforce limits.** It can show limits, but the server must enforce them.
+- **Never ship a secret in the installer.** Assume every file in it is public.
+- **Put the valuable parts on the server.** If cracking the app only unlocks what a user's own computer can already do, cracking it is pointless.
+
+No desktop software is impossible to crack. The goal is that cracking gets someone nothing worth having: no credits, no posting, no AI, no Pro brand features, no updates.
+
+## What runs where
+
+| Part | Runs on | Why |
+|---|---|---|
+| Website (landing, SEO pages, pricing, legal, download page) | Hosted (Vercel or Cloudflare Pages) | Public pages; how people find and download RinDrow |
+| **Account API** (sign-in, plans, credits, brand kits, admin portal) | **Hosted server** | Plans and credits must be decided where users can't edit them |
+| **Database** (MySQL) | **Hosted** (managed, or on the API server) | The single source of truth for accounts and credits |
+| **Publishing broker** (YouTube, TikTok and Meta logins and app secrets) | **Hosted server** | Our platform app secrets can never ship inside an installer |
+| **AI** (clip review, titles, caption translation) | **Hosted server** | The Anthropic key stays private, and every AI call costs credits |
+| **Payments** (Stripe checkout and webhooks) | **Hosted server** | Payment confirmations must reach our server, not a user's PC |
+| Update feed (installers and update files) | Hosted (GitHub Releases or Cloudflare R2) | Signed updates; old or tampered versions can be refused |
+| Video processing (transcription, framing, captions, rendering) | User's computer | The expensive part; free for us when it runs locally |
+| Videos and clips | User's computer | No storage or bandwidth cost for us |
+
+## How the desktop app signs in
+
+1. The app opens the user's **web browser** at `https://<domain>/desktop/login?code_challenge=...`. This is the same login page as the website, including Google sign-in.
+2. After the user signs in, the browser hands the app a one-time code through a local callback (`http://127.0.0.1:<port>/callback`).
+3. The app exchanges the code for:
+   - an **access token**: short-lived (15 minutes), sent with every request to the hosted API;
+   - a **refresh token**: long-lived, stored with Electron `safeStorage` (Windows protects it per user), never in a plain file.
+4. The server can revoke a refresh token at any time: on log-out, password change, a refund, abuse, or the user removing the device in Account settings.
+
+This is the standard "OAuth for desktop apps" pattern (PKCE). The user's password never touches the desktop app.
+
+## How credits are enforced: job tickets
+
+Every video the user processes needs a **ticket** from the server first.
+
+```
+Desktop app                              Hosted server
+-----------                              -------------
+1. "I want to process 47 min,       ->   checks: signed in? plan? enough credits?
+    model=small, overlays=on"            reserves 47 credits
+                                    <-   2. ticket, signed by the server:
+                                            { user, jobId, minutes: 47, model: "small",
+                                              overlays: true, watermark: "none",
+                                              expires: +2h }
+3. engine runs with the ticket
+4. "job done: 46.2 min, 12 clips"   ->   settles: charges 47, records the job
+   (or "job failed")                ->   refunds the reservation
+```
+
+- **Credits only change on the server.** A user who edits their local files changes a number on their own screen, not their balance.
+- **Signed tickets:** the server signs each ticket with a private key; the app checks it with the matching public key, which is safe to ship. A forged or edited ticket fails the check.
+- **Tickets carry the plan's limits:** which transcription models, whether overlays are allowed, whether the free-plan watermark is forced, the maximum video length. The app renders exactly what the ticket allows.
+- **Tickets expire and are single-use.** The server rejects a replayed ticket id, and abandoned reservations are refunded automatically after expiry.
+
+### What a cracked app could still do, and why it doesn't matter
+
+Someone could patch the app to skip the ticket check and render locally without paying. They would still get:
+
+- **No posting.** Publishing needs the server (below).
+- **No AI** titles, AI clip review or caption translation; those run on the server.
+- **No brand kits or overlays from their account,** since those are stored on the server.
+- **No updates.** A patched app falls behind and stops working with the server.
+
+What they'd have is a local video tool that runs on their own hardware and costs us nothing. That's an acceptable worst case, and why the valuable features live on the server.
+
+## How publishing stays protected
+
+- **Logins stay on the server:** the long-lived YouTube, TikTok and Meta logins and our app secrets never leave it.
+- **One short-lived pass per post:** to post a clip, the app asks the server for a pass for that one post. The server checks the plan, the posting limits and the account's status, then returns a token valid for about an hour.
+- **Uploads go straight to the platform:** the app uploads the clip directly to YouTube, TikTok or Meta, so no video passes through our server.
+- **The server keeps the record:** the app reports the result (post id and link), and the server keeps the publish history and the "no double posts" check.
+
+## What must never be in the installer
+
+The packaging script (`apps/desktop/scripts/prepare.cjs`) already excludes `.env`. Before every release, confirm that none of these is inside `dist-desktop/win-unpacked`:
+
+| Never ship | Lives in |
+|---|---|
+| MySQL host, user and password | Hosted server only |
+| `TOKEN_ENCRYPTION_KEY` | Hosted server only |
+| Google, YouTube, TikTok and Meta client **secrets** | Hosted server (admin portal settings) |
+| `ANTHROPIC_API_KEY` | Hosted server only |
+| Stripe secret key and webhook secret | Hosted server only |
+| The ticket **signing** (private) key | Hosted server only (a secret manager or a locked-down file) |
+| `ADMIN_PATH` and admin accounts | Hosted server only |
+
+The only things the app needs are **the hosted API address** and **the ticket public key**. Both are safe to be public.
+
+Quick check before a release, from the repo root:
+
+```
+grep -rIl -e "MYSQL_PASSWORD" -e "TOKEN_ENCRYPTION_KEY" -e "sk_live_" -e "whsec_" -e "sk-ant-" dist-desktop/win-unpacked/resources
+```
+
+It must print nothing.
+
+## Hardening the local engine API
+
+The desktop app runs its own API on `127.0.0.1`. Other programs on the same computer can reach that port, so:
+
+- **Remove the local superadmin.** Delete the `DESKTOP_MODE` user in `apps/api/src/auth.js` and replace it with "the account signed in to this app", read from the hosted server.
+- **Per-launch secret:** the app generates a random secret each time it starts, gives it to the local API and to its own window (via `preload.cjs`), and the local API rejects any request without it. This stops other programs and web pages from driving the engine.
+- **Keep it local:** keep binding to `127.0.0.1` and the free random port (already in place).
+- **Keep file access desktop-only:** reading files by path is already limited to the desktop build (`localPath` in `server.js`); keep it that way.
+
+## Offline use
+
+- **Grace period:** the app caches the user's last plan and limits, signed by the server, for **72 hours**. Within that window it can process videos offline, with tickets settled when it reconnects. After 72 hours offline it asks the user to reconnect.
+- **Always online:** publishing and AI features need a connection.
+
+## Updates and old versions
+
+- **Update feed:** use `electron-updater` with GitHub Releases or Cloudflare R2.
+- **Version header:** the app sends its version on every request (`X-RinDrow-Version`).
+- **Minimum version:** the server keeps a minimum supported version and answers older ones with "please update". This retires cracked or buggy old builds.
+- **Code-sign every release.** Windows needs an OV or EV code-signing certificate, which also removes the "unknown publisher" warning; macOS needs Apple notarization. Updates are only installed if their signature matches.
+
+## Hosting checklist
+
+### Server
+- **Machine:** 1 to 2 vCPU and 2 to 4 GB RAM is enough for accounts, tickets, publishing and AI calls. Video work happens on users' machines.
+- **Software:** Node 20+ (or newer) and the `apps/api` code. No Python, no FFmpeg, and no video storage on the server unless cloud processing is added later.
+- **HTTPS:** on our domain, e.g. `api.<domain>`.
+- **Database:** managed MySQL, with automatic daily backups and a tested restore.
+- **Monitoring:** uptime checks on `/api/health`, error logging, and an alert when Stripe webhooks or publishing fail.
+
+### Environment variables (hosted server)
+| Variable | Value |
+|---|---|
+| `PUBLIC_BASE_URL` | `https://api.<domain>` (OAuth callbacks are built from this) |
+| `WEB_BASE_URL` | `https://<domain>` |
+| `CORS_ORIGINS` | `https://<domain>` |
+| `MYSQL_URL` (or `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`) | The managed database |
+| `TOKEN_ENCRYPTION_KEY` | 32 random bytes; generate once, back up, never change |
+| `ADMIN_PATH` | A hard-to-guess path for the admin portal |
+| `SUPERADMIN_EMAIL` | Your account |
+| `HOST` | `0.0.0.0` behind the HTTPS proxy |
+| `DESKTOP_MODE` | **Never set on the server** |
+
+Platform keys (Google, YouTube, TikTok, Meta), the Anthropic key and the Stripe keys are entered in the admin portal and stored encrypted in the database.
+
+### Platform setup
+- **Callback addresses:** register `https://api.<domain>/api/auth/{google,youtube,tiktok,meta}/callback` with each platform.
+- **YouTube:** apply for a higher upload quota (the default allows about 6 uploads a day across all users).
+- **TikTok:** pass the Content Posting API audit (until then, direct posts are private-only).
+- **Meta:** App Review for publishing permissions, plus Business Verification.
+- **Stripe:** point the webhook at `https://api.<domain>/api/billing/webhook`.
+
+## Build order
+
+| # | Step | Status |
+|---|---|---|
+| 1 | Desktop app bundles the engine, Python and FFmpeg and runs locally | Done (1.0.0, standalone) |
+| 2 | Deploy the hosted API, database and website on our domain | To do |
+| 3 | Desktop sign-in through the browser (PKCE) with tokens in `safeStorage` | To do |
+| 4 | Job tickets: reserve, sign, settle and refund credits on the server | To do |
+| 5 | Remove the local Pro superadmin; add the per-launch local API secret | To do (**required before distributing**) |
+| 6 | Publishing via short-lived per-post passes from the server | To do |
+| 7 | AI features (review, titles, translation) through the hosted API | To do |
+| 8 | Auto-updates, minimum-version check, code signing | To do |
+| 9 | Offline grace period (72 h signed plan cache) | To do |
+
+Steps 2 to 5 are the minimum before anyone outside the team installs the app.
+
+## Bypass test checklist (run before each release)
+
+Install the release build on a clean Windows machine, then try to cheat:
+
+- [ ] Sign out, then start a video: processing is refused with a "sign in" message.
+- [ ] Edit the app's local data files to raise credits: the server balance is unchanged, and the next job is still checked against the server.
+- [ ] Edit or forge a ticket: the engine refuses it.
+- [ ] Reuse an old ticket: the server refuses it (already used, or expired).
+- [ ] Free account: overlays and Pro models are unavailable, and the free-plan watermark appears when that admin switch is on.
+- [ ] Try to post with an expired or revoked account: refused.
+- [ ] Set `DESKTOP_MODE=1` before launching: no free Pro account appears (it has been removed).
+- [ ] Send requests to the local engine port from another program without the launch secret: refused.
+- [ ] Run the secrets check above on the installer contents: no matches.
+- [ ] Block the network for 3+ days: the app asks the user to reconnect.
