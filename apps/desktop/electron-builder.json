@@ -12,17 +12,39 @@
     "assets/**/*"
   ],
   "extraResources": [
-    { "from": "build-resources/api", "to": "api" },
-    { "from": "build-resources/web", "to": "web" },
-    { "from": "build-resources/engine", "to": "engine" },
-    { "from": "build-resources/python", "to": "python" },
-    { "from": "build-resources/bin", "to": "bin" }
+    {
+      "from": "build-resources/api",
+      "to": "api"
+    },
+    {
+      "from": "build-resources/web",
+      "to": "web"
+    },
+    {
+      "from": "build-resources/engine",
+      "to": "engine"
+    },
+    {
+      "from": "build-resources/python",
+      "to": "python"
+    },
+    {
+      "from": "build-resources/bin",
+      "to": "bin"
+    }
   ],
   "compression": "normal",
   "win": {
     "icon": "assets/icon.ico",
     "signAndEditExecutable": false,
-    "target": [{ "target": "nsis", "arch": ["x64"] }]
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ]
   },
   "nsis": {
     "oneClick": false,
@@ -31,6 +53,10 @@
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "RinDrow",
-    "uninstallDisplayName": "RinDrow"
-  }
+    "uninstallDisplayName": "RinDrow",
+    "installerIcon": "assets/icon.ico",
+    "uninstallerIcon": "assets/icon.ico",
+    "installerHeaderIcon": "assets/icon.ico"
+  },
+  "afterPack": "scripts/after-pack.cjs"
 }
