@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<title>RinDrow</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-app-region: drag; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #F3F0FF; }
+  .card { position: absolute; inset: 0; display: flex; border-radius: 18px; overflow: hidden; background: #0B0720;
+          box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+  /* left: the campaign images, all in one 3:4 frame */
+  .frame { position: relative; width: 390px; height: 100%; flex: none; overflow: hidden; background: #160c3a; }
+  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0;
+               transform: scale(1.06); transition: opacity 900ms ease, transform 3800ms ease-out; }
+  .frame img.on { opacity: 1; transform: scale(1); }
+  .frame::after { content: ""; position: absolute; inset: 0; box-shadow: inset -40px 0 50px -30px #0B0720; pointer-events: none; }
+  /* right: brand + progress */
+  .side { flex: 1; display: flex; flex-direction: column; padding: 46px 44px 30px; }
+  .logo { width: 210px; height: auto; }
+  .tag { margin-top: 14px; font-size: 12.5px; letter-spacing: .32em; text-transform: uppercase; color: rgba(243,240,255,.62); }
+  .tag b { color: #FFA41B; font-weight: 400; padding: 0 .35em; }
+  .grow { flex: 1; }
+  .status { font-size: 14px; color: rgba(243,240,255,.82); min-height: 20px; }
+  .bar { margin-top: 12px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 8%; background: #6C47FF; border-radius: 4px; transition: width 600ms ease; }
+  .dots { display: flex; gap: 6px; margin-top: 22px; }
+  .dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.22); transition: background 400ms, width 400ms; }
+  .dots span.on { width: 18px; border-radius: 4px; background: #F3F0FF; }
+  .foot { margin-top: 26px; display: flex; justify-content: space-between; font-size: 11.5px; color: rgba(243,240,255,.4); }
+  @media (prefers-reduced-motion: reduce) { .frame img { transition: opacity 300ms; transform: none !important; } }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="frame" id="frame">
+      <img src="splash/slide1.jpg" alt="" class="on" />
+      <img src="splash/slide2.jpg" alt="" />
+      <img src="splash/slide3.jpg" alt="" />
+      <img src="splash/slide4.jpg" alt="" />
+      <img src="splash/slide5.jpg" alt="" />
+    </div>
+    <div class="side">
+      <img class="logo" src="brand/logo-light.png" alt="RinDrow" />
+      <p class="tag">Create<b>·</b>Edit<b>·</b>Publish</p>
+      <div class="grow"></div>
+      <p class="status" id="status">Starting RinDrow…</p>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="dots" id="dots"><span class="on"></span><span></span><span></span><span></span><span></span></div>
+      <div class="foot"><span id="version"></span><span>rindrow.com</span></div>
+    </div>
+  </div>
+<script>
+  // Slides crossfade every 2.6 s; main.cjs calls setStatus() as startup moves on.
+  const imgs = [...document.querySelectorAll("#frame img")];
+  const dots = [...document.querySelectorAll("#dots span")];
+  let i = 0;
+  setInterval(() => {
+    imgs[i].classList.remove("on"); dots[i].classList.remove("on");
+    i = (i + 1) % imgs.length;
+    imgs[i].classList.add("on"); dots[i].classList.add("on");
+  }, 2600);
+  window.setStatus = (text, pct) => {
+    if (text) document.getElementById("status").textContent = text;
+    if (pct != null) document.getElementById("bar").style.width = Math.max(4, Math.min(100, pct)) + "%";
+  };
+  const v = new URLSearchParams(location.search).get("v");
+  if (v) document.getElementById("version").textContent = "Version " + v;
+</script>
+</body>
+</html>

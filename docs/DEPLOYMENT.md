@@ -194,6 +194,56 @@ Transcription, clip finding, face tracking, captions, sound effects, overlays an
 - **Window:** a branded splash screen while the engine starts; the window title is "RinDrow".
 - **Small details:** "RinDrow" with the icon in the Start menu, taskbar, Add/Remove Programs and notifications; version and support links in Settings.
 
+### Splash screen (startup)
+While the engine starts (about 5 to 15 seconds), show a branded splash window instead of a blank screen:
+
+- **Layout:** a frameless 880×520 window with rounded corners. On the left, a 3:4 image frame; on the right, the RinDrow logo, "Create · Edit · Publish", live status text ("Starting the engine…", "Loading your projects…", "Ready"), a thin progress bar, slide dots and the version.
+- **Images:** the five campaign images crossfade every 2.6 seconds with a slow zoom. All are cropped to the same 3:4 frame around the person, with no cut-off text.
+- **Hand-off:** the splash closes as soon as the main window is ready; if the engine fails, the splash closes and a clear error appears.
+- **Also:** respect "reduce motion" in Windows settings (no zoom).
+
+### Installer and first launch
+- **Sidebar:** the purple studio portrait with the RinDrow logo on a dark fade (164×314) on the welcome and finish pages; the dark logo on white as the header (150×57).
+- **Finish:** the "Run RinDrow" box stays ticked, so the first launch goes straight into the splash screen and then the sign-in screen.
+- **Branded uninstaller:** the same images on the uninstall pages.
+
+### Hiding the admin and the website parts
+- **No admin role:** the signed-in desktop user is never an admin inside the app. The Admin portal link, admin routes and admin API answers don't exist in the desktop build. Admins use the website.
+- **No website parts:** the desktop build hides the landing page, guest mode, cookie banner, SEO pages and marketing sections, and opens straight to Projects after sign-in.
+
+### Security hardening for the app itself
+On top of the server-side rules above (job tickets, publishing passes, no secrets in the installer):
+
+| Protection | What it stops |
+|---|---|
+| **Launch secret:** a new random secret each launch, given to the app's window as an httpOnly cookie; the local engine API answers nothing without it (except its own health check) | Other programs on the PC, or web pages in a browser, driving the engine or reading projects |
+| **Sandboxed window** (`sandbox: true`, context isolation, no Node in the page) | A bug in the web app reaching the computer |
+| **No developer tools** in the installed app | Users poking at the app's internals from the window |
+| **Navigation lock:** the window only shows our own app; every other link opens in the browser, and embedded web views are blocked | The window being turned into a browser for other sites |
+| **Restricted file actions:** "open" and "show in folder" only work inside RinDrow's data folder, only for clips, subtitles and images, and only when asked by our window | The app being used to open or run arbitrary files |
+| **Permission lock:** only notifications and copying to the clipboard; camera, microphone, location and the rest are always denied | Silent access to hardware or location |
+| **HTTPS-only external links** | Sending users to insecure pages |
+| **Electron fuses:** turn off "run as Node", Node options and the inspector flags, enable cookie encryption, only load the app from its packaged archive, check that archive's integrity. This first needs the engine started with Electron's `utilityProcess` instead of `fork()`, which relies on "run as Node" | Running modified app code, or using RinDrow's executable to run other scripts |
+| **Code signing** of every file and update | Tampered installers and updates |
+
+### Already prepared (on `feature/desktop-app`)
+- **Splash images:** `apps/desktop/splash/slide1.jpg` to `slide5.jpg` (720×960, about 100 KB each), plus the logo in `apps/desktop/brand/`.
+- **Splash page:** `apps/desktop/splash.html` (layout, crossfade, status and progress hooks).
+- **Installer images:** `apps/desktop/assets/installer-sidebar.bmp` and `installer-header.bmp`.
+- **Original artwork:** moved to `apps/web/images/campaign/`, so the website no longer ships 10 MB of images it doesn't use.
+- **Draft code** for the splash window, launch secret and window lockdown: saved as a git stash, "desktop 1.1 draft" (`git stash list`). It isn't tested yet. To use it: `git stash apply`, then build and run through the test checklist.
+
+### Effort
+| Piece | Size of work |
+|---|---|
+| Splash screen and installer images (assets and draft ready) | Small: wire up, rebuild, test |
+| Hide admin and website parts in the desktop build | Small |
+| App security hardening (draft ready, except the fuses) | Small to medium |
+| Electron fuses (needs the `utilityProcess` switch) | Medium |
+| Sign-in through the browser with return to the app | Medium; needs the hosted server live first |
+| Users' own Anthropic keys | Small to medium |
+| Job tickets (credits enforced by the server) | Medium to large; the most important piece |
+
 ## Build order
 
 | # | Step | Status |
