@@ -56,10 +56,10 @@ function NavLink({ to, label, Icon, active, onClick, compact }) {
 }
 
 // Credits included per plan each month (mirrors PLANS in apps/api/src/auth.js).
-const PLAN_CREDITS = { free: 150, creator: 1000, pro: 5000 };
+const PLAN_CREDITS = { free: 50, creator: 2000, pro: 1000 };
 
 function AccountCard({ user, onNavigate }) {
-  const total = PLAN_CREDITS[user.plan] || 150;
+  const total = PLAN_CREDITS[user.plan] ?? 50;
   const credits = Number(user.credits) || 0;
   const pct = Math.max(0, Math.min(100, (credits / total) * 100));
   const low = pct < 20;

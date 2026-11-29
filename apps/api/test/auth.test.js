@@ -77,7 +77,7 @@ test("plans gate transcription models", () => {
 
 test("public user view never exposes the password hash", () => {
   const v = userView({ id: "u_1", email: "a@b.co", name: "A", role: "user", plan: "free", status: "active",
-    credits: 150, password_hash: "scrypt$secret", google_id: null, created_at: 1 });
+    credits: 50, password_hash: "scrypt$secret", google_id: null, created_at: 1 });
   assert.equal(JSON.stringify(v).includes("scrypt"), false);
   assert.equal(v.hasPassword, true);
   assert.equal(v.planLabel, "Free");

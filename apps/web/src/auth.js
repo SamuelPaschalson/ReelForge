@@ -113,11 +113,17 @@ export async function logout() {
 
 export const authApi = {
   updateProfile: (name) => post("/api/auth/me", { name }, "PATCH").then(({ user }) => { state.user = user; emit(); return user; }),
+  aiKeys: () => json("/api/account/ai-keys"),
+  saveAiKeys: async (body) => { const result = await post("/api/account/ai-keys", body, "PUT"); await refreshWorkspace(); return result; },
   changePassword: (current, next) => post("/api/auth/password", { current, next }),
   logoutAll: () => post("/api/auth/logout-all").then(() => { state.user = null; emit(); }),
   deleteAccount: (confirm) => post("/api/auth/me", confirm, "DELETE").then(() => { state.user = null; emit(); }),
   admin: {
     stats: () => json("/api/admin/stats"),
+    analytics: (days = 30) => json(`/api/admin/analytics?days=${days}`),
+    waitlist: ({ q = "", status = "all", page = 1 } = {}) => json(`/api/admin/waitlist?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}&page=${page}`),
+    updateWaitlist: (id, body) => post(`/api/admin/waitlist/${id}`, body, "PATCH"),
+    deleteWaitlist: (id) => post(`/api/admin/waitlist/${id}`, undefined, "DELETE"),
     users: (q = "", page = 1) => json(`/api/admin/users?q=${encodeURIComponent(q)}&page=${page}`),
     updateUser: (id, patch) => post(`/api/admin/users/${id}`, patch, "PATCH"),
     settings: () => json("/api/admin/settings"),

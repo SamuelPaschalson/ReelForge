@@ -23,6 +23,7 @@ import CookieConsent, { openCookieSettings } from "./components/CookieConsent.js
 import { ArrowRight, Spinner } from "./components/Icons.jsx";
 import { refreshAuth, useAuth } from "./auth.js";
 import { useLiveEvents } from "./api.js";
+import { useUsageAnalytics } from "./productAnalytics.js";
 import { navigate } from "./router.js";
 
 // Tiny hash router: refresh-safe, shareable URLs, no dependency.
@@ -154,6 +155,7 @@ export default function App() {
   const onAuth = path === "/login" || path === "/signup";
   const needsUser = PROTECTED.has(path);
   const gate = useAdminGate(path);
+  useUsageAnalytics(gate.isAdminEntrance ? "/admin" : KNOWN(path) ? path : "/other");
 
   // Route guards.
   useEffect(() => {
@@ -239,7 +241,7 @@ export default function App() {
           <nav className="hidden items-center gap-1 lg:flex">
             {onLanding
               ? MARKETING_NAV.map(([label, id]) => (
-                  <button key={id} onClick={() => scrollTo(id)} className="nav-link-dark">{label}</button>
+                  <button key={id} data-analytics={`nav_${id}`} onClick={() => scrollTo(id)} className="nav-link-dark">{label}</button>
                 ))
               : !user ? (
                   <a href="#/projects" className={`nav-link ${isActive("/projects") ? "nav-link-on" : ""}`}>My projects</a>
@@ -263,8 +265,8 @@ export default function App() {
               </>
             ) : (
               <>
-                <a href="#/login" className={`${dark ? "nav-link-dark" : "nav-link"} hidden sm:inline-flex`}>Log in</a>
-                <button onClick={startFree} className="btn-accent hidden px-5 py-2.5 text-sm sm:inline-flex">
+                <a data-analytics="nav_login" href="#/login" className={`${dark ? "nav-link-dark" : "nav-link"} hidden sm:inline-flex`}>Log in</a>
+                <button data-analytics="nav_start_free" onClick={startFree} className="btn-accent hidden px-5 py-2.5 text-sm sm:inline-flex">
                   {onLanding ? "Start free" : "Create free account"} <ArrowRight width="16" height="16" />
                 </button>
               </>
@@ -285,15 +287,15 @@ export default function App() {
             <nav className="wrap grid animate-fade-up gap-1 py-4">
               {onLanding
                 ? MARKETING_NAV.map(([label, id]) => (
-                    <button key={id} onClick={() => scrollTo(id)} className="rounded-xl px-3 py-3 text-left text-base font-semibold text-cream-100/85 hover:bg-white/5">{label}</button>
+                    <button key={id} data-analytics={`nav_${id}`} onClick={() => scrollTo(id)} className="rounded-xl px-3 py-3 text-left text-base font-semibold text-cream-100/85 hover:bg-white/5">{label}</button>
                   ))
                 : user && [...APP_NAV, ["Plan & billing", "/billing"], ...(isAdmin ? [["Admin", adminHref.slice(1)]] : []), ["Settings", "/settings"]].map(([label, to]) => (
                     <a key={to} href={`#${to}`} className={`rounded-xl px-3 py-3 text-base font-semibold ${isActive(to) ? "bg-clay-100 text-clay-600" : "text-ink-600 hover:bg-cream-100"}`}>{label}</a>
                   ))}
               {!user && (
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <a href="#/login" className={dark ? "btn-light py-3 text-sm" : "btn-ghost py-3 text-sm"}>Log in</a>
-                  <a href="#/signup" className="btn-accent py-3 text-sm">Start free</a>
+                  <a data-analytics="nav_login" href="#/login" className={dark ? "btn-light py-3 text-sm" : "btn-ghost py-3 text-sm"}>Log in</a>
+                  <a data-analytics="nav_start_free" href="#/signup" className="btn-accent py-3 text-sm">Start free</a>
                 </div>
               )}
               {user && onLanding && <a href="#/projects" className="btn-accent mt-2 py-3 text-sm">Go to dashboard</a>}

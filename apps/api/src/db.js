@@ -73,7 +73,7 @@ async function ensureSchema() {
       role          ENUM('superadmin','staff','user') NOT NULL DEFAULT 'user',
       plan          ENUM('free','creator','pro')      NOT NULL DEFAULT 'free',
       status        ENUM('active','suspended')        NOT NULL DEFAULT 'active',
-      credits       INT          NOT NULL DEFAULT 150,
+      credits       INT          NOT NULL DEFAULT 50,
       created_at    BIGINT       NOT NULL,
       updated_at    BIGINT       NOT NULL,
       last_login_at BIGINT       NULL,
@@ -85,7 +85,7 @@ async function ensureSchema() {
     ["google_id", "ADD COLUMN google_id VARCHAR(64) NULL, ADD UNIQUE KEY uq_google (google_id)"],
     ["plan", "ADD COLUMN plan ENUM('free','creator','pro') NOT NULL DEFAULT 'free'"],
     ["status", "ADD COLUMN status ENUM('active','suspended') NOT NULL DEFAULT 'active'"],
-    ["credits", "ADD COLUMN credits INT NOT NULL DEFAULT 150"],
+    ["credits", "ADD COLUMN credits INT NOT NULL DEFAULT 50"],
     ["last_login_at", "ADD COLUMN last_login_at BIGINT NULL"],
   ]) {
     if (!(await columnExists("users", col))) await q(`ALTER TABLE users ${ddl}`);
@@ -104,11 +104,68 @@ async function ensureSchema() {
       CONSTRAINT fk_session_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   await q(`
+    CREATE TABLE IF NOT EXISTS waitlist (
+      id               BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      email            VARCHAR(255) NOT NULL,
+      name             VARCHAR(120) NULL,
+      source           VARCHAR(80)  NULL,
+      consent_at       BIGINT       NOT NULL,
+      created_at       BIGINT       NOT NULL,
+      status           ENUM('waiting','contacted','invited','converted','unsubscribed') NOT NULL DEFAULT 'waiting',
+      notes            TEXT         NULL,
+      last_contacted_at BIGINT      NULL,
+      updated_at       BIGINT       NULL,
+      updated_by       VARCHAR(32)  NULL,
+      user_id          VARCHAR(32)  NULL,
+      bonus_granted_at BIGINT       NULL,
+      UNIQUE KEY uq_waitlist_email (email),
+      INDEX idx_waitlist_created (created_at),
+      INDEX idx_waitlist_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  for (const [col, ddl] of [
+    ["status", "ADD COLUMN status ENUM('waiting','contacted','invited','converted','unsubscribed') NOT NULL DEFAULT 'waiting'"],
+    ["notes", "ADD COLUMN notes TEXT NULL"],
+    ["last_contacted_at", "ADD COLUMN last_contacted_at BIGINT NULL"],
+    ["updated_at", "ADD COLUMN updated_at BIGINT NULL"],
+    ["updated_by", "ADD COLUMN updated_by VARCHAR(32) NULL"],
+  ]) {
+    if (!(await columnExists("waitlist", col))) await q(`ALTER TABLE waitlist ${ddl}`);
+  }
+  await q(`
+    CREATE TABLE IF NOT EXISTS product_events (
+      id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      event_name  VARCHAR(32)  NOT NULL,
+      page_path   VARCHAR(255) NOT NULL,
+      event_label VARCHAR(120) NULL,
+      visitor_id  CHAR(36)     NULL,
+      user_id     VARCHAR(32)  NULL,
+      source      VARCHAR(80)  NULL,
+      campaign    VARCHAR(100) NULL,
+      surface     ENUM('web','desktop') NOT NULL DEFAULT 'web',
+      created_at  BIGINT       NOT NULL,
+      INDEX idx_event_time (event_name, created_at),
+      INDEX idx_page_time (page_path, created_at),
+      INDEX idx_visitor_time (visitor_id, created_at),
+      INDEX idx_user_time (user_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  if (!(await columnExists("product_events", "surface"))) {
+    await q(`ALTER TABLE product_events ADD COLUMN surface ENUM('web','desktop') NOT NULL DEFAULT 'web' AFTER campaign`);
+  }
+  await q(`
     CREATE TABLE IF NOT EXISTS settings (
       name        VARCHAR(80)  NOT NULL PRIMARY KEY,
       value_enc   TEXT         NOT NULL,
       updated_at  BIGINT       NOT NULL,
       updated_by  VARCHAR(32)  NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS user_ai_keys (
+      user_id       VARCHAR(32) NOT NULL PRIMARY KEY,
+      anthropic_enc TEXT NULL,
+      gemini_enc    TEXT NULL,
+      preferred     ENUM('anthropic','gemini') NOT NULL DEFAULT 'anthropic',
+      updated_at    BIGINT NOT NULL,
+      CONSTRAINT fk_user_ai_keys_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   // Credit ledger: one row per spend/grant, with the running balance. amount is
   // negative for a spend (processing a video), positive for a grant/refund.

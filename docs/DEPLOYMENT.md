@@ -96,11 +96,14 @@ The packaging script (`apps/desktop/scripts/prepare.cjs`) already excludes `.env
 | `TOKEN_ENCRYPTION_KEY` | Hosted server only |
 | Google, YouTube, TikTok and Meta client **secrets** | Hosted server (admin portal settings) |
 | `ANTHROPIC_API_KEY` | Hosted server only |
+| `GEMINI_API_KEY` | Hosted server only |
 | Stripe secret key and webhook secret | Hosted server only |
 | The ticket **signing** (private) key | Hosted server only (a secret manager or a locked-down file) |
 | `ADMIN_PATH` and admin accounts | Hosted server only |
 
 The only things the app needs are **the hosted API address** and **the ticket public key**. Both are safe to be public.
+
+Users may optionally save personal Anthropic or Gemini API keys in Account settings. RinDrow encrypts these per-user keys in MySQL and passes only the selected key to that user's engine process. The raw key must never be included in a desktop installer, logs, job arguments, or analytics. AI provider charges go to the owner of the configured key; RinDrow processing credits still apply.
 
 Quick check before a release, from the repo root:
 
@@ -268,6 +271,7 @@ Install the release build on a clean Windows machine, then try to cheat:
 
 - [ ] Sign out, then start a video: processing is refused with a "sign in" message.
 - [ ] Edit the app's local data files to raise credits: the server balance is unchanged, and the next job is still checked against the server.
+
 - [ ] Edit or forge a ticket: the engine refuses it.
 - [ ] Reuse an old ticket: the server refuses it (already used, or expired).
 - [ ] Free account: overlays and Pro models are unavailable, and the free-plan watermark appears when that admin switch is on.
@@ -276,3 +280,17 @@ Install the release build on a clean Windows machine, then try to cheat:
 - [ ] Send requests to the local engine port from another program without the launch secret: refused.
 - [ ] Run the secrets check above on the installer contents: no matches.
 - [ ] Block the network for 3+ days: the app asks the user to reconnect.
+
+## Landing waitlist and desktop downloads
+
+- The landing-page waitlist is stored in the hosted MySQL `waitlist` table. Its schema is created automatically when the API starts.
+- Visitors explicitly opt in to launch emails. Staff can search and manage entries in **Admin → Waitlist**, record status and notes, open a one-person email draft, and export active addresses from CSV. Broadcast email delivery is not connected to a provider yet.
+- A waitlisted person who signs up using the same email is linked to the entry and receives the Creator plan with 2,000 credits. An existing account can link by joining while signed in with that same email; the grant is applied once.
+- Keep the Windows installer off the public site while it contains standalone local Pro access. After desktop browser sign-in and server-enforced credits/job tickets are ready, put the signed installer on a release or CDN host and set `VITE_DESKTOP_WINDOWS_URL` in the web build environment to its HTTPS URL.
+- The Windows card stays in development mode until that URL is configured, then points to the new release artifact. Do not point it at the old standalone 1.0 package. macOS is shown as coming soon.
+
+## Admin product analytics
+
+- First-party page views and UI clicks are stored in MySQL `product_events`; the table is created on API startup and raw events are removed after 400 days. Events do not store visitor IP addresses or clicked text. A random first-party browser ID is used until the visitor chooses **Essential only** in Cookie settings.
+- Admin → **Analytics** reports visits, unique browsers, clicks, Windows download-button clicks, account activity, project completion, publishing activity, popular pages/actions and campaign sources, with 7-day through 12-month ranges.
+- Installer clicks are recorded only after a Windows release URL is configured. They measure link starts, not a completed download or installation.

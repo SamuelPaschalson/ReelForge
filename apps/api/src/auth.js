@@ -28,9 +28,9 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
 
 export const ROLES = ["superadmin", "staff", "user"];
 export const PLANS = {
-  free:    { label: "Free",    models: ["base"],                    credits: 150 },
-  creator: { label: "Creator", models: ["base", "small"],           credits: 1000 },
-  pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 5000 },
+  free:    { label: "Free",    models: ["base"],                    credits: 50,   desktopCredits: 150 },
+  creator: { label: "Creator", models: ["base", "small"],           credits: 2000, desktopCredits: 6000 },
+  pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 1000, desktopCredits: 3000 },
 };
 // Which plan brand-new accounts start on. Admin-configurable (Settings →
 // DEFAULT_SIGNUP_PLAN); defaults to free. Paid upgrades and admin edits change
@@ -188,13 +188,18 @@ export async function createUser({ name, email, password, googleId = null }) {
   }
   const now = Date.now();
   const id = newUserId();
-  const plan = signupPlan();
+  const waitlistLead = await qOne(`SELECT id FROM waitlist WHERE email = ?`, [v.email]);
+  const plan = waitlistLead ? "creator" : signupPlan();
   const credits = PLANS[plan].credits;
   await q(
     `INSERT INTO users (id, email, name, password_hash, google_id, role, plan, credits, created_at, updated_at, last_login_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     [id, v.email, v.name, v.password ? hashPassword(v.password) : null, googleId, await roleForNewUser(v.email), plan, credits, now, now, now],
   );
+  if (waitlistLead) {
+    await q(`UPDATE waitlist SET user_id = ?, bonus_granted_at = COALESCE(bonus_granted_at, ?), status = 'converted', updated_at = ? WHERE id = ?`, [id, now, now, waitlistLead.id]);
+    await q(`INSERT INTO credit_transactions (user_id, amount, reason, balance_after, created_at) VALUES (?, ?, 'waitlist_bonus', ?, ?)`, [id, credits, credits, now]);
+  }
   return qOne(`SELECT * FROM users WHERE id = ?`, [id]);
 }
 

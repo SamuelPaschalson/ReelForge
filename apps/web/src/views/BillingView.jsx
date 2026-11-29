@@ -78,6 +78,7 @@ export default function BillingView({ params }) {
               <p className={`mt-2 text-sm ${featured ? "text-cream-100/60" : "text-ink-500"}`}>
                 {p.credits.toLocaleString()} credits · {p.models.map((m) => MODEL_LABEL[m]).join(", ")} transcription
               </p>
+              <p className={`mt-1 text-xs ${featured ? "text-cream-100/55" : "text-ink-400"}`}>Desktop app at launch: {Number(p.desktopCredits || p.credits * 3).toLocaleString()} processing credits (3×)</p>
               <ul className="mt-6 flex-1 space-y-3">
                 {FEATURES[p.id].map((f) => (
                   <li key={f} className={`flex items-start gap-2.5 text-sm ${featured ? "text-cream-100/85" : "text-ink-600"}`}>

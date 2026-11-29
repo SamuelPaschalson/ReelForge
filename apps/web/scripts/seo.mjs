@@ -106,7 +106,7 @@ const FOOT = `
 const faqHtml = (faqs) => `<div class="sx-faq">${faqs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>`;
 const ctaBand = (text = "Turn your next long video into a week of posts.") => `
 <section class="sx-cta"><div class="sx-wrap sx-center">
-  <h2>${esc(text)}</h2><p>Free plan, no card needed. 150 credits a month.</p>
+  <h2>${esc(text)}</h2><p>Free plan, no card needed. 50 credits included.</p>
   <a class="sx-btn" href="/#/signup">Start free</a>
 </div></section>`;
 
@@ -144,7 +144,7 @@ function toolPage(p) {
   <h1>${esc(p.h1)}</h1>
   <p class="sx-lead">${esc(p.intro)}</p>
   <div class="sx-actions"><a class="sx-btn" href="/#/signup">Start free</a><a class="sx-btn sx-ghost" href="#how">How it works</a></div>
-  <p class="sx-note">Free plan · 150 credits a month · YouTube, TikTok, Instagram and Facebook</p>
+  <p class="sx-note">Free plan · 50 credits included · YouTube, TikTok, Instagram and Facebook</p>
 </div></section>
 <section id="how" class="sx-sec"><div class="sx-wrap">
   <h2>How it works</h2>
@@ -201,7 +201,7 @@ function pricingPage() {
     <article class="sx-card sx-plan${pl.id === "creator" ? " sx-featured" : ""}">
       <h3>${pl.name}</h3>
       <p class="sx-price">$${pl.price}<span>${pl.price === "0" ? " forever" : " / month"}</span></p>
-      <p class="sx-muted">${pl.credits.toLocaleString("en-US")} credits a month</p>
+      <p class="sx-muted">${pl.credits.toLocaleString("en-US")} web credits<br>${pl.desktopCredits.toLocaleString("en-US")} planned desktop processing credits (3×)</p>
       <ul>${pl.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       <a class="sx-btn${pl.id === "creator" ? "" : " sx-ghost"}" href="/#/signup">${pl.id === "free" ? "Start free" : `Choose ${pl.name}`}</a>
     </article>`).join("")}</div>
@@ -234,7 +234,7 @@ function homeBody() {
 <h2>What RinDrow does</h2>
 <ul>${PAGES.map((p) => `<li><a href="/${p.slug}">${esc(p.nav)}</a>: ${esc(p.description)}</li>`).join("")}</ul>
 <h2>Pricing</h2>
-<ul>${PLANS.map((p) => `<li>${p.name}: $${p.price}${p.price === "0" ? "" : " a month"}, ${p.credits.toLocaleString("en-US")} credits</li>`).join("")}</ul>
+<ul>${PLANS.map((p) => `<li>${p.name}: $${p.price}${p.price === "0" ? "" : " a month"}, ${p.credits.toLocaleString("en-US")} web credits; planned desktop app ${p.desktopCredits.toLocaleString("en-US")} processing credits (3×)</li>`).join("")}</ul>
 <p><a href="/pricing">See pricing</a> · <a href="/features">All features</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
 <h2>Questions</h2>
 ${HOME.faqs.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join("")}
@@ -299,7 +299,7 @@ write("llms.txt", `# RinDrow
 ${HOME.intro}
 
 ## Plans
-${PLANS.map((p) => `- ${p.name}: $${p.price}${p.price === "0" ? "" : "/month"}, ${p.credits} credits a month (1 credit = 1 minute of source video)`).join("\n")}
+${PLANS.map((p) => `- ${p.name}: $${p.price}${p.price === "0" ? "" : "/month"}, ${p.credits} web credits; planned desktop allowance ${p.desktopCredits} (3×). One credit = one minute of source video.`).join("\n")}
 
 ## Features
 ${PAGES.map((p) => `- [${p.nav}](${url(`/${p.slug}`)}): ${p.description}`).join("\n")}

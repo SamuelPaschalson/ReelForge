@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 
-// Cookie consent. RinDrow only sets strictly necessary cookies today
-// (sign-in session, guest projects, OAuth state), which need no consent, but
-// we say so plainly and record the choice for anything optional we add later
-// (analytics). Call hasConsent("analytics") before loading anything optional.
+// Cookie settings for essential session cookies and first-party product
+// analytics. Analytics default to on and stop when the visitor saves
+// Essential only in the banner or Cookie settings.
 
 const KEY = "rf_cookie_consent";
 const VERSION = 1;
@@ -26,7 +25,9 @@ export function readConsent() {
 
 export function hasConsent(kind) {
   if (kind === "essential") return true;
-  return !!readConsent()?.[kind];
+  // Product analytics use an opt-out default: enabled until the visitor saves
+  // an Essential-only choice. Any saved choice is respected immediately.
+  return readConsent()?.[kind] ?? true;
 }
 
 export function openCookieSettings() {
@@ -49,10 +50,11 @@ export default function CookieConsent() {
 
   useEffect(() => {
     const saved = readConsent();
+    setAnalytics(saved ? !!saved.analytics : true);
     let t;
     if (!saved) t = setTimeout(() => setOpen(true), 900);
     const reopen = () => {
-      setAnalytics(!!readConsent()?.analytics);
+      setAnalytics(readConsent()?.analytics ?? true);
       setDetails(true);
       setOpen(true);
     };
@@ -62,8 +64,12 @@ export default function CookieConsent() {
 
   function save(choice) {
     localStorage.setItem(KEY, JSON.stringify({ v: VERSION, analytics: choice, at: new Date().toISOString() }));
+    if (!choice) {
+      try { localStorage.removeItem("rf_analytics_visitor"); } catch { /* storage may be unavailable */ }
+    }
     setOpen(false);
     setDetails(false);
+    window.dispatchEvent(new Event("reelforge:analytics-consent-changed"));
   }
 
   if (!open) return null;
@@ -83,8 +89,8 @@ export default function CookieConsent() {
             <div className="min-w-0">
               <h2 id="cookie-title" className="font-display text-lg font-extrabold leading-tight">Cookies, kept simple</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-cream-100/70">
-                We use essential cookies to keep you signed in, protect your account and hold your guest projects for 24 hours.
-                No ads, no tracking across sites, and we never sell your data.
+                We use essential cookies to run RinDrow. First-party product analytics are on by default; choose Essential only to turn them off.
+                No ads or cross-site tracking.
               </p>
             </div>
           </div>
@@ -105,7 +111,7 @@ export default function CookieConsent() {
               <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.07] p-3.5">
                 <div>
                   <p className="text-sm font-bold">Product analytics</p>
-                  <p className="mt-0.5 text-xs text-cream-100/60">Anonymous usage stats that help us improve RinDrow. Off unless you allow it.</p>
+                  <p className="mt-0.5 text-xs text-cream-100/60">First-party page and action metrics, linked to your account when signed in. On by default; you can turn them off here.</p>
                 </div>
                 <Switch on={analytics} onChange={setAnalytics} label="Product analytics" />
               </div>

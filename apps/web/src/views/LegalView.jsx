@@ -31,9 +31,11 @@ const PRIVACY = [
   ["collect", "Information we collect", (
     <>
       <p><b>Account information.</b> When you create an account: your name, email address and a securely hashed password, or your Google account ID if you sign in with Google. We record when you last signed in.</p>
+      <p><b>Launch waitlist.</b> If you join the launch list, we store the email address you provide, an optional name, when you consented to launch updates, and whether you later linked an account. We use it to contact you about RinDrow launch and early access. You can ask us to remove it by contacting <Contact />.</p>
       <p><b>Your content.</b> Videos you upload or links you submit, and everything we make from them: transcripts, clips, parts, captions, subtitles, thumbnails, titles and descriptions, plus the options you chose.</p>
       <p><b>Connected channels.</b> When you connect YouTube, TikTok, Instagram or Facebook, we store the access tokens those platforms issue (encrypted) and basic channel details such as the channel name, so we can publish on your behalf. We only post what you ask us to post.</p>
       <p><b>Billing.</b> Payments are processed by Stripe. We receive your plan, payment status and a Stripe customer reference. We never see or store your full card number.</p>
+      <p><b>Product analytics.</b> By default, we record first-party page visits and selected button actions, along with a random browser identifier. If you're signed in, usage events are associated with your account. Choose “Essential only” in the cookie notice or Cookie settings to turn this off. We don't use ad trackers or track you across other sites.</p>
       <p><b>Technical data.</b> IP address, browser and device type, and security logs (for example sign-in attempts), used to keep the Service secure and prevent abuse.</p>
       <p><b>Guests.</b> If you try RinDrow without an account, we set a guest cookie so your projects stay linked to your browser.</p>
     </>
@@ -44,8 +46,8 @@ const PRIVACY = [
       <li>To publish to the channels you connect, only when you ask us to, at the time you choose.</li>
       <li>To run your account, billing and plan limits.</li>
       <li>To keep the Service safe: authenticate you, prevent fraud and abuse, and fix problems.</li>
-      <li>To improve the Service using aggregated usage information. Optional product analytics are used only if you allow them in Cookie settings.</li>
-      <li>To contact you about your account, security, or changes to these terms. We don't send marketing emails unless you opt in.</li>
+      <li>To understand how people use RinDrow and improve it, using first-party product analytics unless you turn them off in Cookie settings.</li>
+      <li>To contact you about your account, security, or changes to these terms. We send launch and early-access email only if you opted in through the waitlist.</li>
     </ul>
   )],
   ["ai", "AI processing", (
@@ -72,6 +74,7 @@ const PRIVACY = [
     <ul>
       <li><b>Guest projects</b> are deleted automatically after 24 hours.</li>
       <li><b>Account projects</b> stay until you delete them. Deleting a project removes its video and everything made from it.</li>
+      <li><b>Product analytics events</b> are kept for up to 13 months, then deleted automatically.</li>
       <li><b>Deleting your account</b> (Settings, then Delete account) permanently removes your projects, clips, connected channels and scheduled posts.</li>
       <li>We may keep limited records longer where the law requires it (for example, billing records for tax purposes) or to resolve disputes.</li>
     </ul>
@@ -80,7 +83,7 @@ const PRIVACY = [
     <p>By default, files you export from RinDrow have the source file's metadata removed (such as device, location, dates and tags). You can choose to keep it in a project's options.</p>
   )],
   ["cookies", "Cookies", (
-    <p>We use essential cookies to keep you signed in, protect your account and keep guest projects for 24 hours. Optional analytics run only with your consent. You can change your choice at any time in <button type="button" onClick={openCookieSettings} className="font-semibold text-clay-600 underline-offset-4 hover:underline">Cookie settings</button>.</p>
+    <p>We use essential cookies to keep you signed in, protect your account and keep guest projects for 24 hours. First-party analytics are on by default and stop if you choose Essential only. You can change your choice at any time in <button type="button" onClick={openCookieSettings} className="font-semibold text-clay-600 underline-offset-4 hover:underline">Cookie settings</button>.</p>
   )],
   ["security", "Security", (
     <p>We protect your information with encrypted connections (HTTPS), hashed passwords, encrypted storage of platform tokens and secrets, secure session cookies, and strict access controls. No system is perfectly secure, so please use a strong, unique password and tell us right away if you suspect unauthorized access.</p>

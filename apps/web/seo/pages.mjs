@@ -4,9 +4,9 @@
 // and questions. No keyword stuffing, no claims we can't back up.
 
 export const PLANS = [
-  { id: "free", name: "Free", price: "0", per: "forever", credits: 150, points: ["Face-tracked vertical clips", "Split long videos into parts", "Animated captions and hook titles", "Publish to YouTube, TikTok, Instagram and Facebook"] },
-  { id: "creator", name: "Creator", price: "6", per: "month", credits: 1000, points: ["Everything in Free", "Sharper transcription", "Brand kits and caption designer", "Scheduling to every platform", "Captions in 25+ languages"] },
-  { id: "pro", name: "Pro", price: "12", per: "month", credits: 5000, points: ["Everything in Creator", "Best-accuracy transcription", "Brand overlays: now-playing card, stickers, outro", "Highest monthly allowance and priority processing"] },
+  { id: "free", name: "Free", price: "0", per: "forever", credits: 50, desktopCredits: 150, points: ["Face-tracked vertical clips", "Split long videos into parts", "Animated captions and hook titles", "Publish to YouTube, TikTok, Instagram and Facebook"] },
+  { id: "creator", name: "Creator", price: "6", per: "month", credits: 2000, desktopCredits: 6000, points: ["Everything in Free", "Sharper transcription", "Brand kits and caption designer", "Scheduling to every platform", "Captions in 25+ languages"] },
+  { id: "pro", name: "Pro", price: "12", per: "month", credits: 1000, desktopCredits: 3000, points: ["Everything in Creator", "Best-accuracy transcription", "Brand overlays: now-playing card, stickers, outro", "Desktop processing allowance at 3× web", "Priority processing"] },
 ];
 
 export const HOME = {
@@ -16,7 +16,7 @@ export const HOME = {
   intro: "Paste a link or upload a podcast, sermon, interview or stream. RinDrow finds the strongest standalone moments, keeps the speaker in frame, adds animated captions, sound effects and your branding, and posts the clips for you.",
   faqs: [
     ["What does RinDrow do?", "It turns one long video into many short vertical clips. It picks the best standalone moments, tracks faces so the speaker stays in frame, adds captions, sound effects and branding, and publishes to YouTube, TikTok, Instagram and Facebook."],
-    ["Is RinDrow free?", "Yes. The Free plan includes 150 credits a month, and one credit covers one minute of source video. Paid plans are $6 and $12 a month."],
+    ["Is RinDrow free?", "Yes. The Free plan includes 50 credits, and one credit covers one minute of source video. Paid plans are $6 and $12 a month."],
     ["Which platforms can I post to?", "YouTube (Shorts or regular videos), TikTok, Instagram Reels and Facebook Reels, with scheduling on paid plans."],
     ["Can I edit the clips?", "Yes. Trim any clip, fix caption words, move or add sound effects, restyle every clip at once, or translate the captions."],
     ["Does the score predict views?", "No. The score rates how well a clip stands on its own: a strong opening, a complete thought and a clean ending. Any clip can be the one that takes off."],
@@ -116,7 +116,7 @@ export const PAGES = [
       ["Can I post to Instagram and Facebook at once?", "Yes. Select both channels and publish the clip in one go."],
       ["Which shape should I use?", "9:16 for Reels; 4:5 fills more of the feed."],
       ["Can I keep my brand look?", "Yes. Brand kits save your caption style, colours, watermark and overlays."],
-      ["Is it free?", "The Free plan includes 150 credits a month; one credit is one minute of source video."],
+      ["Is it free?", "The Free plan includes 50 credits; one credit is one minute of source video."],
     ],
     related: ["tiktok-clip-maker", "auto-captions", "translate-video-captions"],
   },
@@ -272,7 +272,7 @@ export const PAGES = [
     kicker: "Compare",
     h1: "An OpusClip alternative built for everyday creators",
     intro: "If you want AI clipping with full control over every clip, and a price that suits daily posting, RinDrow is worth a try. Start free and compare for yourself.",
-    steps: ["Start free with 150 credits", "Run the same video through RinDrow", "Compare the clips, the control and the price"],
+    steps: ["Start free with 50 credits", "Run the same video through RinDrow", "Compare the clips, the control and the price"],
     features: [
       ["Plans from $0", "Free, Creator at $6 a month and Pro at $12 a month."],
       ["Edit every clip", "Trim, fix caption words and place sound effects, then re-render just that clip."],
@@ -284,7 +284,7 @@ export const PAGES = [
       ["Is RinDrow cheaper?", "Our paid plans are $6 and $12 a month, with a free plan. Compare with current pricing on any tool you're considering."],
       ["Can I move my workflow over?", "Yes. Paste the same links or upload the same files and you'll have clips in one run."],
       ["Does RinDrow auto-post?", "Yes, to YouTube, TikTok, Instagram and Facebook, with scheduling."],
-      ["Is there a free trial?", "The Free plan is free forever, with 150 credits a month."],
+      ["Is there a free trial?", "The Free plan is free forever, with 50 credits."],
     ],
     related: ["podcast-clips", "youtube-shorts-maker", "video-sound-effects"],
   },

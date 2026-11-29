@@ -19,6 +19,9 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Callable
 
 from .config import Config
@@ -146,6 +149,75 @@ def _call_claude(prompt: str, cfg: Config) -> dict:
     return extract_json(text)
 
 
+def _gemini_schema(schema: dict) -> dict:
+    """Gemini accepts the JSON schema subset; remove unsupported metadata."""
+    if isinstance(schema, dict):
+        return {k: _gemini_schema(v) for k, v in schema.items() if k != "additionalProperties"}
+    if isinstance(schema, list):
+        return [_gemini_schema(v) for v in schema]
+    return schema
+
+
+def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int) -> dict:
+    if not cfg.gemini_api_key:
+        raise RuntimeError("Gemini API key is not configured")
+    model = urllib.parse.quote(cfg.llm_model, safe="-")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": _gemini_schema(schema),
+            "maxOutputTokens": max_tokens,
+        },
+    }
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
+        "Content-Type": "application/json", "x-goog-api-key": cfg.gemini_api_key,
+    }, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Never include request headers or key in the error returned to logs.
+        detail = exc.read(2048).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Gemini request failed ({exc.code}): {detail[:500]}") from None
+    candidates = result.get("candidates") or []
+    if not candidates:
+        raise RuntimeError("Gemini returned no candidate")
+    text = "".join(p.get("text", "") for p in candidates[0].get("content", {}).get("parts", []))
+    if not text.strip():
+        raise RuntimeError("Gemini returned an empty response")
+    return extract_json(text)
+
+
+def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int = _MAX_TOKENS) -> dict:
+    """Call the selected AI provider and return its JSON response."""
+    if cfg.llm_provider == "claude":
+        if not cfg.anthropic_api_key:
+            raise RuntimeError("Anthropic API key is not configured")
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, max_retries=3, timeout=180.0)
+        base = dict(model=cfg.llm_model, max_tokens=max_tokens, system=system,
+                    messages=[{"role": "user", "content": prompt}])
+        try:
+            resp = client.messages.create(**base, output_config={
+                "effort": "low", "format": {"type": "json_schema", "schema": schema},
+            })
+        except TypeError:
+            resp = client.messages.create(**base)
+        if resp.stop_reason == "refusal":
+            raise RuntimeError("model declined this request")
+        if resp.stop_reason == "max_tokens":
+            raise RuntimeError("AI response was cut off")
+        text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
+        return extract_json(text)
+    if cfg.llm_provider == "gemini":
+        return _call_gemini(prompt, cfg, system, schema, max_tokens)
+    raise RuntimeError(f"Unsupported AI provider: {cfg.llm_provider}")
+
+
 def _num(v, lo: float = 0.0, hi: float = 100.0) -> float:
     try:
         return max(lo, min(hi, float(v)))
@@ -201,9 +273,6 @@ def score_candidates_llm(
         if progress:
             progress(msg)
 
-    if cfg.llm_provider != "claude":
-        log(f"LLM provider '{cfg.llm_provider}' not implemented, heuristic only")
-        return {}
     if not shortlist:
         return {}
 
@@ -211,7 +280,7 @@ def score_candidates_llm(
     pairs = [(f"c{i + 1}", c) for i, c in enumerate(shortlist)]
     log(f"scoring {len(shortlist)} diverse candidates with {cfg.llm_model}...")
     try:
-        data = _call_claude(build_prompt(pairs, cfg.instruction), cfg)
+        data = generate_json(build_prompt(pairs, cfg.instruction), cfg, _SYSTEM, OUTPUT_SCHEMA, _MAX_TOKENS)
     except Exception as exc:  # noqa: BLE001 - LLM is best-effort; heuristic covers us
         log(f"LLM scoring failed ({type(exc).__name__}: {exc}); continuing heuristic-only")
         return {}

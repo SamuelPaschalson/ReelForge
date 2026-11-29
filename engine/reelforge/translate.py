@@ -86,29 +86,14 @@ def _key(text: str) -> str:
 
 
 def _call(lines: list[str], target: str, cfg: Config) -> dict[int, str]:
-    import anthropic
+    from .llm import generate_json
 
-    from .llm import extract_json
-
-    client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, max_retries=3, timeout=180.0)
     body = "\n".join(f'<line i="{i}">{t.replace("<", "(").replace(">", ")")}</line>' for i, t in enumerate(lines))
     prompt = (
         f"Translate every line below into {target}. Return each line exactly once, "
         f"with its i.\n\n{body}"
     )
-    resp = client.messages.create(
-        model=cfg.llm_model,
-        max_tokens=_MAX_TOKENS,
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": prompt}],
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _SCHEMA}},
-    )
-    if resp.stop_reason == "refusal":
-        raise RuntimeError("the model declined to translate these subtitles")
-    if resp.stop_reason == "max_tokens":
-        raise RuntimeError("translation response was cut off")
-    text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
-    data = extract_json(text)
+    data = generate_json(prompt, cfg, _SYSTEM, _SCHEMA, _MAX_TOKENS)
     out: dict[int, str] = {}
     for item in data.get("lines", []):
         try:
@@ -135,7 +120,7 @@ def translate_texts(
     todo = list(dict.fromkeys(t.strip() for t in texts if t and t.strip() and _key(t) not in cache))
     if todo:
         if not cfg.llm_enabled:
-            raise RuntimeError("Translated subtitles need the AI key (ANTHROPIC_API_KEY).")
+            raise RuntimeError("Translated subtitles need a configured Anthropic or Gemini API key.")
         from .pipeline import write_atomic
 
         for start in range(0, len(todo), _BATCH):

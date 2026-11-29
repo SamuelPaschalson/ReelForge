@@ -112,6 +112,7 @@ class Config:
     llm_model: str = "claude-haiku-5-5"   # cheap/fast model is right for bulk scoring
     llm_top_k: int = 36                   # diverse candidates sent for scoring
     anthropic_api_key: str | None = None
+    gemini_api_key: str | None = None
     heuristic_weight: float = 0.4
     llm_weight: float = 0.6
     instruction: str | None = None        # prompt-driven mode: "find the funny bits"
@@ -139,10 +140,15 @@ class Config:
             hook_title=_env_bool("REELFORGE_HOOK_TITLE", True),
             progress_bar=_env_bool("REELFORGE_PROGRESS_BAR", False),
             watermark=os.environ.get("REELFORGE_WATERMARK") or None,
-            llm_provider=os.environ.get("REELFORGE_LLM_PROVIDER", "claude"),
-            llm_model=os.environ.get("REELFORGE_LLM_MODEL", "claude-haiku-5-5"),
+            llm_provider=os.environ.get("REELFORGE_LLM_PROVIDER", "claude").lower(),
+            llm_model=os.environ.get("REELFORGE_LLM_MODEL") or (
+                os.environ.get("REELFORGE_GEMINI_MODEL", "gemini-2.5-flash")
+                if os.environ.get("REELFORGE_LLM_PROVIDER", "claude").lower() == "gemini"
+                else os.environ.get("REELFORGE_CLAUDE_MODEL", "claude-haiku-5-5")
+            ),
             llm_top_k=_env_int("REELFORGE_LLM_TOP_K", 36),
             anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY") or None,
+            gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
             heuristic_weight=_env_float("REELFORGE_HEURISTIC_WEIGHT", 0.4),
             llm_weight=_env_float("REELFORGE_LLM_WEIGHT", 0.6),
         )
@@ -167,8 +173,9 @@ class Config:
 
     @property
     def llm_enabled(self) -> bool:
-        """True when the configured provider has a usable key. Only Claude is
-        implemented; other providers are reported as disabled, not faked."""
+        """True when the selected provider has a usable API key."""
         if self.llm_provider == "claude":
             return bool(self.anthropic_api_key)
+        if self.llm_provider == "gemini":
+            return bool(self.gemini_api_key)
         return False

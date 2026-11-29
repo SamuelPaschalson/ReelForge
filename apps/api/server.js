@@ -25,6 +25,7 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
+import { aiKeyStatus, engineAiEnv, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
 const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
@@ -57,7 +58,7 @@ class HttpError extends Error {
 }
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const isStaff = (u) => u && (u.role === "superadmin" || u.role === "staff");
-const llmConfigured = () => !!getSetting("ANTHROPIC_API_KEY");
+const llmConfigured = () => !!(getSetting("ANTHROPIC_API_KEY") || getSetting("GEMINI_API_KEY"));
 
 function parseOptions(body, plan) {
   const b = body || {};
@@ -168,10 +169,11 @@ function partsOptions(b, boolOf) {
   return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, true) };
 }
 
-function requireLlmForCaptions(options, req) {
+async function requireLlmForCaptions(options, req) {
   if (!options.captionLang) return;
   if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
-  if (!llmConfigured()) throw new HttpError(503, "Caption translation is temporarily unavailable. Please try again later.");
+  const ai = await userAiConfig(req.user.id);
+  if (!(ai.keys[ai.preferred] || ai.adminKeys[ai.preferred])) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
 }
 
 const isUserId = (u) => !!u?.id;
@@ -290,6 +292,58 @@ const assignId = (req, _res, next) => {
 // ---------------------------------------------------------------- public
 app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION }));
 
+const waitlistLimit = new Limiter(8, 60 * 60_000);
+app.post("/api/waitlist", wrap(async (req, res) => {
+  waitlistLimit.hit(`waitlist:${req.ip}`);
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const name = String(req.body?.name || "").trim().slice(0, 120);
+  const source = String(req.body?.source || "landing").trim().slice(0, 80);
+  if (req.body?.website) return res.status(202).json({ ok: true }); // honeypot
+  if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
+  if (req.body?.consent !== true) throw new HttpError(400, "Please agree to receive RinDrow launch updates.");
+  const now = Date.now();
+  await q(`INSERT INTO waitlist (email, name, source, consent_at, created_at)
+    VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE
+    name = COALESCE(NULLIF(VALUES(name), ''), name), source = VALUES(source), consent_at = VALUES(consent_at),
+    status = IF(status = 'unsubscribed', 'waiting', status), updated_at = VALUES(created_at)`,
+  [email, name || null, source || "landing", now, now]);
+  // Only link an existing account after its owner has authenticated. A public
+  // visitor must not be able to grant an account plan by submitting its email.
+  if (req.user && req.user.email === email) {
+    await q(`UPDATE users u JOIN waitlist w ON w.email = u.email
+      SET u.plan = IF(w.bonus_granted_at IS NULL, 'creator', u.plan),
+          u.credits = IF(w.bonus_granted_at IS NULL, GREATEST(u.credits, ?), u.credits),
+          u.updated_at = IF(w.bonus_granted_at IS NULL, ?, u.updated_at),
+          w.user_id = u.id, w.bonus_granted_at = COALESCE(w.bonus_granted_at, ?),
+          w.status = 'converted', w.updated_at = ?, w.updated_by = NULL
+      WHERE u.email = ?`, [PLANS.creator.credits, now, now, now, email]);
+  }
+  res.status(201).json({ ok: true, message: "You're on the list. We'll email you when RinDrow launches." });
+}));
+
+const analyticsLimit = new Limiter(120, 60_000);
+const TRACKABLE_EVENTS = new Set(["page_view", "click", "download_click"]);
+app.post("/api/analytics/event", wrap(async (req, res) => {
+  analyticsLimit.hit(`analytics:${req.ip}`);
+  const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 20) : [req.body || {}];
+  const visitorId = /^[0-9a-f-]{36}$/i.test(String(req.body?.visitorId || "")) ? String(req.body.visitorId) : null;
+  const source = String(req.body?.source || "").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80) || null;
+  const campaign = String(req.body?.campaign || "").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 100) || null;
+  const surface = req.body?.surface === "desktop" ? "desktop" : "web";
+  const now = Date.now();
+  let accepted = 0;
+  for (const event of events) {
+    const name = String(event?.name || "");
+    const page = String(event?.path || "");
+    if (!TRACKABLE_EVENTS.has(name) || !page.startsWith("/") || page.length > 255) continue;
+    const label = String(event?.label || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120) || null;
+    await q(`INSERT INTO product_events (event_name, page_path, event_label, visitor_id, user_id, source, campaign, surface, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [name, page, label, visitorId, req.user?.id || null, source, campaign, surface, now]);
+    accepted++;
+  }
+  res.status(202).json({ ok: true, accepted });
+}));
+
 // ---------------------------------------------------------------- auth
 mountAuthRoutes(app, {
   wrap,
@@ -311,6 +365,7 @@ mountAuthRoutes(app, {
 // watch progress, preview and restyle their clips. Keeping the result
 // (download, publish, channels) and everything else needs an account.
 const GUEST_OK = [
+  /^\/waitlist$/,
   /^\/workspace$/,
   /^\/events$/,
   /^\/projects$/,
@@ -327,12 +382,17 @@ app.use("/api", (req, res, next) => {
 });
 
 // What this visitor can do (drives the UI).
-app.get("/api/workspace", (req, res) => {
+app.get("/api/workspace", wrap(async (req, res) => {
   const staff = isStaff(req.user);
+  const ai = req.user ? await aiKeyStatus(req.user.id) : { preferred: getSetting("ANTHROPIC_API_KEY") ? "anthropic" : "gemini", providers: {
+    anthropic: { configured: !!getSetting("ANTHROPIC_API_KEY"), personal: false, managed: !!getSetting("ANTHROPIC_API_KEY") },
+    gemini: { configured: !!getSetting("GEMINI_API_KEY"), personal: false, managed: !!getSetting("GEMINI_API_KEY") },
+  } };
   res.json({
     user: req.user ? userView(req.user) : null,
     guest: !req.user,
-    llm: llmConfigured(),
+    llm: !!ai.providers[ai.preferred]?.configured,
+    ai,
     languages: LANGUAGES,
     pricing: PRICING,
     limits: {
@@ -347,7 +407,14 @@ app.get("/api/workspace", (req, res) => {
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
   });
-});
+}));
+
+app.get("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
+  res.json(await aiKeyStatus(req.user.id));
+}));
+app.put("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
+  res.json(await updateUserAiKeys(req.user.id, req.body));
+}));
 
 mountUserProductRoutes(app, { wrap, store, publisher });
 
@@ -360,7 +427,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   const key = IdempotencyStore.readKey(req);
   const body = req.body || {};
   const options = parseOptions(body, req.user ? req.user.plan : "free");
-  requireLlmForCaptions(options, req);
+  await requireLlmForCaptions(options, req);
   if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
   enforcePlanWatermark(options, req.user);
   enforcePlanOverlays(options, req.user);
@@ -478,13 +545,13 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
 // Translated subtitles (.srt) for every clip of a project, in one engine run.
 // Cached per line by the engine, so asking again is instant.
 const translating = new Map(); // `${projectId}:${lang}` -> Promise
-function runEngine(args, timeoutMs) {
+function runEngine(args, timeoutMs, ai) {
   return new Promise((resolve, reject) => {
     const child = spawn(PYTHON_BIN, ["-m", "reelforge", ...args], {
       cwd: ENGINE_DIR,
       env: {
         ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8",
-        ...(getSetting("ANTHROPIC_API_KEY") ? { ANTHROPIC_API_KEY: getSetting("ANTHROPIC_API_KEY") } : {}),
+        ...engineAiEnv(ai),
       },
       windowsHide: true,
     });
@@ -506,14 +573,15 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   const lang = req.body?.lang;
   if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
-  if (!llmConfigured()) throw new HttpError(503, "Subtitle translation is temporarily unavailable. Please try again later.");
+  const ai = await userAiConfig(req.user?.id);
+  if (!(ai.keys[ai.preferred] || ai.adminKeys[ai.preferred])) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
   const clipId = req.body?.clipId;
   const want = clipId && CLIP_ID_RE.test(clipId) ? path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.${lang}.srt`) : null;
   if (!want || !fs.existsSync(want)) {
     const k = `${p.id}:${lang}`;
     if (!translating.has(k)) {
-      translating.set(k, runEngine(["translate", path.join(PROJECTS_DIR, p.id), "--lang", lang], 5 * 60_000)
+      translating.set(k, runEngine(["translate", path.join(PROJECTS_DIR, p.id), "--lang", lang], 5 * 60_000, ai)
         .finally(() => translating.delete(k)));
     }
     await translating.get(k);
@@ -531,7 +599,7 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   }
   const merged = parseOptions({ ...p.options, ...req.body, model: p.options.model, n: p.options.n });
   if (p.options.fill) merged.fill = true;
-  requireLlmForCaptions(merged, req);
+  await requireLlmForCaptions(merged, req);
   const kitId = req.body?.brandKitId;
   if (kitId === "none") Object.assign(merged, { brandKit: null, brandKitId: null, brandKitName: null });
   else if (kitId && isUserId(req.user)) await applyBrandKit(merged, req.user.id, kitId);
@@ -851,6 +919,118 @@ app.get("/api/events", wrap(async (req, res) => {
 // ---------------------------------------------------------------- admin
 const adminOnly = requireRole("superadmin", "staff");
 
+app.get("/api/admin/waitlist", adminOnly, wrap(async (req, res) => {
+  const search = String(req.query.q || "").trim().slice(0, 120);
+  const status = String(req.query.status || "all");
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const size = 25;
+  const validStatus = ["waiting", "contacted", "invited", "converted", "unsubscribed"].includes(status);
+  const where = [search ? "(email LIKE ? OR name LIKE ?)" : "", validStatus ? "status = ?" : ""].filter(Boolean);
+  const args = [...(search ? [`%${search}%`, `%${search}%`] : []), ...(validStatus ? [status] : [])];
+  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const entries = await q(`SELECT id, email, name, source, created_at, status, notes, last_contacted_at, user_id, bonus_granted_at
+    FROM waitlist ${clause} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...args, size, (page - 1) * size]);
+  const count = await qOne(`SELECT COUNT(*) total FROM waitlist ${clause}`, args);
+  const counts = await qOne(`SELECT COUNT(*) total, SUM(status <> 'unsubscribed') active,
+    SUM(user_id IS NOT NULL) linked FROM waitlist`);
+  res.json({ entries, total: Number(count.total), page, pageSize: size,
+    counts: { total: Number(counts.total), active: Number(counts.active || 0), linked: Number(counts.linked || 0) } });
+}));
+
+app.patch("/api/admin/waitlist/:id", adminOnly, wrap(async (req, res) => {
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "Invalid waitlist entry.");
+  const { status, notes } = req.body || {};
+  const allowed = ["waiting", "contacted", "invited", "converted", "unsubscribed"];
+  if (!allowed.includes(status)) throw new HttpError(400, "Choose a valid waitlist status.");
+  if (typeof notes !== "string" || notes.length > 2000) throw new HttpError(400, "Notes must be 2,000 characters or less.");
+  const now = Date.now();
+  const result = await q(`UPDATE waitlist SET status = ?, notes = ?,
+    last_contacted_at = IF(? IN ('contacted','invited'), ?, last_contacted_at), updated_at = ?, updated_by = ? WHERE id = ?`,
+  [status, notes.trim() || null, status, now, now, req.user.id, id]);
+  if (!result.affectedRows) throw new HttpError(404, "Waitlist entry not found.");
+  const entry = await qOne(`SELECT id, email, name, source, created_at, status, notes, last_contacted_at, user_id, bonus_granted_at FROM waitlist WHERE id = ?`, [id]);
+  res.json({ entry });
+}));
+
+app.delete("/api/admin/waitlist/:id", adminOnly, wrap(async (req, res) => {
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "Invalid waitlist entry.");
+  const result = await q(`DELETE FROM waitlist WHERE id = ?`, [id]);
+  if (!result.affectedRows) throw new HttpError(404, "Waitlist entry not found.");
+  res.json({ ok: true });
+}));
+
+app.get("/api/admin/waitlist.csv", adminOnly, wrap(async (_req, res) => {
+  const rows = await q(`SELECT email, name, source, consent_at, created_at, status, last_contacted_at, user_id, bonus_granted_at FROM waitlist WHERE status <> 'unsubscribed' ORDER BY created_at DESC`);
+  const cell = (v) => {
+    let value = String(v ?? "");
+    if (/^[\s]*[=+\-@]/.test(value)) value = `'${value}`; // prevent spreadsheet formula execution
+    return `"${value.replace(/"/g, '""')}"`;
+  };
+  const csv = [["email", "name", "source", "consent_at", "joined_at", "status", "last_contacted_at", "account_id", "creator_bonus_at"],
+    ...rows.map((r) => [r.email, r.name, r.source, r.consent_at, r.created_at, r.status, r.last_contacted_at, r.user_id, r.bonus_granted_at])]
+    .map((row) => row.map(cell).join(",")).join("\r\n");
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", "attachment; filename=RinDrow-waitlist.csv");
+  res.send(`\uFEFF${csv}`);
+}));
+
+app.get("/api/admin/analytics", adminOnly, wrap(async (req, res) => {
+  const allowedDays = new Set([7, 30, 90, 365]);
+  const asked = Number.parseInt(req.query.days, 10) || 30;
+  const days = allowedDays.has(asked) ? asked : 30;
+  const since = Date.now() - days * 864e5;
+  const events = await qOne(`SELECT
+    SUM(event_name = 'page_view') pageViews,
+    COUNT(DISTINCT CASE WHEN event_name = 'page_view' THEN visitor_id END) visitors,
+    SUM(event_name IN ('click','download_click')) clicks,
+    SUM(event_name = 'download_click') downloadClicks,
+    COUNT(DISTINCT CASE WHEN user_id IS NOT NULL THEN user_id END) activeAccounts
+    FROM product_events WHERE created_at >= ?`, [since]);
+  const daily = await q(`SELECT DATE_FORMAT(FROM_UNIXTIME(created_at / 1000), '%Y-%m-%d') day,
+    SUM(event_name = 'page_view') pageViews,
+    COUNT(DISTINCT CASE WHEN event_name = 'page_view' THEN visitor_id END) visitors,
+    SUM(event_name IN ('click','download_click')) clicks,
+    SUM(event_name = 'download_click') downloadClicks
+    FROM product_events WHERE created_at >= ? GROUP BY day ORDER BY day`, [since]);
+  const topPages = await q(`SELECT page_path path, COUNT(*) views FROM product_events
+    WHERE event_name = 'page_view' AND created_at >= ? GROUP BY page_path ORDER BY views DESC LIMIT 12`, [since]);
+  const topClicks = await q(`SELECT event_label label, COUNT(*) clicks FROM product_events
+    WHERE event_name IN ('click','download_click') AND event_label IS NOT NULL AND created_at >= ?
+    GROUP BY event_label ORDER BY clicks DESC LIMIT 12`, [since]);
+  const sources = await q(`SELECT COALESCE(NULLIF(source, ''), 'direct') source, COUNT(*) views FROM product_events
+    WHERE event_name = 'page_view' AND created_at >= ? GROUP BY source ORDER BY views DESC LIMIT 12`, [since]);
+  const surfaces = await q(`SELECT surface,
+    SUM(event_name = 'page_view') pageViews,
+    COUNT(DISTINCT CASE WHEN event_name = 'page_view' THEN visitor_id END) visitors,
+    SUM(event_name IN ('click','download_click')) clicks,
+    SUM(event_name = 'download_click') downloadClicks,
+    COUNT(DISTINCT CASE WHEN user_id IS NOT NULL THEN user_id END) activeAccounts
+    FROM product_events WHERE created_at >= ? GROUP BY surface`, [since]);
+  const [newUsers, projects, published, plans] = await Promise.all([
+    qOne(`SELECT COUNT(*) total FROM users WHERE created_at >= ?`, [since]),
+    qOne(`SELECT COUNT(*) total, SUM(status = 'done') completed FROM projects WHERE created_at >= ?`, [since]),
+    qOne(`SELECT COUNT(*) total, SUM(status IN ('published','done','success')) completed FROM publish_jobs WHERE created_at >= ?`, [since]),
+    q(`SELECT plan, COUNT(*) total FROM users GROUP BY plan`),
+  ]);
+  const number = (v) => Number(v || 0);
+  res.json({ days, since, summary: {
+    pageViews: number(events.pageViews), visitors: number(events.visitors), clicks: number(events.clicks),
+    downloadClicks: number(events.downloadClicks), activeAccounts: number(events.activeAccounts),
+    newUsers: number(newUsers.total), projects: number(projects.total), completedProjects: number(projects.completed),
+    publishJobs: number(published.total), published: number(published.completed),
+  }, daily: daily.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === "day" ? v : number(v)]))),
+  topPages: topPages.map((r) => ({ ...r, views: number(r.views) })),
+  topClicks: topClicks.map((r) => ({ ...r, clicks: number(r.clicks) })),
+  sources: sources.map((r) => ({ ...r, views: number(r.views) })),
+  surfaces: Object.fromEntries(surfaces.map((r) => [r.surface, {
+    pageViews: number(r.pageViews), visitors: number(r.visitors), clicks: number(r.clicks),
+    downloadClicks: number(r.downloadClicks), activeAccounts: number(r.activeAccounts),
+  }])),
+  plans: Object.fromEntries(plans.map((r) => [r.plan, number(r.total)])) });
+}));
+
 app.get("/api/admin/stats", adminOnly, wrap(async (_req, res) => {
   const users = await qOne(`SELECT COUNT(*) total, SUM(status = 'suspended') suspended,
       SUM(created_at > ?) last7 FROM users`, [Date.now() - 7 * 864e5]);
@@ -1008,6 +1188,12 @@ function purgeGuestProjects() {
   }
 }
 
+function purgeOldProductEvents() {
+  const cutoff = Date.now() - 400 * 864e5;
+  q(`DELETE FROM product_events WHERE created_at < ?`, [cutoff])
+    .catch((e) => console.warn(`[analytics] retention cleanup failed: ${e.message}`));
+}
+
 // ---------------------------------------------------------------- boot
 // Projects created before accounts existed belong to the first super admin.
 function claimLegacyProjects(ownerId) {
@@ -1043,8 +1229,10 @@ if (dbEnabled()) publisher.start();
 if (dbEnabled()) {
   purgeExpiredSessions();
   purgeGuestProjects();
+  purgeOldProductEvents();
   setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
   setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
+  setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
 }
 
 const server = app.listen(config.port, config.host, () => {

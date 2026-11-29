@@ -8,6 +8,8 @@ import HeroDemo from "../components/landing/HeroDemo.jsx";
 import FeatureBento from "../components/landing/FeatureBento.jsx";
 import Industries from "../components/landing/Industries.jsx";
 import BentoFooter from "../components/landing/BentoFooter.jsx";
+import LaunchWaitlist from "../components/landing/LaunchWaitlist.jsx";
+import DesktopDownloads from "../components/landing/DesktopDownloads.jsx";
 import PlatformIcon from "../components/PlatformIcon.jsx";
 import { ArrowRight, CheckIcon, XIcon, UploadIcon, TargetIcon, CropIcon, ShareIcon } from "../components/Icons.jsx";
 
@@ -94,11 +96,12 @@ function Hero() {
           </p>
 
           <div className="mt-9 flex animate-fade-up flex-col items-center gap-3 [animation-delay:780ms] sm:flex-row sm:justify-center lg:justify-start">
-            <button onClick={() => scrollTo("start")} className="btn-accent px-7 py-3.5 text-[15px]">
+            <button data-analytics="hero_upload" onClick={() => scrollTo("start")} className="btn-accent px-7 py-3.5 text-[15px]">
               Upload a video, it's free <ArrowRight width="18" height="18" />
             </button>
-            <button onClick={() => scrollTo("how")} className="btn-light px-7 py-3.5 text-[15px]">See how it works</button>
+            <button data-analytics="hero_how_it_works" onClick={() => scrollTo("how")} className="btn-light px-7 py-3.5 text-[15px]">See how it works</button>
           </div>
+          <button type="button" data-analytics="hero_waitlist" onClick={() => scrollTo("waitlist")} className="mt-5 text-sm font-semibold text-cream-100/65 underline decoration-white/25 underline-offset-4 transition hover:text-cream-50">Join the launch list for Creator access</button>
 
           <ul className="mt-8 flex animate-fade-up flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-cream-100/55 [animation-delay:900ms] lg:justify-start">
             {["Free to start", "No watermarks", "Private by default"].map((t) => (
@@ -292,6 +295,8 @@ export default function LandingView({ onCreated }) {
       <Facts />
       <Pricing onStart={() => scrollTo("start")} />
       <FAQ />
+      <LaunchWaitlist />
+      <DesktopDownloads />
       <FinalCTA />
       <BentoFooter />
     </SpotlightArea>

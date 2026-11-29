@@ -17,8 +17,8 @@ import { DATA_DIR, ENGINE_DIR, PROJECTS_DIR, PYTHON_BIN } from "./paths.js";
 import { friendly, overallPct, parseLine } from "./progress.js";
 import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
-import { getSetting } from "./settings.js";
 import { chargeForProject } from "./credits.js";
+import { engineAiEnv, userAiConfig } from "./user-ai.js";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -232,9 +232,9 @@ class JobRunner {
       return true;
     }
     const child = this.running.get(id);
-    if (child) {
+    if (this.running.has(id)) {
       this.canceled.add(id);
-      killTree(child);
+      if (child) killTree(child);
       return true;
     }
     return false;
@@ -263,6 +263,24 @@ class JobRunner {
 
   start(project) {
     const { id } = project;
+    this.running.set(id, null); // reserve worker slot while loading the owner's encrypted key
+    this.startAsync(project).catch((err) => {
+      this.running.delete(id);
+      store.update(id, { status: "error", error: "Could not prepare the AI provider for this job.", message: "", finishedAt: Date.now() }, { immediate: true });
+      store.addLog(id, `Failed to prepare job: ${err.message}`);
+      this.pump();
+    });
+  }
+
+  async startAsync(project) {
+    const { id } = project;
+    const ai = await userAiConfig(project.ownerId);
+    if (this.canceled.has(id)) {
+      this.canceled.delete(id);
+      this.running.delete(id);
+      store.update(id, { status: "canceled", message: "Canceled", finishedAt: Date.now() }, { immediate: true });
+      return this.pump();
+    }
     const args = engineArgs(project);
     const child = spawn(PYTHON_BIN, args, {
       cwd: ENGINE_DIR,
@@ -270,8 +288,7 @@ class JobRunner {
         ...process.env,
         PYTHONUNBUFFERED: "1",
         PYTHONIOENCODING: "utf-8",
-        // AI key saved by the admin in Settings (falls back to the environment).
-        ...(getSetting("ANTHROPIC_API_KEY") ? { ANTHROPIC_API_KEY: getSetting("ANTHROPIC_API_KEY") } : {}),
+        ...engineAiEnv(ai),
       },
       detached: process.platform !== "win32",
       windowsHide: true,

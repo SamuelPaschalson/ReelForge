@@ -1,0 +1,64 @@
+import { useState } from "react";
+import { ArrowRight, CheckIcon } from "../Icons.jsx";
+import { refreshAuth } from "../../auth.js";
+
+export default function LaunchWaitlist() {
+  const [form, setForm] = useState({ email: "", name: "", consent: false, website: "" });
+  const [state, setState] = useState({ busy: false, error: "", success: "" });
+
+  async function submit(e) {
+    e.preventDefault();
+    setState({ busy: true, error: "", success: "" });
+    try {
+      const res = await fetch("/api/waitlist", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, source: "landing" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Couldn't join the list. Please try again.");
+      await refreshAuth();
+      setState({ busy: false, error: "", success: data.message || "You're on the list. We'll be in touch." });
+      setForm({ email: "", name: "", consent: false, website: "" });
+    } catch (err) {
+      setState({ busy: false, error: err.message, success: "" });
+    }
+  }
+
+  return (
+    <section id="waitlist" className="wrap scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto grid max-w-6xl overflow-hidden rounded-[2rem] border border-line bg-paper shadow-soft lg:grid-cols-[1fr_0.9fr]">
+        <div className="p-7 sm:p-10 lg:p-14">
+          <p className="kicker">Launch list</p>
+          <h2 className="h-section mt-4 text-3xl sm:text-5xl">Get Creator access when RinDrow launches.</h2>
+          <p className="mt-4 max-w-xl leading-relaxed text-ink-500">Join the list with your email. When you create an account using the same address, we’ll link it and unlock the Creator plan with 2,000 credits for launch. Already have an account? Sign in first, then join with that email.</p>
+          <form onSubmit={submit} className="mt-7 space-y-3" noValidate>
+            <label className="sr-only" htmlFor="waitlist-name">Name (optional)</label>
+            <input id="waitlist-name" className="input py-3" autoComplete="name" placeholder="Your name (optional)" maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <label className="sr-only" htmlFor="waitlist-email">Email address</label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input id="waitlist-email" className="input min-w-0 flex-1 py-3" type="email" autoComplete="email" placeholder="you@example.com" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <button data-analytics="waitlist_submit" className="btn-primary shrink-0 px-6" disabled={state.busy || !form.consent}>{state.busy ? "Joining…" : "Join the list"}<ArrowRight width="17" height="17" /></button>
+            </div>
+            <div className="sr-only" aria-hidden="true"><label htmlFor="waitlist-website">Website</label><input id="waitlist-website" tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></div>
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-ink-500">
+              <input type="checkbox" className="mt-0.5 accent-[#6C47FF]" checked={form.consent} onChange={(e) => setForm({ ...form, consent: e.target.checked })} />
+              <span>I agree to receive RinDrow launch and early-access emails. I can request removal of my waitlist details through the Privacy Policy.</span>
+            </label>
+            {state.error && <p role="alert" className="text-sm font-semibold text-magenta">{state.error}</p>}
+            {state.success && <p role="status" className="flex items-center gap-2 text-sm font-semibold text-pine"><CheckIcon width="17" height="17" />{state.success}</p>}
+          </form>
+          <p className="mt-3 text-xs text-ink-400">No password or payment details. Your email is stored securely in the RinDrow database.</p>
+        </div>
+        <div className="flex flex-col justify-between bg-night p-7 text-cream-50 sm:p-10 lg:p-12">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-cream-100/45">Early access includes</p>
+            <ul className="mt-7 space-y-5">
+              {["Creator plan access", "2,000 launch credits", "The same email links your account automatically"].map((item) => <li key={item} className="flex gap-3 text-sm font-semibold text-cream-100/85"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-clay text-white"><CheckIcon width="14" height="14" /></span>{item}</li>)}
+            </ul>
+          </div>
+          <p className="mt-10 border-t border-white/10 pt-5 text-xs leading-relaxed text-cream-100/45">We’ll use this address for launch and early-access updates. Account sign-up later with this email connects you to your waitlist entry.</p>
+        </div>
+      </div>
+    </section>
+  );
+}

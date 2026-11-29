@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { authApi, refreshWorkspace, useAuth } from "../auth.js";
 import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
 import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
+import AdminAnalytics from "./AdminAnalytics.jsx";
+import AdminWaitlist from "./AdminWaitlist.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
 import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner } from "../components/Icons.jsx";
 
@@ -19,7 +21,7 @@ function Stat({ label, value, hint, accent }) {
   );
 }
 
-function Overview() {
+function Overview({ basePath }) {
   const [s, setS] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -52,6 +54,22 @@ function Overview() {
           ))}
         </div>
       </div>
+      <WaitlistSummary basePath={basePath} />
+    </div>
+  );
+}
+
+function WaitlistSummary({ basePath }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => { authApi.admin.waitlist().then(setData).catch((e) => setError(e.message)); }, []);
+  return (
+    <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h3 className="font-display text-lg font-bold">Launch waitlist</h3>
+        <p className="mt-1 text-sm text-ink-500">{error || (data ? `${data.counts.active.toLocaleString()} active email${data.counts.active === 1 ? "" : "s"} · ${data.counts.linked.toLocaleString()} linked to accounts` : "Loading sign-ups…")}</p>
+      </div>
+      <div className="flex flex-wrap gap-2"><a className="btn-ghost justify-center" href={`#${basePath}?tab=waitlist`}>Manage list</a><a className="btn-ghost justify-center" href="/api/admin/waitlist.csv">Export emails (CSV)</a></div>
     </div>
   );
 }
@@ -394,7 +412,7 @@ function Platforms() {
 export default function AdminView({ params, basePath = "/admin" }) {
   const { user, isSuperAdmin } = useAuth();
   const tabs = useMemo(() => [
-    ["overview", "Overview"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
+    ["overview", "Overview"], ["analytics", "Analytics"], ["waitlist", "Waitlist"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
   ], [isSuperAdmin]);
   const requested = params?.get("tab");
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
@@ -416,7 +434,9 @@ export default function AdminView({ params, basePath = "/admin" }) {
           </a>
         ))}
       </div>
-      {tab === "overview" && <Overview />}
+      {tab === "overview" && <Overview basePath={basePath} />}
+      {tab === "analytics" && <AdminAnalytics />}
+      {tab === "waitlist" && <AdminWaitlist />}
       {tab === "users" && <Users me={user} />}
       {tab === "platforms" && isSuperAdmin && <Platforms />}
     </div>

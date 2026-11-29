@@ -18,6 +18,7 @@ export const SETTING_DEFS = {
   META_APP_SECRET:       { group: "meta", label: "App secret", secret: true },
   META_GRAPH_VERSION:    { group: "meta", label: "Graph API version", secret: false, placeholder: "v23.0" },
   ANTHROPIC_API_KEY:     { group: "ai", label: "Anthropic API key", secret: true },
+  GEMINI_API_KEY:        { group: "ai", label: "Gemini API key", secret: true },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
