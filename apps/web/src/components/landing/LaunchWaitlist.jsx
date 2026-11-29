@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, CheckIcon } from "../Icons.jsx";
 import { refreshAuth } from "../../auth.js";
+import creatorPoster from "../../../images/campaign/RinDrow Creator Studio Poster.png";
 
 export default function LaunchWaitlist() {
   const [form, setForm] = useState({ email: "", name: "", consent: false, website: "" });
@@ -26,8 +27,8 @@ export default function LaunchWaitlist() {
 
   return (
     <section id="waitlist" className="wrap scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto grid max-w-6xl overflow-hidden rounded-[2rem] border border-line bg-paper shadow-soft lg:grid-cols-[1fr_0.9fr]">
-        <div className="p-7 sm:p-10 lg:p-14">
+      <div className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-[1.5rem] border border-line bg-paper shadow-soft lg:grid-cols-[1fr_0.9fr]">
+        <div className="p-6 sm:p-8 lg:p-10 2xl:p-12">
           <p className="kicker">Launch list</p>
           <h2 className="h-section mt-4 text-3xl sm:text-5xl">Get Creator access when RinDrow launches.</h2>
           <p className="mt-4 max-w-xl leading-relaxed text-ink-500">Join the list with your email. When you create an account using the same address, we’ll link it and unlock the Creator plan with 2,000 credits for launch. Already have an account? Sign in first, then join with that email.</p>
@@ -49,14 +50,17 @@ export default function LaunchWaitlist() {
           </form>
           <p className="mt-3 text-xs text-ink-400">No password or payment details. Your email is stored securely in the RinDrow database.</p>
         </div>
-        <div className="flex flex-col justify-between bg-night p-7 text-cream-50 sm:p-10 lg:p-12">
+        <div className="relative isolate flex min-h-[390px] flex-col justify-between overflow-hidden p-6 text-cream-50 sm:p-8 lg:min-h-full lg:p-10 2xl:p-12">
+          <img src={creatorPoster} alt="RinDrow Creator Studio" className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-night/75" />
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-night/70 via-night/30 to-night/55" />
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-cream-100/45">Early access includes</p>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-white/75">Early access includes</p>
             <ul className="mt-7 space-y-5">
-              {["Creator plan access", "2,000 launch credits", "The same email links your account automatically"].map((item) => <li key={item} className="flex gap-3 text-sm font-semibold text-cream-100/85"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-clay text-white"><CheckIcon width="14" height="14" /></span>{item}</li>)}
+              {["Creator plan access", "2,000 launch credits", "The same email links your account automatically"].map((item) => <li key={item} className="flex max-w-md gap-3 text-sm font-semibold text-white"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-clay text-white"><CheckIcon width="14" height="14" /></span>{item}</li>)}
             </ul>
           </div>
-          <p className="mt-10 border-t border-white/10 pt-5 text-xs leading-relaxed text-cream-100/45">We’ll use this address for launch and early-access updates. Account sign-up later with this email connects you to your waitlist entry.</p>
+          <p className="mt-10 max-w-lg border-t border-white/25 pt-5 text-xs leading-relaxed text-white/85">We’ll use this address for launch and early-access updates. Account sign-up later with this email connects you to your waitlist entry.</p>
         </div>
       </div>
     </section>

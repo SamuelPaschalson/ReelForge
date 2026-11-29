@@ -235,7 +235,7 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className={`sticky top-0 z-40 border-b backdrop-blur-xl transition-colors duration-300 ${headerCls}`}>
-        <div className="wrap flex h-16 items-center justify-between gap-4">
+        <div className="wrap-nav flex h-16 items-center justify-between gap-4">
           <Logo light={dark} size={30} onClick={() => (onLanding ? window.scrollTo({ top: 0, behavior: "smooth" }) : navigate(user ? "/projects" : "/"))} />
 
           <nav className="hidden items-center gap-1 lg:flex">
@@ -284,7 +284,7 @@ export default function App() {
 
         {menuOpen && (
           <div className={`border-t lg:hidden ${dark ? "border-white/10" : "border-line"}`}>
-            <nav className="wrap grid animate-fade-up gap-1 py-4">
+            <nav className="wrap-nav grid animate-fade-up gap-1 py-4">
               {onLanding
                 ? MARKETING_NAV.map(([label, id]) => (
                     <button key={id} data-analytics={`nav_${id}`} onClick={() => scrollTo(id)} className="rounded-xl px-3 py-3 text-left text-base font-semibold text-cream-100/85 hover:bg-white/5">{label}</button>
