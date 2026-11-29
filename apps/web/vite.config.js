@@ -6,10 +6,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": {
+      '/api': {
         // 127.0.0.1, not "localhost": the API binds IPv4 only, and on Windows
         // "localhost" tries IPv6 (::1) first, causing refused-connection spam.
-        target: "http://127.0.0.1:3001",
+        target: 'https://api.rindrow.com',
         changeOrigin: true,
       },
     },
