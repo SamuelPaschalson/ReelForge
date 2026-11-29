@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://api.reelforge.xyz/api/:path*"
+      "destination": "https://api.rindrow.com/api/:path*"
     }
   ]
 }
