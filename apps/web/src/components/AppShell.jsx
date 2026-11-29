@@ -59,8 +59,9 @@ function NavLink({ to, label, Icon, active, onClick, compact }) {
 const PLAN_CREDITS = { free: 50, creator: 2000, pro: 1000 };
 
 function AccountCard({ user, onNavigate }) {
-  const total = PLAN_CREDITS[user.plan] ?? 50;
-  const credits = Number(user.credits) || 0;
+  const desktop = !!window.desktopApi?.isDesktop;
+  const total = desktop ? (user.plan === "creator" ? 6000 : user.plan === "pro" ? 3000 : 150) : (PLAN_CREDITS[user.plan] ?? 50);
+  const credits = Number(desktop ? user.desktopCredits : user.credits) || 0;
   const pct = Math.max(0, Math.min(100, (credits / total) * 100));
   const low = pct < 20;
   return (
@@ -81,7 +82,7 @@ function AccountCard({ user, onNavigate }) {
       </div>
       <div className="mt-3">
         <div className="flex items-baseline justify-between text-xs">
-          <span className="font-semibold text-ink-500">Credits</span>
+          <span className="font-semibold text-ink-500">{desktop ? "Desktop credits" : "Credits"}</span>
           <span className="tabular-nums"><b className="text-ink">{credits.toLocaleString()}</b><span className="text-ink-400"> / {total.toLocaleString()}</span></span>
         </div>
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-cream-200">
@@ -166,7 +167,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
       {compact ? (
         <a href="#/settings" className="group relative mx-auto" aria-label="Account settings">
           <Avatar name={user.name} size={40} />
-          <Tip>{user.name} · {user.credits?.toLocaleString?.() ?? user.credits} credits</Tip>
+          <Tip>{user.name} · {(window.desktopApi?.isDesktop ? user.desktopCredits : user.credits)?.toLocaleString?.() ?? user.credits} credits</Tip>
         </a>
       ) : (
       <AccountCard user={user} onNavigate={onNavigate} />
@@ -248,7 +249,7 @@ export default function AppShell({ path, children }) {
           <h1 className="hidden font-display text-lg font-bold tracking-tight text-ink lg:block">{title}</h1>
           <div className="flex-1" />
           <a href="#/billing" title="Credits left" className="hidden items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-sm font-semibold text-ink-600 transition hover:bg-cream-100 sm:inline-flex">
-            <BoltIcon width="14" height="14" className="text-honey" /> {user.credits?.toLocaleString?.() ?? user.credits}
+            <BoltIcon width="14" height="14" className="text-honey" /> {(window.desktopApi?.isDesktop ? user.desktopCredits : user.credits)?.toLocaleString?.() ?? user.credits}
           </a>
           <a href="#/new" className="btn-primary px-4 py-2 text-sm"><PlusIcon width="15" height="15" /> <span className="hidden sm:inline">New project</span></a>
         </div>

@@ -3,6 +3,17 @@ import { decrypt, encrypt } from "./crypto.js";
 import { getSetting } from "./settings.js";
 
 const providers = new Set(["anthropic", "gemini"]);
+const desktopConfigs = new Map();
+
+export function setDesktopAiConfig(userId, cfg) {
+  if (!userId) return;
+  if (!cfg) desktopConfigs.delete(userId);
+  else desktopConfigs.set(userId, {
+    preferred: providers.has(cfg.preferred) ? cfg.preferred : "anthropic",
+    keys: { anthropic: cfg.keys?.anthropic || null, gemini: cfg.keys?.gemini || null },
+    adminKeys: { anthropic: null, gemini: null },
+  });
+}
 
 function open(blob) {
   if (!blob) return null;
@@ -10,6 +21,7 @@ function open(blob) {
 }
 
 export async function userAiConfig(userId) {
+  if (process.env.DESKTOP_MODE === "1") return desktopConfigs.get(userId) || { preferred: "anthropic", keys: { anthropic: null, gemini: null }, adminKeys: { anthropic: null, gemini: null } };
   let row = null;
   try { if (userId) row = await qOne("SELECT * FROM user_ai_keys WHERE user_id = ?", [userId]); } catch { /* standalone desktop mode has no account database */ }
   const userKeys = { anthropic: open(row?.anthropic_enc), gemini: open(row?.gemini_enc) };

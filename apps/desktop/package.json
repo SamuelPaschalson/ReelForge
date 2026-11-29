@@ -1,7 +1,7 @@
 {
   "name": "rindrow-desktop",
   "productName": "RinDrow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "RinDrow: turn one long video into a month of shorts",
   "main": "main.cjs",
   "author": "RinDrow",

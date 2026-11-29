@@ -28,6 +28,7 @@ export const ROLE_LABEL = { superadmin: "Super admin", staff: "Staff", user: "Me
 export default function UserMenu({ user, dark = false }) {
   const [open, setOpen] = useState(false);
   const { workspace } = useAuth();
+  const credits = Number(window.desktopApi?.isDesktop ? user.desktopCredits : user.credits) || 0;
   const ref = useRef(null);
 
   useEffect(() => {
@@ -77,8 +78,8 @@ export default function UserMenu({ user, dark = false }) {
               <p className="mt-0.5 text-sm font-bold text-clay-600">{user.planLabel}</p>
             </div>
             <div className="rounded-xl border border-line px-2 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-ink-400">Credits</p>
-              <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">{user.credits.toLocaleString()}</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-ink-400">{window.desktopApi?.isDesktop ? "Desktop credits" : "Credits"}</p>
+              <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">{credits.toLocaleString()}</p>
             </div>
           </div>
           <div className="my-2 h-px bg-line" />

@@ -1,35 +1,39 @@
 {
   "appId": "com.rindrow.app",
   "productName": "RinDrow",
+  "protocols": [{ "name": "RinDrow sign-in", "schemes": ["rindrow"] }],
   "artifactName": "${productName}-Setup-${version}.${ext}",
   "directories": {
-    "output": "../../dist-desktop"
+    "output": "../../dist-desktop-v11"
   },
   "files": [
     "main.cjs",
     "preload.cjs",
     "brand.json",
+    "splash.html",
+    "splash/**/*",
+    "brand/**/*",
     "assets/**/*"
   ],
   "extraResources": [
     {
-      "from": "build-resources/api",
+      "from": "build-resources-v11/api",
       "to": "api"
     },
     {
-      "from": "build-resources/web",
+      "from": "build-resources-v11/web",
       "to": "web"
     },
     {
-      "from": "build-resources/engine",
+      "from": "build-resources-v11/engine",
       "to": "engine"
     },
     {
-      "from": "build-resources/python",
+      "from": "build-resources-v11/python",
       "to": "python"
     },
     {
-      "from": "build-resources/bin",
+      "from": "build-resources-v11/bin",
       "to": "bin"
     }
   ],
@@ -56,7 +60,9 @@
     "uninstallDisplayName": "RinDrow",
     "installerIcon": "assets/icon.ico",
     "uninstallerIcon": "assets/icon.ico",
-    "installerHeaderIcon": "assets/icon.ico"
+    "installerHeaderIcon": "assets/icon.ico",
+    "installerSidebar": "assets/installer-sidebar.bmp",
+    "uninstallerSidebar": "assets/installer-sidebar.bmp"
   },
   "afterPack": "scripts/after-pack.cjs"
 }

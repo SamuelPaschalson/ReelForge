@@ -1,12 +1,12 @@
 # RinDrow: Deployment & Anti-Bypass Plan
 
-_Last updated 2026-11-28. Applies to the desktop app (`apps/desktop`, branch `feature/desktop-app`) and the hosted server._
+_Last updated 2026-11-29. Applies to the desktop app (`apps/desktop`) and the hosted server._
 
 ## The short version
 
 The desktop app does the heavy work on the user's computer (transcribing, finding clips, rendering). Everything that decides **who may do what, and how much**, lives on our hosted server: accounts, plans, credits, publishing keys, AI keys and payments.
 
-The current desktop build (1.0.0) is a **standalone prototype**: no sign-in, and every user is a local Pro account with 999,999 credits. **Do not distribute it** until the hosted sign-in described here is built and the local Pro account is removed.
+The previously generated desktop installer (1.0.0) is a **standalone prototype** and must not be distributed. Version 1.1 now has hosted PKCE sign-in, hosted plan and credit checks, database-backed job tickets, hosted account services and a desktop-only renderer. A private 1.1 build remains a release candidate until the production API is updated and a real sign-in, job settlement and clean Windows install are verified.
 
 ## The rule that drives everything
 
@@ -18,7 +18,7 @@ Files, settings, the database, environment variables, even the app's own code (a
 - **Never ship a secret in the installer.** Assume every file in it is public.
 - **Put the valuable parts on the server.** If cracking the app only unlocks what a user's own computer can already do, cracking it is pointless.
 
-No desktop software is impossible to crack. The goal is that cracking gets someone nothing worth having: no credits, no posting, no AI, no Pro brand features, no updates.
+No desktop software is impossible to crack. The goal is to keep account balances, publishing authorization, payments and valuable hosted services under server control. Local video processing cannot be made tamper-proof on a computer the user owns.
 
 ## What runs where
 
@@ -28,7 +28,7 @@ No desktop software is impossible to crack. The goal is that cracking gets someo
 | **Account API** (sign-in, plans, credits, brand kits, admin portal) | **Hosted server** | Plans and credits must be decided where users can't edit them |
 | **Database** (MySQL) | **Hosted** (managed, or on the API server) | The single source of truth for accounts and credits |
 | **Publishing broker** (YouTube, TikTok and Meta logins and app secrets) | **Hosted server** | Our platform app secrets can never ship inside an installer |
-| **AI** (clip review, titles, caption translation) | **Hosted server** | The Anthropic key stays private, and every AI call costs credits |
+| **AI** (clip review, titles, caption translation) | User's computer for desktop BYOK | Personal Anthropic or Gemini keys are encrypted in MySQL, then sent over HTTPS to that user's local API after sign-in |
 | **Payments** (Stripe checkout and webhooks) | **Hosted server** | Payment confirmations must reach our server, not a user's PC |
 | Update feed (installers and update files) | Hosted (GitHub Releases or Cloudflare R2) | Signed updates; old or tampered versions can be refused |
 | Video processing (transcription, framing, captions, rendering) | User's computer | The expensive part; free for us when it runs locally |
@@ -36,44 +36,49 @@ No desktop software is impossible to crack. The goal is that cracking gets someo
 
 ## How the desktop app signs in
 
-1. The app opens the user's **web browser** at `https://<domain>/desktop/login?code_challenge=...`. This is the same login page as the website, including Google sign-in.
-2. After the user signs in, the browser hands the app a one-time code through a local callback (`http://127.0.0.1:<port>/callback`).
+1. The app opens the user's **web browser** at the normal sign-in or sign-up page, carrying a PKCE challenge and state to a desktop authorization page.
+2. After the user signs in, the hosted server returns a one-time code through the registered `rindrow://auth/callback` protocol handler. The app checks state and exchanges the code using its in-memory PKCE verifier.
 3. The app exchanges the code for:
-   - an **access token**: short-lived (15 minutes), sent with every request to the hosted API;
+   - an **access token**: short-lived (15 minutes), automatically refreshed and used by the local API for hosted requests;
    - a **refresh token**: long-lived, stored with Electron `safeStorage` (Windows protects it per user), never in a plain file.
-4. The server can revoke a refresh token at any time: on log-out, password change, a refund, abuse, or the user removing the device in Account settings.
+4. Log out revokes the token family. Hosted account status and plans are checked on hosted requests; suspended accounts cannot refresh or use their account.
 
 This is the standard "OAuth for desktop apps" pattern (PKCE). The user's password never touches the desktop app.
+
+### Production API address baked into the Windows build
+
+The packaged app uses the public API origin `https://api.reelforge.xyz` for token exchange, refresh, revocation, account data, credit tickets, AI-key sync and brand assets. The website login and authorization screens remain on `https://rindrow.com`. The API origin is public configuration, not a credential. Keep the website's `/api` rewrite pointed at this same API deployment so browser sign-in and desktop requests reach the same account database. A development override can be supplied as `RINDROW_API_URL`; release builds must use HTTPS.
+
+The installer only contains the desktop client and local processing runtime. Deploy `apps/api` and its MySQL schema/migrations to `api.reelforge.xyz` separately, with production secrets configured on that host. Building the installer does not deploy or update the hosted API.
 
 ## How credits are enforced: job tickets
 
 Every video the user processes needs a **ticket** from the server first.
 
 ```
-Desktop app                              Hosted server
+Desktop app / local API                 Hosted server
 -----------                              -------------
 1. "I want to process 47 min,       ->   checks: signed in? plan? enough credits?
-    model=small, overlays=on"            reserves 47 credits
-                                    <-   2. ticket, signed by the server:
-                                            { user, jobId, minutes: 47, model: "small",
-                                              overlays: true, watermark: "none",
-                                              expires: +2h }
-3. engine runs with the ticket
-4. "job done: 46.2 min, 12 clips"   ->   settles: charges 47, records the job
-   (or "job failed")                ->   refunds the reservation
+    model=small, overlays=on"            reserves credits and stores a DB ticket
+                                    <-   one-time ticket id bound to the user,
+                                         project, model and overlay entitlement
+2. local API marks the ticket started
+3. engine processes the video on the PC
+4. local API reports completion      ->   settles ticket and updates the balance
 ```
 
 - **Credits only change on the server.** A user who edits their local files changes a number on their own screen, not their balance.
-- **Signed tickets:** the server signs each ticket with a private key; the app checks it with the matching public key, which is safe to ship. A forged or edited ticket fails the check.
-- **Tickets carry the plan's limits:** which transcription models, whether overlays are allowed, whether the free-plan watermark is forced, the maximum video length. The app renders exactly what the ticket allows.
-- **Tickets expire and are single-use.** The server rejects a replayed ticket id, and abandoned reservations are refunded automatically after expiry.
+- **Database-backed tickets:** random ticket ids are stored server-side, bound to a user and project, and can only be started or settled by that account. Reservation is idempotent, and a ticket cannot be settled twice.
+- **Plan checks:** the hosted API rejects a transcription model or Pro overlay entitlement the account does not have. Forced free-plan watermarking is off during launch.
+- **Failure handling:** a reservation is returned only if processing never starts. A failed or canceled job after start consumes its reservation, preventing free retries through repeated cancellations.
+- **Local compute limit:** no product can reliably stop a device owner from modifying software that runs on their own computer. Hosted balances, publishing and other server features remain authoritative; a modified local engine cannot mint credits or publish through RinDrow without hosted authorization.
 
 ### What a cracked app could still do, and why it doesn't matter
 
 Someone could patch the app to skip the ticket check and render locally without paying. They would still get:
 
 - **No posting.** Publishing needs the server (below).
-- **No AI** titles, AI clip review or caption translation; those run on the server.
+- **No authorized hosted services** beyond their account, available credits and configured provider key.
 - **No brand kits or overlays from their account,** since those are stored on the server.
 - **No updates.** A patched app falls behind and stops working with the server.
 
@@ -88,7 +93,7 @@ What they'd have is a local video tool that runs on their own hardware and costs
 
 ## What must never be in the installer
 
-The packaging script (`apps/desktop/scripts/prepare.cjs`) already excludes `.env`. Before every release, confirm that none of these is inside `dist-desktop/win-unpacked`:
+The packaging script (`apps/desktop/scripts/prepare.cjs`) already excludes `.env`. Before every release, confirm that none of these is inside `dist-desktop-v11/win-unpacked`:
 
 | Never ship | Lives in |
 |---|---|
@@ -98,17 +103,16 @@ The packaging script (`apps/desktop/scripts/prepare.cjs`) already excludes `.env
 | `ANTHROPIC_API_KEY` | Hosted server only |
 | `GEMINI_API_KEY` | Hosted server only |
 | Stripe secret key and webhook secret | Hosted server only |
-| The ticket **signing** (private) key | Hosted server only (a secret manager or a locked-down file) |
 | `ADMIN_PATH` and admin accounts | Hosted server only |
 
-The only things the app needs are **the hosted API address** and **the ticket public key**. Both are safe to be public.
+The app contains the hosted site/API address. Short-lived access tokens and one-time ticket ids are issued at runtime and are never embedded in the installer.
 
-Users may optionally save personal Anthropic or Gemini API keys in Account settings. RinDrow encrypts these per-user keys in MySQL and passes only the selected key to that user's engine process. The raw key must never be included in a desktop installer, logs, job arguments, or analytics. AI provider charges go to the owner of the configured key; RinDrow processing credits still apply.
+Users may optionally save personal Anthropic or Gemini API keys in Account settings. RinDrow encrypts these per-user keys in MySQL and transfers them over HTTPS to the local desktop API after hosted sign-in; that process passes the selected key to the engine. Keys are never written into the installer, project options, logs, command-line arguments or analytics. Desktop mode never copies the admin's managed AI key to a user's PC. AI provider charges go to the owner of the configured key; RinDrow desktop processing credits still apply.
 
 Quick check before a release, from the repo root:
 
 ```
-grep -rIl -e "MYSQL_PASSWORD" -e "TOKEN_ENCRYPTION_KEY" -e "sk_live_" -e "whsec_" -e "sk-ant-" dist-desktop/win-unpacked/resources
+grep -rIl -e "MYSQL_PASSWORD" -e "TOKEN_ENCRYPTION_KEY" -e "sk_live_" -e "whsec_" -e "sk-ant-" dist-desktop-v11/win-unpacked/resources
 ```
 
 It must print nothing.
@@ -117,15 +121,14 @@ It must print nothing.
 
 The desktop app runs its own API on `127.0.0.1`. Other programs on the same computer can reach that port, so:
 
-- **Remove the local superadmin.** Delete the `DESKTOP_MODE` user in `apps/api/src/auth.js` and replace it with "the account signed in to this app", read from the hosted server.
+- **No local superadmin:** desktop identity is the account signed in to the app, validated by the hosted server.
 - **Per-launch secret:** the app generates a random secret each time it starts, gives it to the local API and to its own window (via `preload.cjs`), and the local API rejects any request without it. This stops other programs and web pages from driving the engine.
 - **Keep it local:** keep binding to `127.0.0.1` and the free random port (already in place).
 - **Keep file access desktop-only:** reading files by path is already limited to the desktop build (`localPath` in `server.js`); keep it that way.
 
-## Offline use
+## Connectivity
 
-- **Grace period:** the app caches the user's last plan and limits, signed by the server, for **72 hours**. Within that window it can process videos offline, with tickets settled when it reconnects. After 72 hours offline it asks the user to reconnect.
-- **Always online:** publishing and AI features need a connection.
+Desktop processing needs an internet connection to reserve and settle hosted credits. Video decoding, transcription and rendering run on the user's computer. Publishing, billing, account changes, brand kits and AI-key synchronization need the hosted API. There is no offline credit grace period in this release.
 
 ## Updates and old versions
 
@@ -172,7 +175,7 @@ The desktop app must look and behave like a product, not the website in a window
 ### What the user sees
 1. **Open RinDrow:** a clean, branded sign-in screen. No landing page, marketing sections, pricing tables, cookie banner or guest mode.
 2. **Sign up or Sign in:** opens our website's sign-in page in the browser (email or Google). New users sign up there.
-3. **Back to the app:** after signing in, the browser sends the user back to RinDrow automatically (the app registers a `rindrow://` link, or uses a local callback), and the app opens straight to their **Projects**.
+3. **Back to the app:** after signing in, the browser returns through `rindrow://auth/callback`, and the app opens straight to their **Projects**.
 4. **From then on:** the app stays signed in until the user logs out, and opens straight to Projects each time.
 
 ### What the app shows and hides
@@ -181,16 +184,16 @@ The desktop app must look and behave like a product, not the website in a window
 | Projects, New project, the clip editor, Publishing, Channels, Brand kit, Analytics | Landing page, SEO pages, pricing sections, FAQ, footer |
 | Account card with plan and credits from **our server** | Guest mode and "try it free" flows |
 | Plan & billing (opens our website in the browser to pay) | **Admin portal** link (admins use the website only) |
-| Settings: account, AI key, storage folder, sign out | Cookie banner (no tracking in the app) |
+| Settings: account, AI key, sign out | Website-only landing, guest and admin flows |
 
 ### Bring your own Anthropic key
-- **Saving the key:** in Settings, a user can paste their own Anthropic API key. It's saved **encrypted in our database** against their account (same AES-256-GCM encryption as platform keys), so it follows them to any computer they sign in on. It's never shown again in full, only the last 4 characters.
-- **With their own key:** AI features (clip review, titles, hashtags, caption translation) use it and **cost no credits**. The key is sent to their own app only for the job that needs it, over HTTPS.
-- **Without a key:** AI features run through our server with our key and cost credits, as priced.
+- **Saving the key:** Settings supports Anthropic and Gemini personal keys. They are saved **encrypted in our database** against the account, so they follow the user to another signed-in computer. The full key is not shown again.
+- **With their own key:** AI features use the selected provider key from the user's local app. Provider charges go to the provider account; RinDrow processing credits still apply.
+- **Without a key:** desktop AI features that require a provider key are unavailable. The app does not copy the admin's managed key onto the user's PC.
 - **Removing it:** users can remove their key at any time; it's deleted from our database.
 
 ### The user's PC does the heavy work
-Transcription, clip finding, face tracking, captions, sound effects, overlays and rendering all stay on the user's computer, as in 1.0. Our server only handles sign-in, plans and credits, job tickets, saved brand kits, keys and publishing passes.
+Transcription, clip finding, face tracking, captions, sound effects, overlays and rendering stay on the user's computer. Our server handles sign-in, plans and credits, job tickets, saved brand kits, encrypted BYOK storage, payments and publishing services.
 
 ### Branding polish
 - **Installer:** a RinDrow sidebar image (164×314) on the welcome and finish pages, a header image (150×57), and the RinDrow icon. This replaces the default blue graphic.
@@ -229,19 +232,20 @@ On top of the server-side rules above (job tickets, publishing passes, no secret
 | **Electron fuses:** turn off "run as Node", Node options and the inspector flags, enable cookie encryption, only load the app from its packaged archive, check that archive's integrity. This first needs the engine started with Electron's `utilityProcess` instead of `fork()`, which relies on "run as Node" | Running modified app code, or using RinDrow's executable to run other scripts |
 | **Code signing** of every file and update | Tampered installers and updates |
 
-### Already prepared (on `feature/desktop-app`)
+### Desktop rebuild progress (`feature/desktop-app-v11`)
 - **Splash images:** `apps/desktop/splash/slide1.jpg` to `slide5.jpg` (720×960, about 100 KB each), plus the logo in `apps/desktop/brand/`.
 - **Splash page:** `apps/desktop/splash.html` (layout, crossfade, status and progress hooks).
 - **Installer images:** `apps/desktop/assets/installer-sidebar.bmp` and `installer-header.bmp`.
 - **Original artwork:** moved to `apps/web/images/campaign/`, so the website no longer ships 10 MB of images it doesn't use.
-- **Draft code** for the splash window, launch secret and window lockdown: saved as a git stash, "desktop 1.1 draft" (`git stash list`). It isn't tested yet. To use it: `git stash apply`, then build and run through the test checklist.
+- **Implemented in this rebuild:** browser-based PKCE sign-in and custom-protocol return; refresh-token storage with Electron `safeStorage`; hosted account session handoff; server-backed job reservations, plan checks and settlement; hosted BYOK/brand-kit/account service access; desktop-only sign-in and app routes; splash, launch secret, sandbox, navigation lock and constrained file IPC.
+- **Still required before public distribution:** deploy this API version to the production API behind the website's `/api` route; test signup/login (including Google) and a successful, failed and canceled render against hosted MySQL; test brand assets and BYOK; verify publishing works with local clips or hide that action; install and launch the signed-off build on a clean Windows machine. App signing, updater, fuses and a true local-engine tamper barrier remain later hardening work.
 
 ### Effort
 | Piece | Size of work |
 |---|---|
-| Splash screen and installer images (assets and draft ready) | Small: wire up, rebuild, test |
-| Hide admin and website parts in the desktop build | Small |
-| App security hardening (draft ready, except the fuses) | Small to medium |
+| Splash screen and installer images | Wired; visual/package verification still needed |
+| Hide admin and website parts in the desktop build | Not started |
+| App security hardening | Partial: launch secret, sandbox, navigation and file IPC restrictions; fuses and release review remain |
 | Electron fuses (needs the `utilityProcess` switch) | Medium |
 | Sign-in through the browser with return to the app | Medium; needs the hosted server live first |
 | Users' own Anthropic keys | Small to medium |
@@ -252,16 +256,16 @@ On top of the server-side rules above (job tickets, publishing passes, no secret
 | # | Step | Status |
 |---|---|---|
 | 1 | Desktop app bundles the engine, Python and FFmpeg and runs locally | Done (1.0.0, standalone) |
-| 2 | Deploy the hosted API, database and website on our domain | To do |
-| **3** | **Professional desktop app (1.1):** sign-in screen with browser redirect and return, no landing or guest pages, no admin link, branded installer and splash (see "Next step" above) | **Next** |
-| 3a | Desktop sign-in through the browser (PKCE) with tokens in `safeStorage` | Part of step 3 |
-| 3b | Users' own Anthropic keys, stored encrypted in our database; AI with their key costs no credits | Part of step 3 |
-| 4 | Job tickets: reserve, sign, settle and refund credits on the server | To do |
-| 5 | Remove the local Pro superadmin; add the per-launch local API secret | To do (**required before distributing**) |
+| 2 | Deploy the hosted API, database and website on our domain | Website exists; deploy this API version before public app distribution |
+| **3** | **Professional desktop app (1.1):** hosted sign-in and desktop-only UI | Implemented locally; production API and clean-machine verification remain |
+| 3a | Desktop sign-in through browser PKCE with tokens in `safeStorage` | Implemented locally; verify against production API |
+| 3b | Anthropic and Gemini BYOK, encrypted in the hosted database | Implemented locally; verify upload, sync and render |
+| 4 | Job tickets: reserve, plan-check, start and settle desktop credits | Implemented locally; verify with hosted API and MySQL |
+| 5 | Remove the local Pro superadmin; add the per-launch local API secret | Local Pro removed and launch secret added; release validation remains |
 | 6 | Publishing via short-lived per-post passes from the server | To do |
-| 7 | AI features (review, titles, translation) through the hosted API | To do |
+| 7 | AI features using a user's Anthropic or Gemini BYOK on desktop | Implemented locally; verify against production API |
 | 8 | Auto-updates, minimum-version check, code signing | To do |
-| 9 | Offline grace period (72 h signed plan cache) | To do |
+| 9 | Offline grace period | Not part of this release |
 
 Steps 2 to 5 are the minimum before anyone outside the team installs the app. Step 3 is the next piece of work.
 

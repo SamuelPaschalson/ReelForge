@@ -48,13 +48,15 @@ export default function BillingView({ params }) {
 
   if (!data) return <div className="grid place-items-center py-40 text-clay">{error ? <p className="text-magenta">{error}</p> : <Spinner width="30" height="30" />}</div>;
   const current = data.user.plan;
+  const desktop = !!window.desktopApi?.isDesktop;
+  const currentCredits = Number(desktop ? data.user.desktopCredits : data.user.credits) || 0;
 
   return (
     <div className="wrap pb-20 pt-6 sm:pt-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Plan & billing</h1>
-          <p className="mt-1 text-ink-500">You're on the <b className="text-clay-600">{data.user.planLabel}</b> plan · {data.user.credits.toLocaleString()} credits</p>
+          <p className="mt-1 text-ink-500">You're on the <b className="text-clay-600">{data.user.planLabel}</b> plan · {currentCredits.toLocaleString()} {desktop ? "desktop processing credits" : "web credits"}</p>
         </div>
         {data.hasCustomer && <button onClick={manage} disabled={busy === "portal"} className="btn-ghost">{busy === "portal" && <Spinner width="15" height="15" />} Manage subscription</button>}
       </div>
@@ -78,7 +80,7 @@ export default function BillingView({ params }) {
               <p className={`mt-2 text-sm ${featured ? "text-cream-100/60" : "text-ink-500"}`}>
                 {p.credits.toLocaleString()} credits · {p.models.map((m) => MODEL_LABEL[m]).join(", ")} transcription
               </p>
-              <p className={`mt-1 text-xs ${featured ? "text-cream-100/55" : "text-ink-400"}`}>Desktop app at launch: {Number(p.desktopCredits || p.credits * 3).toLocaleString()} processing credits (3×)</p>
+              <p className={`mt-1 text-xs ${featured ? "text-cream-100/55" : "text-ink-400"}`}>{Number(p.desktopCredits || p.credits * 3).toLocaleString()} desktop processing credits (3×)</p>
               <ul className="mt-6 flex-1 space-y-3">
                 {FEATURES[p.id].map((f) => (
                   <li key={f} className={`flex items-start gap-2.5 text-sm ${featured ? "text-cream-100/85" : "text-ink-600"}`}>

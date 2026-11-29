@@ -171,8 +171,8 @@ export async function applyStripeEvent(event) {
     const userId = obj.client_reference_id;
     const plan = obj.metadata?.plan;
     if (userId && PLANS[plan]) {
-      await q(`UPDATE users SET plan = ?, credits = GREATEST(credits, ?), stripe_customer_id = COALESCE(?, stripe_customer_id), updated_at = ? WHERE id = ?`,
-        [plan, PLANS[plan].credits, obj.customer || null, Date.now(), userId]);
+      await q(`UPDATE users SET plan = ?, credits = GREATEST(credits, ?), desktop_credits = GREATEST(desktop_credits, ?), stripe_customer_id = COALESCE(?, stripe_customer_id), updated_at = ? WHERE id = ?`,
+        [plan, PLANS[plan].credits, PLANS[plan].desktopCredits, obj.customer || null, Date.now(), userId]);
       await q(`UPDATE billing_events SET user_id = ? WHERE id = ?`, [userId, event.id]);
       return `upgraded ${userId} to ${plan}`;
     }

@@ -333,7 +333,7 @@ class JobRunner {
         }, { immediate: true });
         // Charge credits once per project (never on rerender, retry or make-more
         // of an already-charged project), only when it actually produced clips.
-        if (!p.creditsCharged && p.job !== "rerender" && clips.length) {
+        if (process.env.DESKTOP_MODE !== "1" && !p.creditsCharged && p.job !== "rerender" && clips.length) {
           store.update(id, { creditsCharged: true });
           chargeForProject({ userId: p.ownerId, projectId: id, options: p.options })
             .then((r) => { if (r) store.addLog(id, `Used ${r.charged} credit${r.charged === 1 ? "" : "s"} · ${r.balance} left`); })

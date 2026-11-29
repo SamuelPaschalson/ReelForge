@@ -22,7 +22,6 @@ export const SETTING_DEFS = {
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
-  FREE_PLAN_WATERMARK:   { group: "plans", label: "Force the RinDrow watermark on free plans", secret: false, placeholder: "off" },
   STRIPE_SECRET_KEY:     { group: "stripe", label: "Secret key", secret: true, placeholder: "sk_live_..." },
   STRIPE_WEBHOOK_SECRET: { group: "stripe", label: "Webhook signing secret", secret: true, placeholder: "whsec_..." },
   STRIPE_PRICE_CREATOR:  { group: "stripe", label: "Creator plan price ID", secret: false, placeholder: "price_..." },
