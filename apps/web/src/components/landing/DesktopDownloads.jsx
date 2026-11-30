@@ -76,10 +76,23 @@ export default function DesktopDownloads() {
   return (
     <section id="desktop" className="wrap scroll-mt-24 py-12 sm:py-20">
       <div className="mx-auto max-w-6xl">
-        <div className="max-w-2xl">
-          <p className="kicker">RinDrow for desktop</p>
-          <h2 className="h-section mt-4">Your whole studio, one click from your desktop.</h2>
-          <p className="mt-4 leading-relaxed text-ink-500">Clip, caption, add sound and post from a fast desktop app. Sign in with your RinDrow account and your plan, credits, brand kits and channels come with you.</p>
+        <div className="grid items-center gap-10 lg:grid-cols-[1fr_1.05fr]">
+          <div>
+            <p className="kicker">RinDrow for desktop</p>
+            <h2 className="h-section mt-4">Your whole studio, one click from your desktop.</h2>
+            <p className="mt-4 leading-relaxed text-ink-500">Clip, caption, add sound and post from a fast desktop app. Sign in with your RinDrow account and your plan, brand kits and channels come with you.</p>
+            <div className="mt-6 flex items-center gap-4 rounded-2xl border border-clay/20 bg-clay-100/50 p-4">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-clay font-display text-lg font-extrabold text-white">2×</span>
+              <p className="text-sm leading-relaxed text-ink-600"><b className="text-ink">Twice the usage on desktop.</b> Every plan gets double the processing credits in the app, because the work runs on your own computer.</p>
+            </div>
+          </div>
+          {/* two studio photos, overlapping */}
+          <div className="relative mx-auto w-full max-w-xl pb-10 pr-10 sm:pb-14 sm:pr-14">
+            <img src="/brand/neon-studio.jpg" alt="A creator editing with RinDrow on a laptop in a neon-lit studio" loading="lazy"
+              className="w-full rounded-[1.5rem] object-cover shadow-lift" width="1200" height="900" />
+            <img src="/brand/scene-studio.jpg" alt="A creator using RinDrow on a laptop" loading="lazy"
+              className="absolute bottom-0 right-0 w-[46%] rounded-2xl border-4 border-cream object-cover shadow-lift" width="1200" height="900" />
+          </div>
         </div>
         <div className="mt-8 grid gap-4 md:grid-cols-2">
           <article className="flex flex-col justify-between rounded-2xl border border-line bg-paper p-6 sm:p-8">

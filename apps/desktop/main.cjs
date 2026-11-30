@@ -11,7 +11,7 @@ let brand = {
   name: "rindrow",
   productName: "RinDrow",
   version: "1.0.0",
-  apiBaseUrl: "https://api.reelforge.xyz",
+  apiBaseUrl: "https://api.rindrow.com",
   tagline: "Turn one long video into a month of shorts",
 };
 try {
@@ -29,7 +29,7 @@ let apiProcess = null;
 const LAUNCH_SECRET = crypto.randomBytes(32).toString("hex");
 const SECRET_COOKIE = "rd_launch";
 const WEB_BASE = (process.env.RINDROW_WEB_URL || "https://rindrow.com").replace(/\/$/, "");
-const API_BASE = (process.env.RINDROW_API_URL || brand.apiBaseUrl || "https://api.reelforge.xyz").replace(/\/$/, "");
+const API_BASE = (process.env.RINDROW_API_URL || brand.apiBaseUrl || "https://api.rindrow.com").replace(/\/$/, "");
 if (app.isPackaged && !API_BASE.startsWith("https://")) throw new Error("The packaged RinDrow app requires an HTTPS production API URL.");
 const REFRESH_FILE = path.join(app.getPath("userData"), "desktop-session.bin");
 let desktopAuth = { accessToken: null, refreshToken: null, user: null };

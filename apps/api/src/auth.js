@@ -32,9 +32,9 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
 
 export const ROLES = ["superadmin", "staff", "user"];
 export const PLANS = {
-  free:    { label: "Free",    models: ["base"],                    credits: 50,   desktopCredits: 150 },
-  creator: { label: "Creator", models: ["base", "small"],           credits: 2000, desktopCredits: 6000 },
-  pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 1000, desktopCredits: 3000 },
+  free:    { label: "Free",    models: ["base"],                    credits: 50,   desktopCredits: 100 },
+  creator: { label: "Creator", models: ["base", "small"],           credits: 2000, desktopCredits: 4000 },
+  pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 1000, desktopCredits: 2000 },
 };
 // Which plan brand-new accounts start on. Admin-configurable (Settings →
 // DEFAULT_SIGNUP_PLAN); defaults to free. Paid upgrades and admin edits change

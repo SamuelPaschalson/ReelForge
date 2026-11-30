@@ -56,7 +56,7 @@ if (process.env.DESKTOP_MODE === "1") {
   });
 }
 const idem = new IdempotencyStore(DATA_DIR);
-const DESKTOP_API_BASE = (process.env.RINDROW_API_URL || "https://api.reelforge.xyz").replace(/\/$/, "");
+const DESKTOP_API_BASE = (process.env.RINDROW_API_URL || "https://api.rindrow.com").replace(/\/$/, "");
 let desktopAccessToken = null;
 
 async function hostedDesktopRequest(pathname, body) {

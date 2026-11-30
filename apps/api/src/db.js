@@ -97,7 +97,7 @@ async function ensureSchema() {
       plan          ENUM('free','creator','pro')      NOT NULL DEFAULT 'free',
       status        ENUM('active','suspended')        NOT NULL DEFAULT 'active',
       credits       INT          NOT NULL DEFAULT 50,
-      desktop_credits INT         NOT NULL DEFAULT 150,
+      desktop_credits INT         NOT NULL DEFAULT 100,
       created_at    BIGINT       NOT NULL,
       updated_at    BIGINT       NOT NULL,
       last_login_at BIGINT       NULL,
@@ -115,8 +115,8 @@ async function ensureSchema() {
     if (!(await columnExists("users", col))) await q(`ALTER TABLE users ${ddl}`);
   }
   if (!(await columnExists("users", "desktop_credits"))) {
-    await q(`ALTER TABLE users ADD COLUMN desktop_credits INT NOT NULL DEFAULT 150`);
-    await q(`UPDATE users SET desktop_credits = CASE plan WHEN 'creator' THEN 6000 WHEN 'pro' THEN 3000 ELSE 150 END`);
+    await q(`ALTER TABLE users ADD COLUMN desktop_credits INT NOT NULL DEFAULT 100`);
+    await q(`UPDATE users SET desktop_credits = CASE plan WHEN 'creator' THEN 4000 WHEN 'pro' THEN 2000 ELSE 100 END`);
   }
   await q(`
     CREATE TABLE IF NOT EXISTS sessions (
