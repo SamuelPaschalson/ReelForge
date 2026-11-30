@@ -190,3 +190,44 @@ def outro_parts(outro: Outro, idx: int, W: int, H: int) -> list[str]:
         f"trim=duration={d}[ov]",
         f"anullsrc=r=48000:cl=stereo,atrim=duration={d}[oa]",
     ]
+
+
+# ------------------------------------------------------------------ text added in the editor
+TEXT_POS = {"top": 0.14, "middle": 0.5, "bottom": 0.78}
+
+
+def clip_texts(items, clip_in: float, duration: float) -> list[dict]:
+    """Editor text items (source time) -> clip time, validated and capped at 10."""
+    out = []
+    for it in (items or [])[:10]:
+        if not isinstance(it, dict):
+            continue
+        text = str(it.get("text") or "").replace("\\", "/").replace("{", "(").replace("}", ")").strip()[:80]
+        try:
+            a, b = float(it.get("start")) - clip_in, float(it.get("end")) - clip_in
+        except (TypeError, ValueError):
+            continue
+        a, b = max(0.0, a), min(duration, b)
+        if not text or b - a < 0.2:
+            continue
+        out.append({"text": text, "start": round(a, 3), "end": round(b, 3),
+                    "pos": it.get("pos") if it.get("pos") in TEXT_POS else "top",
+                    "style": it.get("style") if it.get("style") in ("bold", "box") else "bold"})
+    return out
+
+
+def append_texts(ass_path: Path, texts: list[dict], W: int, H: int, font: str = "Arial") -> None:
+    """Add the editor's text lines to a clip's ASS file (drawn above captions)."""
+    s = ass_path.read_text(encoding="utf-8")
+    px = int(0.045 * H if H >= W else 0.07 * H)
+    margin = int(0.06 * W)
+    styles = (f"Style: TxtBold,{font},{px},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,"
+              f"{max(3, px // 9)},2,5,{margin},{margin},0,1\n"
+              f"Style: TxtBox,{font},{px},&H00FFFFFF,&H000000FF,&H00141414,&H00141414,-1,0,0,0,100,100,0,0,3,"
+              f"{max(6, px // 4)},0,5,{margin},{margin},0,1\n")
+    s = s.replace("\n\n[Events]", "\n" + styles + "\n[Events]", 1)
+    for t in texts:
+        st = "TxtBox" if t["style"] == "box" else "TxtBold"
+        y = int(TEXT_POS[t["pos"]] * H)
+        s += f"Dialogue: 5,{_ts(t['start'])},{_ts(t['end'])},{st},,0,0,0,,{{\\an5\\pos({W // 2},{y})\\fad(150,150)}}{t['text']}\n"
+    ass_path.write_text(s, encoding="utf-8")

@@ -80,3 +80,19 @@ Animated captions (pop, fade, karaoke highlight), 4 caption styles, hook title c
 - Scheduled posts for TikTok/Instagram/Facebook need the API process running at the scheduled time (YouTube schedules server-side).
 - Face tracking follows the dominant/sticky face, not the *active speaker*.
 - The landing page's Pricing section describes plans (cloud rendering, teams) that do not exist yet.
+
+## Next: smart layouts (from reference clips, 2026-11-30)
+
+Today a clip is either one tracked crop or a split screen with a thin divider. Top podcast clips switch between several layouts as the conversation moves, with no borders. Plan:
+
+| Layout | When the engine picks it |
+|---|---|
+| **Solo**: one speaker fills the frame | One person talking for a while |
+| **Duo**: two people stacked, seamless (no border) or with a thin line | Back-and-forth between two people |
+| **Context**: the wide shot in the top third, the active speaker below | Three or more people in the room, or a new speaker joins in |
+| **Reaction**: speaker on top, the listener's reaction below | A listener laughs or reacts strongly while someone else talks |
+| **Trio**: wide shot on top, two faces below | A group moment with two main voices |
+
+Rules: switch only at a scene cut or a sentence boundary; hold each layout at least 2.5 seconds; match the zoom level between stacked panels so faces are the same size; keep captions off faces. Users choose **Borders: none / thin line / gap**, and can lock one layout per clip in the editor.
+
+Effort: medium to large (engine planning and rendering), building on today's speaker tracking and split screen.

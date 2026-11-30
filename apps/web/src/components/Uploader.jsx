@@ -147,6 +147,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [progressBar, setProgressBar] = useState(false);
   const [fadeOut, setFadeOut] = useState(true);
   const [denoise, setDenoise] = useState(false);
+  const [mirror, setMirror] = useState(false);
   const [trimSilence, setTrimSilence] = useState(true);
   const [captionLang, setCaptionLang] = useState("");
   const [speechLang, setSpeechLang] = useState(""); // "" = auto-detect spoken language (free, Whisper)
@@ -324,7 +325,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          denoise, mirror, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -652,6 +653,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={fadeOut} onChange={setFadeOut} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
               <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
+              <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />
               <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date and tag info from every export" />
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />

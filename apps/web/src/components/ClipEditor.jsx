@@ -38,6 +38,9 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
   const [playhead, setPlayhead] = useState(0);
   const [sounds, setSounds] = useState([]);
   const [soundsDirty, setSoundsDirty] = useState(false);
+  const [mirror, setMirror] = useState(null);       // null = follow the project
+  const [texts, setTexts] = useState([]);           // text on the clip, source time
+  const [extraDirty, setExtraDirty] = useState(false);
   const [soundsAuto, setSoundsAuto] = useState(false); // "back to automatic" chosen
   const [addKind, setAddKind] = useState("boom");
   const videoRef = useRef(null);
@@ -51,6 +54,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       .then((d) => {
         setData(d); setStart(d.start); setEnd(d.end); setOver(d.overrides || {});
         setSounds(d.sounds || []); setSoundsDirty(false); setSoundsAuto(false);
+        setMirror(d.mirror ?? null); setTexts(d.texts || []); setExtraDirty(false);
       })
       .catch((e) => setError(e.message));
   }, [projectId, clip.id]);
@@ -69,7 +73,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
 
   const words = useMemo(() => (data?.words || []).filter((w) => w.end > start && w.start < end), [data, start, end]);
   const changed = data && (Math.abs(start - data.start) > 0.01 || Math.abs(end - data.end) > 0.01 ||
-    JSON.stringify(over) !== JSON.stringify(data.overrides || {}) || soundsDirty);
+    JSON.stringify(over) !== JSON.stringify(data.overrides || {}) || soundsDirty || extraDirty);
   const setSoundList = (fn) => { setSounds((list) => fn(list).sort((a, b) => a.t - b.t)); setSoundsDirty(true); setSoundsAuto(false); };
 
   if (error) return <p className="rounded-xl border border-magenta/30 bg-magenta-100 p-3 text-sm text-magenta">{error}</p>;
@@ -106,6 +110,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       await api.editClip(projectId, clip.id, reset ? { reset: true } : {
         start, end, words: over,
         ...(soundsDirty ? { sounds: soundsAuto ? null : sounds } : {}),
+        ...(extraDirty ? { mirror, texts } : {}),
       });
       onSaved?.();
     } catch (e) {
@@ -179,6 +184,60 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
                 className={`rounded-lg px-2 py-1.5 text-sm font-semibold transition ${changedWord ? (t ? "bg-honey/25 text-ink ring-1 ring-honey" : "bg-magenta-100 text-magenta line-through") : "bg-white text-ink-700 ring-1 ring-line hover:ring-clay/40"}`}>
                 {t || w.text}
               </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Mirror */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-cream-50 px-3 py-2.5">
+        <div>
+          <p className="text-sm font-bold text-ink">Mirror this clip</p>
+          <p className="text-xs text-ink-400">Flips the picture left to right. Captions, text and the watermark stay readable.</p>
+        </div>
+        <div className="flex gap-1.5">
+          {[[null, `Project (${data.projectMirror ? "on" : "off"})`], [true, "On"], [false, "Off"]].map(([v, label]) => (
+            <button key={String(v)} type="button" onClick={() => { setMirror(v); setExtraDirty(true); }}
+              className={`chip px-3 py-1 text-xs ${mirror === v ? "chip-on" : "chip-off"}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Text on the clip */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="label">Text on the clip <span className="normal-case tracking-normal text-ink-400">a hook, a call to action, a name: up to 10 lines</span></p>
+          {texts.length < 10 && (
+            <Nudge label="Add text at playhead" onClick={() => {
+              const s0 = Math.round(Math.min(Math.max(playhead, start), end - 0.5) * 10) / 10;
+              setTexts((l) => [...l, { text: "", start: s0, end: Math.min(end, s0 + 3), pos: "top", style: "box" }]);
+              setExtraDirty(true);
+            }}>+ Add text at playhead</Nudge>
+          )}
+        </div>
+        {texts.length === 0 && <p className="text-xs text-ink-400">Play to the moment you want, then add text. It shows for 3 seconds; change the times below.</p>}
+        <div className="space-y-2">
+          {texts.map((t, i) => {
+            const upd = (patch) => { setTexts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setExtraDirty(true); };
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-2">
+                <input className="input min-w-[180px] flex-1 py-1.5 text-sm" maxLength={80} value={t.text} placeholder="Type your text"
+                  onChange={(e) => upd({ text: e.target.value })} />
+                <span className="text-xs text-ink-400">from</span>
+                <input type="number" step="0.1" className="input w-20 py-1.5 text-sm tabular-nums" value={Math.round((t.start - start) * 10) / 10}
+                  onChange={(e) => upd({ start: Math.max(start, start + (Number(e.target.value) || 0)) })} />
+                <span className="text-xs text-ink-400">to</span>
+                <input type="number" step="0.1" className="input w-20 py-1.5 text-sm tabular-nums" value={Math.round((t.end - start) * 10) / 10}
+                  onChange={(e) => upd({ end: Math.min(end, start + (Number(e.target.value) || 0)) })} />
+                <select value={t.pos} onChange={(e) => upd({ pos: e.target.value })} className="rounded-full border border-line bg-white px-2 py-1.5 text-xs font-bold">
+                  <option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>
+                </select>
+                <select value={t.style} onChange={(e) => upd({ style: e.target.value })} className="rounded-full border border-line bg-white px-2 py-1.5 text-xs font-bold">
+                  <option value="box">Boxed</option><option value="bold">Bold outline</option>
+                </select>
+                <button type="button" aria-label="Remove text" onClick={() => { setTexts((l) => l.filter((_, j) => j !== i)); setExtraDirty(true); }}
+                  className="grid h-7 w-7 place-items-center rounded-full text-ink-400 hover:bg-magenta-100 hover:text-magenta">×</button>
+              </div>
             );
           })}
         </div>

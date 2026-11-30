@@ -163,6 +163,7 @@ def run(
     captions: bool = typer.Option(None, "--captions/--no-captions", help="Burn captions in (default on)"),
     normalize: bool = typer.Option(None, "--normalize/--no-normalize", help="Loudness normalisation (default on)"),
     sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
+    mirror: bool = typer.Option(None, "--mirror/--no-mirror", help="Flip the picture left-right"),
     caption_y: float = typer.Option(None, "--caption-y", help="Caption height: 0 top .. 1 bottom (-1 = style default)"),
     vocabulary: str = typer.Option(None, "--vocabulary", help="Names/brands to spell right, comma separated"),
     caption_anim: str = typer.Option(None, "--caption-anim", help="pop|bounce|flip|fade|karaoke|typewriter|none|style"),
@@ -203,6 +204,8 @@ def run(
         cfg.vocabulary = vocabulary.strip()[:300] or None
     _apply_brand(cfg, brand_kit)
     _apply_overlays(cfg, overlays)
+    if mirror is not None:
+        cfg.mirror = mirror
 
     from .pipeline import run_pipeline
 
@@ -242,6 +245,7 @@ def rerender(
     captions: bool = typer.Option(None, "--captions/--no-captions"),
     normalize: bool = typer.Option(None, "--normalize/--no-normalize"),
     sfx: str = typer.Option(None, "--sfx"),
+    mirror: bool = typer.Option(None, "--mirror/--no-mirror"),
     caption_y: float = typer.Option(None, "--caption-y"),
     caption_anim: str = typer.Option(None, "--caption-anim"),
     clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
@@ -255,6 +259,8 @@ def rerender(
     _caption_place(cfg, caption_y, caption_anim)
     _apply_brand(cfg, brand_kit)
     _apply_overlays(cfg, overlays)
+    if mirror is not None:
+        cfg.mirror = mirror
     from .pipeline import rerender_project
 
     try:

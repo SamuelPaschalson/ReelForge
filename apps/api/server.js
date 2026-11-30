@@ -196,6 +196,7 @@ function parseOptions(body, plan) {
     progressBar: boolOf(b.progressBar, false),
     fadeOut: boolOf(b.fadeOut, true),
     denoise: boolOf(b.denoise, false),
+    mirror: boolOf(b.mirror, false),
     trimSilence: boolOf(b.trimSilence, true),
     captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
     // Spoken-language for transcription (Whisper): null = auto-detect. Free.
@@ -1008,7 +1009,10 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
   res.json({
     clipId, start, end, original: bounds, from, to, duration, words, overrides: edits.words || {},
     sounds, soundsCustom: Array.isArray(edits.sfx), soundKinds: SOUND_KINDS,
-    edited: !!(edits.start || edits.words || edits.sfx),
+    // per-clip mirror (null = follow the project) and text added on top
+    mirror: typeof edits.mirror === "boolean" ? edits.mirror : null, projectMirror: !!p.options?.mirror,
+    texts: Array.isArray(edits.texts) ? edits.texts : [],
+    edited: !!(edits.start || edits.words || edits.sfx || edits.texts?.length || typeof edits.mirror === "boolean"),
   });
 }));
 
@@ -1044,8 +1048,23 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
         .map((x) => ({ t: Math.round(Number(x?.t) * 1000) / 1000, kind: String(x?.kind || "") }))
         .filter((x) => Number.isFinite(x.t) && x.t >= 0 && x.t <= duration && SOUND_KINDS.some(([k]) => k === x.kind));
     }
+    // Mirror: true/false for this clip, null = follow the project (not sent: keep).
+    const prev = readJson(file) || {};
+    const mirror = b.mirror === undefined ? prev.mirror : (typeof b.mirror === "boolean" ? b.mirror : undefined);
+    // Text on the clip: up to 10 lines, source-time ranges inside the video (not sent: keep).
+    let texts = b.texts === undefined ? prev.texts : undefined;
+    if (Array.isArray(b.texts)) {
+      texts = b.texts.slice(0, 10).map((x) => ({
+        text: String(x?.text || "").replace(/[\u0000-\u001f{}\\]/g, "").trim().slice(0, 80),
+        start: Math.round(Number(x?.start) * 1000) / 1000,
+        end: Math.round(Number(x?.end) * 1000) / 1000,
+        pos: ["top", "middle", "bottom"].includes(x?.pos) ? x.pos : "top",
+        style: x?.style === "box" ? "box" : "bold",
+      })).filter((x) => x.text && Number.isFinite(x.start) && Number.isFinite(x.end) && x.start >= 0 && x.end <= duration + 0.01 && x.end - x.start >= 0.2);
+    }
     fs.writeFileSync(file, JSON.stringify({
       start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words, ...(sfx ? { sfx } : {}),
+      ...(typeof mirror === "boolean" ? { mirror } : {}), ...(texts?.length ? { texts } : {}),
     }));
   }
   const bounds = clipBounds(dir, clipId);

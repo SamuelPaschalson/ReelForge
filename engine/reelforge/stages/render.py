@@ -186,6 +186,9 @@ def build_filtergraph(
         )
 
     current = "[base]"
+    if plan.effects.mirror:  # flip the picture only: watermark, overlays and captions come after
+        parts.append(f"{current}hflip[mir]")
+        current = "[mir]"
     zooms = zoom_moments(plan.effects.sfx_events) if plan.layout in ("crop", "fit") else []
     if zooms:  # "intensify": a quick punch-in on the picture
         parts.append(f"{current}{zoom_filter(zooms, W, H)}[zb]")

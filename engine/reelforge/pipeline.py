@@ -177,6 +177,7 @@ def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> 
         watermark_opacity=cfg.watermark_opacity,
         captions=cfg.burn_captions,
         sfx=cfg.sfx,
+        mirror=cfg.mirror,
         overlays=_overlays_for(cand, cfg, title),
     )
 
@@ -556,6 +557,11 @@ def _render_clips(
                 exact=bool(cand.part_index) or user_trim,
             )
             mp4_path = clips_dir / f"{cand.id}.mp4"
+            # Per-clip choices from the editor win over the project's.
+            if isinstance(edits.get("mirror"), bool):
+                plan.effects.mirror = edits["mirror"]
+            from .stages.overlay import clip_texts
+            plan.effects.texts = clip_texts(edits.get("texts"), plan.in_, plan.duration)
             key = _render_key(plan, cfg, style, lang, edits)
             key_path = clips_dir / f"{cand.id}.key"
             prev = previous.get(cand.id)
@@ -592,6 +598,9 @@ def _render_clips(
                 words = synth_words(clip_sents, lang)
             ass_path = clips_dir / f"{cand.id}.ass"
             cap = build_ass(words, plan, cap_style, ass_path, joiner="" if lang in NO_SPACE else " ")
+            if plan.effects.texts:
+                from .stages.overlay import append_texts
+                append_texts(ass_path, plan.effects.texts, plan.out_w, plan.out_h, font=style.font)
             manual = edits.get("sfx")
             if isinstance(manual, list) and analysis.source.has_audio:  # hand-placed in the editor
                 from .stages.sfx import manual_events

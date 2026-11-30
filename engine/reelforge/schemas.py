@@ -191,6 +191,8 @@ class EffectsPlan(BaseModel):
     sfx: str = "off"                      # off | subtle | punchy (synthesised sound effects)
     sfx_events: list[tuple[float, str]] = Field(default_factory=list)  # filled after captions
     overlays: Optional[OverlayPlan] = None   # brand kit overlays (Pro)
+    mirror: bool = False                  # flip the picture left-right (text is drawn after, so it reads normally)
+    texts: list[dict] = Field(default_factory=list)  # text added in the editor: {text, start, end (clip s), pos, style}
 
 
 class EditPlan(BaseModel):
