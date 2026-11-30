@@ -31,7 +31,7 @@ export default function LaunchWaitlist({ source = "landing", page = false }) {
         <div className="p-6 sm:p-8 lg:p-10 2xl:p-12">
           <p className="kicker">Launch list</p>
           <h2 className="h-section mt-4 text-3xl sm:text-5xl">Get Creator access when RinDrow launches.</h2>
-          <p className="mt-4 max-w-xl leading-relaxed text-ink-500">Join the list with your email. When you create an account using the same address, we’ll link it and unlock the Creator plan with 2,000 credits for launch. Already have an account? Sign in first, then join with that email.</p>
+          <p className="mt-4 max-w-xl leading-relaxed text-ink-500">Join the list with your email. When you create an account using the same address, we’ll link it and unlock the Creator plan with 1,000 credits for launch. Already have an account? Sign in first, then join with that email.</p>
           <form onSubmit={submit} className="mt-7 space-y-3" noValidate>
             <label className="sr-only" htmlFor="waitlist-name">Name (optional)</label>
             <input id="waitlist-name" className="input py-3" autoComplete="name" placeholder="Your name (optional)" maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -57,7 +57,7 @@ export default function LaunchWaitlist({ source = "landing", page = false }) {
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-white/75">Early access includes</p>
             <ul className="mt-7 space-y-5">
-              {["Creator plan access", "2,000 launch credits", "The same email links your account automatically"].map((item) => <li key={item} className="flex max-w-md gap-3 text-sm font-semibold text-white"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-clay text-white"><CheckIcon width="14" height="14" /></span>{item}</li>)}
+              {["Creator plan access", "1,000 launch credits", "The same email links your account automatically"].map((item) => <li key={item} className="flex max-w-md gap-3 text-sm font-semibold text-white"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-clay text-white"><CheckIcon width="14" height="14" /></span>{item}</li>)}
             </ul>
           </div>
           <p className="mt-10 max-w-lg border-t border-white/25 pt-5 text-xs leading-relaxed text-white/85">We’ll use this address for launch and early-access updates. Account sign-up later with this email connects you to your waitlist entry.</p>

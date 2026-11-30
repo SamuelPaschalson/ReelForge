@@ -258,7 +258,7 @@ write("index.html", shellFor(shell, { title: HOME.title, description: HOME.descr
 for (const [slug, title, description] of [
   ["privacy", "Privacy Policy | RinDrow", "How RinDrow collects, uses and protects your data, videos and connected accounts."],
   ["terms", "Terms of Service | RinDrow", "The terms for using RinDrow, including content rights, plans, credits and publishing."],
-  ["waitlist", "Join the RinDrow launch list", "Get Creator access and 2,000 launch credits when RinDrow launches. Join with your email."],
+  ["waitlist", "Join the RinDrow launch list", "Get Creator access and 1,000 launch credits when RinDrow launches. Join with your email."],
 ]) {
   write(`${slug}.html`, shellFor(shell, { title, description, pathName: `/${slug}` },
     graph(crumbs([["Home", "/"], [title.split(" |")[0], `/${slug}`]])),

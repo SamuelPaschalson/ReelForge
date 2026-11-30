@@ -116,7 +116,7 @@ async function ensureSchema() {
   }
   if (!(await columnExists("users", "desktop_credits"))) {
     await q(`ALTER TABLE users ADD COLUMN desktop_credits INT NOT NULL DEFAULT 100`);
-    await q(`UPDATE users SET desktop_credits = CASE plan WHEN 'creator' THEN 4000 WHEN 'pro' THEN 2000 ELSE 100 END`);
+    await q(`UPDATE users SET desktop_credits = CASE plan WHEN 'creator' THEN 2000 WHEN 'pro' THEN 4000 ELSE 100 END`);
   }
   await q(`
     CREATE TABLE IF NOT EXISTS sessions (

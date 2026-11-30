@@ -4,9 +4,9 @@
 // and questions. No keyword stuffing, no claims we can't back up.
 
 export const PLANS = [
-  { id: "free", name: "Free", price: "0", per: "forever", credits: 50, desktopCredits: 150, points: ["Face-tracked vertical clips", "Split long videos into parts", "Animated captions and hook titles", "Publish to YouTube, TikTok, Instagram and Facebook"] },
-  { id: "creator", name: "Creator", price: "6", per: "month", credits: 2000, desktopCredits: 6000, points: ["Everything in Free", "Sharper transcription", "Brand kits and caption designer", "Scheduling to every platform", "Captions in 25+ languages"] },
-  { id: "pro", name: "Pro", price: "12", per: "month", credits: 1000, desktopCredits: 3000, points: ["Everything in Creator", "Best-accuracy transcription", "Brand overlays: now-playing card, stickers, outro", "Desktop processing allowance at 3× web", "Priority processing"] },
+  { id: "free", name: "Free", price: "0", per: "forever", credits: 50, desktopCredits: 100, points: ["Face-tracked vertical clips", "Split long videos into parts", "Animated captions and hook titles", "Publish to YouTube, TikTok, Instagram and Facebook"] },
+  { id: "creator", name: "Creator", price: "6", per: "month", credits: 1000, desktopCredits: 2000, points: ["Everything in Free", "Sharper transcription", "Brand kits and caption designer", "Scheduling to every platform", "Captions in 25+ languages"] },
+  { id: "pro", name: "Pro", price: "12", per: "month", credits: 2000, desktopCredits: 4000, points: ["Everything in Creator", "Best-accuracy transcription", "Brand overlays: now-playing card, stickers, outro", "Desktop processing allowance at 3× web", "Priority processing"] },
 ];
 
 export const HOME = {
@@ -299,8 +299,8 @@ export const PRICING_PAGE = {
   intro: "Start free. One credit covers one minute of source video, and clipping and captions are always included.",
   faqs: [
     ["What is a credit?", "One credit covers one started minute of source video. Clipping and captions are included; a burned-in caption translation adds 5 credits."],
-    ["How much video does each plan cover?", "Free covers about 2.5 hours a month, Creator about 16 hours and Pro about 83 hours of source video."],
+    ["How much video does each plan cover?", "About 50 minutes of source video a month on Free, 16 hours on Creator and 33 hours on Pro, and twice that in the desktop app."],
     ["Can I cancel anytime?", "Yes. Paid plans are monthly and you can cancel at any time."],
-    ["What if I need more?", "Move up a plan at any time; Pro covers about 83 hours of video a month."],
+    ["What if I need more?", "Move up a plan at any time; Pro covers about 33 hours of video a month, or 66 hours in the desktop app."],
   ],
 };
