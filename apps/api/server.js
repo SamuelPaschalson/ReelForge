@@ -1016,9 +1016,37 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
     // per-clip mirror (null = follow the project) and text added on top
     mirror: typeof edits.mirror === "boolean" ? edits.mirror : null, projectMirror: !!p.options?.mirror,
     texts: Array.isArray(edits.texts) ? edits.texts : [],
+    reaction: edits.reaction || null,
     layout: edits.layout || null, projectLayout: p.options?.reframe === "smart" ? (p.options.layoutLock || "auto") : null,
     edited: !!(edits.start || edits.words || edits.sfx || edits.texts?.length || typeof edits.mirror === "boolean"),
   });
+}));
+
+// The user's own reaction video for one clip (face cam, commentary): shown
+// picture-in-picture or stacked, synced to the clip's start. Up to 1 GB.
+const reactionUpload = multer({
+  storage: multer.diskStorage({ destination: UPLOADS_DIR, filename: (_r, f, cb) => cb(null, `rx_${nanoid(12)}${path.extname(f.originalname).toLowerCase()}`) }),
+  limits: { fileSize: 1024 * 1024 * 1024, files: 1 },
+  fileFilter: (_r, f, cb) => cb(null, [".mp4", ".mov", ".webm", ".mkv", ".m4v"].includes(path.extname(f.originalname).toLowerCase())),
+});
+app.post("/api/projects/:id/clips/:clipId/reaction", (req, res, next) => reactionUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Reaction videos can be up to 1 GB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId } = req.params;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  if (!req.file) throw new HttpError(400, "Choose a video file (MP4, MOV, WEBM or MKV).");
+  const dir = path.join(PROJECTS_DIR, p.id, "clips");
+  const file = path.join(dir, `${clipId}.edits.json`);
+  if (!fs.existsSync(path.join(dir, `${clipId}.plan.json`))) { fs.rmSync(req.file.path, { force: true }); throw new HttpError(409, "This clip can't be edited yet."); }
+  const prev = readJson(file) || {};
+  if (prev.reaction?.file) fs.rmSync(path.join(dir, prev.reaction.file), { force: true });
+  const name = `${clipId}.reaction${path.extname(req.file.path)}`;
+  fs.renameSync(req.file.path, path.join(dir, name));
+  const reaction = { file: name, pos: prev.reaction?.pos || "tr", audio: prev.reaction?.audio || "mix", original: req.file.originalname.slice(0, 120) };
+  fs.writeFileSync(file, JSON.stringify({ ...prev, reaction }));
+  res.json({ reaction });
 }));
 
 app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
@@ -1058,6 +1086,17 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
     const mirror = b.mirror === undefined ? prev.mirror : (typeof b.mirror === "boolean" ? b.mirror : undefined);
     // Layout locked on this clip (smart framing); null = follow the project (not sent: keep).
     const LAYOUT_IDS = ["auto", "solo", "duo", "reaction", "context", "trio"];
+    let reaction = prev.reaction || null;
+    if (reaction && b.reaction === null) {           // removed in the editor
+      fs.rmSync(path.join(dir, "clips", reaction.file), { force: true });
+      reaction = null;
+    } else if (reaction && b.reaction && typeof b.reaction === "object") {
+      reaction = {
+        ...reaction,
+        pos: ["tl", "tr", "bl", "br", "top", "bottom"].includes(b.reaction.pos) ? b.reaction.pos : reaction.pos,
+        audio: b.reaction.audio === "mute" ? "mute" : "mix",
+      };
+    }
     const layout = b.layout === undefined ? prev.layout : (LAYOUT_IDS.includes(b.layout) ? b.layout : undefined);
     // Text on the clip: up to 10 lines, source-time ranges inside the video (not sent: keep).
     let texts = b.texts === undefined ? prev.texts : undefined;
@@ -1073,6 +1112,7 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
     fs.writeFileSync(file, JSON.stringify({
       start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words, ...(sfx ? { sfx } : {}),
       ...(typeof mirror === "boolean" ? { mirror } : {}), ...(texts?.length ? { texts } : {}), ...(layout ? { layout } : {}),
+      ...(reaction ? { reaction } : {}),
     }));
   }
   const bounds = clipBounds(dir, clipId);

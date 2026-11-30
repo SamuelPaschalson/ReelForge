@@ -563,6 +563,19 @@ def _render_clips(
                 plan.effects.mirror = edits["mirror"]
             from .stages.overlay import clip_texts
             plan.effects.texts = clip_texts(edits.get("texts"), plan.in_, plan.duration)
+            rx = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else None
+            rfile = clips_dir / str((rx or {}).get("file", ""))
+            if rx and rfile.name.startswith(f"{cand.id}.reaction.") and rfile.exists():
+                from .media import probe as _probe
+                try:
+                    has_a = _probe(rfile).has_audio
+                except Exception:  # noqa: BLE001
+                    has_a = False
+                plan.effects.reaction = {
+                    "path": str(rfile), "has_audio": has_a,
+                    "pos": rx.get("pos") if rx.get("pos") in ("tl", "tr", "bl", "br", "top", "bottom") else "tr",
+                    "audio": "mute" if rx.get("audio") == "mute" else "mix",
+                }
             key = _render_key(plan, cfg, style, lang, edits)
             key_path = clips_dir / f"{cand.id}.key"
             prev = previous.get(cand.id)

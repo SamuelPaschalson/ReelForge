@@ -41,6 +41,8 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
   const [soundsDirty, setSoundsDirty] = useState(false);
   const [mirror, setMirror] = useState(null);       // null = follow the project
   const [layout, setLayout] = useState(null);       // smart layout locked on this clip; null = project
+  const [reaction, setReaction] = useState(null);   // { file, pos, audio, original } or null
+  const [rxBusy, setRxBusy] = useState(false);
   const [texts, setTexts] = useState([]);           // text on the clip, source time
   const [extraDirty, setExtraDirty] = useState(false);
   const [soundsAuto, setSoundsAuto] = useState(false); // "back to automatic" chosen
@@ -56,7 +58,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       .then((d) => {
         setData(d); setStart(d.start); setEnd(d.end); setOver(d.overrides || {});
         setSounds(d.sounds || []); setSoundsDirty(false); setSoundsAuto(false);
-        setMirror(d.mirror ?? null); setLayout(d.layout ?? null); setTexts(d.texts || []); setExtraDirty(false);
+        setMirror(d.mirror ?? null); setLayout(d.layout ?? null); setReaction(d.reaction || null); setTexts(d.texts || []); setExtraDirty(false);
       })
       .catch((e) => setError(e.message));
   }, [projectId, clip.id]);
@@ -112,7 +114,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       await api.editClip(projectId, clip.id, reset ? { reset: true } : {
         start, end, words: over,
         ...(soundsDirty ? { sounds: soundsAuto ? null : sounds } : {}),
-        ...(extraDirty ? { mirror, texts, layout: layout ?? null } : {}),
+        ...(extraDirty ? { mirror, texts, layout: layout ?? null, reaction: reaction ? { pos: reaction.pos, audio: reaction.audio } : null } : {}),
       });
       onSaved?.();
     } catch (e) {
@@ -215,6 +217,44 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
               className={`chip px-3 py-1 text-xs ${layout === v ? "chip-on" : "chip-off"}`}>{label}</button>
           ))}
         </div>
+      </div>
+
+      {/* Reaction video */}
+      <div className="rounded-xl border border-line bg-cream-50 px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-bold text-ink">Your reaction</p>
+            <p className="text-xs text-ink-400">Add a video of you reacting or commenting. It plays from the start of the clip.</p>
+          </div>
+          <label className={`chip chip-off cursor-pointer px-3 py-1 text-xs ${rxBusy ? "pointer-events-none opacity-60" : ""}`}>
+            {rxBusy ? "Uploading…" : reaction ? "Replace video" : "+ Upload reaction"}
+            <input type="file" accept="video/mp4,video/quicktime,video/webm,.mkv,.m4v" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0]; e.target.value = "";
+              if (!f) return;
+              setRxBusy(true); setError(null);
+              try {
+                const fd = new FormData(); fd.append("file", f);
+                const r = await fetch(`/api/projects/${projectId}/clips/${clip.id}/reaction`, { method: "POST", body: fd });
+                const j = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(j.error || "Upload failed.");
+                setReaction(j.reaction); setExtraDirty(true);
+              } catch (err) { setError(err.message); } finally { setRxBusy(false); }
+            }} />
+          </label>
+        </div>
+        {reaction && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 max-w-[160px] truncate text-xs font-semibold text-ink-600" title={reaction.original}>{reaction.original || "Reaction video"}</span>
+            {[["tl", "Top left"], ["tr", "Top right"], ["bl", "Bottom left"], ["br", "Bottom right"], ["top", "Stacked on top"], ["bottom", "Stacked below"]].map(([v, label]) => (
+              <button key={v} type="button" onClick={() => { setReaction((r) => ({ ...r, pos: v })); setExtraDirty(true); }}
+                className={`chip px-2.5 py-1 text-xs ${reaction.pos === v ? "chip-on" : "chip-off"}`}>{label}</button>
+            ))}
+            <button type="button" onClick={() => { setReaction((r) => ({ ...r, audio: r.audio === "mute" ? "mix" : "mute" })); setExtraDirty(true); }}
+              className="chip chip-off px-2.5 py-1 text-xs">{reaction.audio === "mute" ? "Your audio: off" : "Your audio: mixed in"}</button>
+            <button type="button" onClick={() => { setReaction(null); setExtraDirty(true); }} className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta">Remove</button>
+          </div>
+        )}
+        <p className="mt-2 text-[11px] leading-relaxed text-ink-400">Your own commentary makes a clip more original. Platforms decide monetization on their own rules, so post content you have the rights to and add real commentary.</p>
       </div>
 
       {/* Text on the clip */}
