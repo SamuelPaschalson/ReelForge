@@ -484,6 +484,7 @@ def _render_key(plan, cfg: Config, style, lang: str | None, edits: dict | None =
         "plan": plan.model_dump(mode="json", by_alias=True,
                                 exclude={"crop_keyframes", "panels", "split_ranges", "layout"}),
         "reframe": cfg.reframe_mode,
+        "layout": [cfg.layout_lock, cfg.borders, cfg.layout_strict],
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang,
         "edits": edits or {},
@@ -579,12 +580,20 @@ def _render_clips(
 
             speech = [(s.start - plan.in_, s.end - plan.in_) for s in analysis.speech_segments
                       if s.end > plan.in_ and s.start < plan.out] if analysis.speech_segments else None
-            reframe(analysis.source, plan, mode=cfg.reframe_mode, scene_cuts=analysis.scene_cuts,
-                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech)
+            # A layout locked on this clip in the editor turns smart framing on for it.
+            clip_layout = edits.get("layout") if edits.get("layout") in ("auto", "solo", "duo", "reaction", "context", "trio") else None
+            rmode = "smart" if clip_layout else cfg.reframe_mode
+            reframe(analysis.source, plan, mode=rmode, scene_cuts=analysis.scene_cuts,
+                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech,
+                    layout_lock=clip_layout or cfg.layout_lock, border=cfg.borders,
+                    # a layout locked on one clip in the editor stays; a project choice is a preference
+                    layout_strict=bool(clip_layout) or cfg.layout_strict)
 
             # Split screen: captions sit on the seam between speakers, never over a face.
             cap_style = style
-            if plan.layout == "split" and style.alignment != 5 and cfg.caption_y is None:  # your chosen position wins
+            if plan.layout == "smart" and cfg.caption_y is None:  # under the faces, above the bottom edge
+                cap_style = dataclasses.replace(style, alignment=2, margin_v_frac=0.09)
+            elif plan.layout == "split" and style.alignment != 5 and cfg.caption_y is None:  # your chosen position wins
                 cap_style = dataclasses.replace(style, alignment=5, margin_v_frac=0.0)
 
             words = src_words

@@ -21,10 +21,19 @@ const STYLES = [
   ["impact", "Impact"],
 ];
 const FRAMING = [
+  ["smart", "Smart layouts", "Changes layout as people talk: close-up, two stacked, wide shot plus speaker"],
   ["auto", "Auto", "Tracks faces; keeps the whole frame for screen recordings"],
   ["crop", "Face crop", "Always crop to follow the speaker"],
   ["fit", "Fit + blur", "Whole frame over a blurred fill"],
   ["split", "Split speakers", "Several people in a wide shot? Show each in their own panel (up to 5)"],
+];
+export const SMART_LAYOUTS = [
+  ["auto", "Auto mix", "We pick and mix layouts as the conversation moves, so clips never sit on one frame"],
+  ["solo", "Solo", "One speaker fills the frame"],
+  ["duo", "Duo", "Two people stacked, the one talking on top"],
+  ["reaction", "Reaction", "The speaker on top, a listener's reaction below"],
+  ["context", "Context", "The wide shot on top, the speaker below"],
+  ["trio", "Trio", "The wide shot on top, two faces below"],
 ];
 // Clip length presets in seconds. Auto = 15-90s, shorter when a video has little speech.
 const LENGTHS = [
@@ -142,12 +151,15 @@ export default function Uploader({ onCreated, preset = null }) {
   const [model, setModel] = useState("base");
   const [n, setN] = useState(8);
   const [customN, setCustomN] = useState(false);
-  const [reframe, setReframe] = useState("auto");
+  const [reframe, setReframe] = useState("smart");
   const [hookTitle, setHookTitle] = useState(true);
   const [progressBar, setProgressBar] = useState(false);
   const [fadeOut, setFadeOut] = useState(true);
   const [denoise, setDenoise] = useState(false);
   const [mirror, setMirror] = useState(false);
+  const [layoutLock, setLayoutLock] = useState("auto");
+  const [borders, setBorders] = useState("none");
+  const [layoutStay, setLayoutStay] = useState(false);
   const [trimSilence, setTrimSilence] = useState(true);
   const [captionLang, setCaptionLang] = useState("");
   const [speechLang, setSpeechLang] = useState(""); // "" = auto-detect spoken language (free, Whisper)
@@ -325,7 +337,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          denoise, mirror, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -628,6 +640,30 @@ export default function Uploader({ onCreated, preset = null }) {
             {FRAMING.map(([id, label, hint]) => (
               <Chip key={id} title={hint} active={reframe === id} onClick={() => setReframe(id)}>{label}</Chip>
             ))}
+            {reframe === "smart" && (
+              <div className="mt-3 w-full space-y-2 rounded-xl border border-line bg-cream-50 p-3">
+                <p className="text-xs font-bold text-ink-500">Layouts</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {SMART_LAYOUTS.map(([id, label, hint]) => (
+                    <Chip key={id} title={hint} active={layoutLock === id} onClick={() => setLayoutLock(id)}>{label}</Chip>
+                  ))}
+                </div>
+                <p className="text-xs text-ink-400">{SMART_LAYOUTS.find(([id]) => id === layoutLock)?.[2]}</p>
+                {layoutLock !== "auto" && (
+                  <label className="flex items-center gap-2 pt-1 text-xs font-semibold text-ink-600">
+                    <input type="checkbox" checked={layoutStay} onChange={(e) => setLayoutStay(e.target.checked)} className="h-4 w-4 accent-[#6C47FF]" />
+                    Stay on this layout
+                    <span className="font-normal text-ink-400">{layoutStay ? "Used wherever it fits." : "Off: we prefer it, and still switch when another layout plays better."}</span>
+                  </label>
+                )}
+                <p className="pt-1 text-xs font-bold text-ink-500">Between panels</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[["none", "Seamless"], ["line", "Thin line"], ["gap", "Gap"]].map(([id, label]) => (
+                    <Chip key={id} active={borders === id} onClick={() => setBorders(id)}>{label}</Chip>
+                  ))}
+                </div>
+              </div>
+            )}
           </Field>
           <Field label="Transcription">
             {[["base", "Flash"], ["small", "Pro"], ["medium", "Max"]].map(([m, label]) => {

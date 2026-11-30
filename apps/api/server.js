@@ -197,6 +197,10 @@ function parseOptions(body, plan) {
     fadeOut: boolOf(b.fadeOut, true),
     denoise: boolOf(b.denoise, false),
     mirror: boolOf(b.mirror, false),
+    // smart framing: which layouts (auto mixes them) and what sits between panels
+    layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",
+    borders: ["none", "line", "gap"].includes(b.borders) ? b.borders : "none",
+    layoutStay: boolOf(b.layoutStay, false),   // false: prefer the layout, still switch for pace
     trimSilence: boolOf(b.trimSilence, true),
     captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
     // Spoken-language for transcription (Whisper): null = auto-detect. Free.
@@ -1012,6 +1016,7 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
     // per-clip mirror (null = follow the project) and text added on top
     mirror: typeof edits.mirror === "boolean" ? edits.mirror : null, projectMirror: !!p.options?.mirror,
     texts: Array.isArray(edits.texts) ? edits.texts : [],
+    layout: edits.layout || null, projectLayout: p.options?.reframe === "smart" ? (p.options.layoutLock || "auto") : null,
     edited: !!(edits.start || edits.words || edits.sfx || edits.texts?.length || typeof edits.mirror === "boolean"),
   });
 }));
@@ -1051,6 +1056,9 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
     // Mirror: true/false for this clip, null = follow the project (not sent: keep).
     const prev = readJson(file) || {};
     const mirror = b.mirror === undefined ? prev.mirror : (typeof b.mirror === "boolean" ? b.mirror : undefined);
+    // Layout locked on this clip (smart framing); null = follow the project (not sent: keep).
+    const LAYOUT_IDS = ["auto", "solo", "duo", "reaction", "context", "trio"];
+    const layout = b.layout === undefined ? prev.layout : (LAYOUT_IDS.includes(b.layout) ? b.layout : undefined);
     // Text on the clip: up to 10 lines, source-time ranges inside the video (not sent: keep).
     let texts = b.texts === undefined ? prev.texts : undefined;
     if (Array.isArray(b.texts)) {
@@ -1064,7 +1072,7 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
     }
     fs.writeFileSync(file, JSON.stringify({
       start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words, ...(sfx ? { sfx } : {}),
-      ...(typeof mirror === "boolean" ? { mirror } : {}), ...(texts?.length ? { texts } : {}),
+      ...(typeof mirror === "boolean" ? { mirror } : {}), ...(texts?.length ? { texts } : {}), ...(layout ? { layout } : {}),
     }));
   }
   const bounds = clipBounds(dir, clipId);

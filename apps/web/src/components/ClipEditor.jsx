@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
+import { SMART_LAYOUTS } from "./Uploader.jsx";
 import { RefreshIcon, Spinner } from "./Icons.jsx";
 
 // Trim a clip against the original video and fix caption words, then
@@ -39,6 +40,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
   const [sounds, setSounds] = useState([]);
   const [soundsDirty, setSoundsDirty] = useState(false);
   const [mirror, setMirror] = useState(null);       // null = follow the project
+  const [layout, setLayout] = useState(null);       // smart layout locked on this clip; null = project
   const [texts, setTexts] = useState([]);           // text on the clip, source time
   const [extraDirty, setExtraDirty] = useState(false);
   const [soundsAuto, setSoundsAuto] = useState(false); // "back to automatic" chosen
@@ -54,7 +56,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       .then((d) => {
         setData(d); setStart(d.start); setEnd(d.end); setOver(d.overrides || {});
         setSounds(d.sounds || []); setSoundsDirty(false); setSoundsAuto(false);
-        setMirror(d.mirror ?? null); setTexts(d.texts || []); setExtraDirty(false);
+        setMirror(d.mirror ?? null); setLayout(d.layout ?? null); setTexts(d.texts || []); setExtraDirty(false);
       })
       .catch((e) => setError(e.message));
   }, [projectId, clip.id]);
@@ -110,7 +112,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       await api.editClip(projectId, clip.id, reset ? { reset: true } : {
         start, end, words: over,
         ...(soundsDirty ? { sounds: soundsAuto ? null : sounds } : {}),
-        ...(extraDirty ? { mirror, texts } : {}),
+        ...(extraDirty ? { mirror, texts, layout: layout ?? null } : {}),
       });
       onSaved?.();
     } catch (e) {
@@ -199,6 +201,18 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
           {[[null, `Project (${data.projectMirror ? "on" : "off"})`], [true, "On"], [false, "Off"]].map(([v, label]) => (
             <button key={String(v)} type="button" onClick={() => { setMirror(v); setExtraDirty(true); }}
               className={`chip px-3 py-1 text-xs ${mirror === v ? "chip-on" : "chip-off"}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Layout */}
+      <div className="rounded-xl border border-line bg-cream-50 px-3 py-2.5">
+        <p className="text-sm font-bold text-ink">Layout for this clip</p>
+        <p className="text-xs text-ink-400">Smart layouts change the frame as people talk. Lock one, or let us mix them.</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {[[null, data.projectLayout ? "Project" : "Project framing"], ...SMART_LAYOUTS.map(([id, label]) => [id, label])].map(([v, label]) => (
+            <button key={String(v)} type="button" onClick={() => { setLayout(v); setExtraDirty(true); }}
+              className={`chip px-3 py-1 text-xs ${layout === v ? "chip-on" : "chip-off"}`}>{label}</button>
           ))}
         </div>
       </div>

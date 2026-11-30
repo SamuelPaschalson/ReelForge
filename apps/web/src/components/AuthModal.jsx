@@ -44,23 +44,28 @@ export default function AuthModal() {
   const here = window.location.hash.replace(/^#/, "") || "/projects";
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center bg-night/70 p-4 backdrop-blur-sm" onClick={() => closeGate(null)}>
-      <div className="relative w-full max-w-md animate-pop-in overflow-hidden rounded-[1.6rem] bg-paper shadow-lift" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <div className="relative overflow-hidden bg-night px-7 pb-6 pt-7 text-cream-50">
-          <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,45,122,0.35),transparent)]" />
-          <button onClick={() => closeGate(null)} aria-label="Close" className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-cream-100/70 hover:bg-white/10 hover:text-white">
-            <XIcon width="16" height="16" />
-          </button>
-          <img src="/brand/logo-light.png" alt="RinDrow" className="h-7 w-auto" />
-          <h2 className="relative mt-5 font-display text-2xl font-bold leading-snug">{reason}</h2>
-          <ul className="relative mt-4 space-y-1.5 text-sm text-cream-100/75">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-night/70 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => closeGate(null)}>
+      <div className="relative grid max-h-[100dvh] w-full animate-pop-in overflow-y-auto rounded-t-[1.6rem] bg-paper shadow-lift sm:max-h-[92vh] sm:max-w-md sm:rounded-[1.6rem] md:max-w-4xl md:grid-cols-[1.05fr_1fr] md:overflow-hidden" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <button onClick={() => closeGate(null)} aria-label="Close" className="absolute right-4 top-4 z-20 grid h-9 w-9 place-items-center rounded-full bg-black/30 text-white backdrop-blur hover:bg-black/50 md:bg-cream-100 md:text-ink-500 md:hover:bg-cream-200 md:hover:text-ink">
+          <XIcon width="16" height="16" />
+        </button>
+
+        {/* Image side: a studio photo under a dark overlay, with the pitch on top */}
+        <div className="relative isolate flex min-h-[220px] flex-col justify-end overflow-hidden bg-night px-6 pb-6 pt-16 text-cream-50 sm:px-7 md:min-h-[600px] md:px-9 md:pb-9">
+          <img src="/brand/auth-studio.jpg" alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-[50%_20%]" />
+          <div className="absolute inset-0 -z-10 bg-gradient-to-t from-night via-night/80 to-night/20 md:via-night/70 md:to-night/10" />
+          <img src="/brand/logo-light.png" alt="RinDrow" className="absolute left-6 top-6 h-7 w-auto sm:left-7 md:left-9 md:top-9" />
+          <h2 className="font-display text-xl font-bold leading-snug sm:text-2xl md:text-[1.75rem]">{reason}</h2>
+          <ul className="mt-4 hidden space-y-1.5 text-sm text-cream-100/85 sm:block">
             {["Free forever plan, no card needed", "Your projects and clips come with you", "Download, publish and schedule everywhere"].map((t) => (
               <li key={t} className="flex items-center gap-2"><CheckIcon width="14" height="14" className="text-honey" /> {t}</li>
             ))}
           </ul>
         </div>
 
-        <div className="px-7 pb-7 pt-6">
+        {/* Form side */}
+        <div className="flex flex-col justify-center px-6 pb-8 pt-6 sm:px-7 md:px-10 md:py-10">
+          <p className="mb-5 hidden font-display text-2xl font-bold text-ink md:block">{mode === "signup" ? "Create your account" : "Welcome back"}</p>
           {google && (
             <>
               <a href={`/api/auth/google?next=${encodeURIComponent(here)}`}

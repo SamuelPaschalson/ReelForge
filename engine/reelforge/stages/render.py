@@ -178,6 +178,33 @@ def build_filtergraph(
             parts.append(f"[trk]{split_label}overlay=0:0:enable='{enable_expr(plan.split_ranges)}'[base]")
         else:
             parts.append(f"{split_label}null[base]")
+    elif plan.layout == "smart" and plan.segments and plan.crop_keyframes:
+        # The tracked crop everywhere; each segment's panel canvas on top during its range.
+        segs = plan.segments
+        n = 1 + sum(len(sg.panels) for sg in segs)
+        labels = [f"[sm{i}]" for i in range(n)]
+        parts.append(f"[0:v]split={n}{''.join(labels)}")
+        parts.append(f"{labels[0]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[smb]")
+        cur, k = "[smb]", 1
+        bg = BACKGROUND if plan.border == "gap" else "black"
+        line = max(2, H // 400) // 2 * 2
+        for si, sg in enumerate(segs):
+            parts.append(f"color=c={bg}:s={W}x{H}:r=30:d={dur:.3f}[sc{si}x0]")
+            canvas = f"[sc{si}x0]"
+            for pi, p in enumerate(sg.panels):
+                parts.append(f"{labels[k]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,setsar=1[sp{si}x{pi}]")
+                k += 1
+                parts.append(f"{canvas}[sp{si}x{pi}]overlay={p.dx}:{p.dy}:shortest=1[sc{si}x{pi + 1}]")
+                canvas = f"[sc{si}x{pi + 1}]"
+            if plan.border == "line":
+                seams = sorted({p.dy for p in sg.panels if p.dy > 0})
+                if seams:
+                    boxes = ",".join(f"drawbox=x=0:y={y - line // 2}:w={W}:h={line}:color={DIVIDER}:t=fill" for y in seams)
+                    parts.append(f"{canvas}{boxes}[sl{si}]")
+                    canvas = f"[sl{si}]"
+            parts.append(f"{cur}{canvas}overlay=0:0:enable='between(t,{sg.start:.3f},{sg.end:.3f})'[smo{si}]")
+            cur = f"[smo{si}]"
+        parts.append(f"{cur}null[base]")
     else:
         if not plan.crop_keyframes:
             raise RuntimeError("EditPlan has no crop keyframes. Run reframe first.")

@@ -77,7 +77,10 @@ class Config:
     # --- render ---
     aspect: str = "9:16"
     caption_style_id: str = "bold_center"
-    reframe_mode: str = "auto"            # auto|crop|fit|split
+    reframe_mode: str = "auto"            # auto|crop|fit|split|smart
+    layout_lock: str = "auto"             # smart: auto (mix) | solo | duo | reaction | context | trio
+    borders: str = "none"                 # smart: none | line | gap
+    layout_strict: bool = False           # smart: True = stay on the chosen layout; False = prefer it, still switch
     normalize_audio: bool = True
     hook_title: bool = True               # title card over the opening seconds
     progress_bar: bool = False
@@ -169,8 +172,8 @@ class Config:
             raise ValueError("part length must be between 10 seconds and 3 hours")
         if self.target_clips < 1:
             raise ValueError("target_clips must be >= 1")
-        if self.reframe_mode not in {"auto", "crop", "fit", "split"}:
-            raise ValueError(f"reframe_mode must be auto|crop|fit|split, got {self.reframe_mode!r}")
+        if self.reframe_mode not in {"auto", "crop", "fit", "split", "smart"}:
+            raise ValueError(f"reframe_mode must be auto|crop|fit|split|smart, got {self.reframe_mode!r}")
 
     @property
     def llm_enabled(self) -> bool:

@@ -70,6 +70,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push("--caption-y", o.captionY != null ? String(o.captionY) : "-1");
   args.push("--caption-anim", o.captionAnimation || "style");
   args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
+  args.push("--layout", o.layoutLock || "auto", "--borders", o.borders || "none", o.layoutStay ? "--layout-stay" : "--layout-mix");
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
   args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");
   args.push(o.fadeOut === false ? "--no-fade" : "--fade");

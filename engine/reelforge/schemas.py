@@ -130,6 +130,15 @@ class Panel(BaseModel):
     dh: int
 
 
+class Segment(BaseModel):
+    """A stretch of a smart-layout clip with its own panels (clip-local seconds)."""
+
+    start: float
+    end: float
+    layout: str
+    panels: list[Panel] = Field(default_factory=list)
+
+
 class AudioPlan(BaseModel):
     normalize_lufs: Optional[float] = -14.0
     denoise: bool = False
@@ -210,10 +219,13 @@ class EditPlan(BaseModel):
     # audio = audio-only source: branded background + captions (audiogram)
     # split = two or three speakers stacked (panels), during split_ranges;
     #         the tracked crop (crop_keyframes) covers the rest of the clip
-    layout: Literal["crop", "fit", "audio", "split"] = "crop"
+    layout: Literal["crop", "fit", "audio", "split", "smart"] = "crop"
     crop_keyframes: list[CropKeyframe] = Field(default_factory=list)
     panels: list[Panel] = Field(default_factory=list)
     split_ranges: list[tuple[float, float]] = Field(default_factory=list)  # clip-local seconds
+    # smart = the layout changes per segment (solo stretches show the tracked crop)
+    segments: list[Segment] = Field(default_factory=list)
+    border: str = "none"   # none | line | gap, between stacked panels
     caption_style_id: str = "bold_center"
     strip_metadata: bool = True   # drop the source's metadata (device, location, dates, tags)
     audio: AudioPlan = Field(default_factory=AudioPlan)
