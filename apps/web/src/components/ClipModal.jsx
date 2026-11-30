@@ -211,7 +211,7 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
     const tags = hashtags.split(/[\s,]+/).filter(Boolean).map((h) => (h.startsWith("#") ? h : `#${h}`));
     const keywords = ytTags.split(/[,\n]+/).map((s) => s.replace(/^#/, "").trim()).filter(Boolean).slice(0, 20);
     try {
-      await api.publish({
+      const created = await api.publish({
         projectId,
         clipId: clip.id,
         targets: sendable.map((a) => ({
@@ -224,6 +224,21 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
       }, keyRef.current);
       keyRef.current = null;
       setSelected({});
+      // Show the new posts right away from the response (live updates refine
+      // them), and un-hide the status card if it was dismissed before.
+      const fresh = (Array.isArray(created) ? created : created?.jobs || []).filter((j) => j && j.id);
+      if (fresh.length) setJobs((list) => [...fresh, ...list.filter((x) => !fresh.some((f) => f.id === x.id))]);
+      localStorage.removeItem(hideKey);
+      setHiddenAt(0);
+      // Status until done, even when the live stream misses an update.
+      const poll = (n) => setTimeout(() => {
+        api.publishJobs(projectId).then((all) => {
+          const mine = (Array.isArray(all) ? all : all?.jobs || []).filter((j) => j.clipId === clip.id);
+          setJobs(mine);
+          if (n > 0 && mine.some((j) => !["published", "failed", "canceled", "inbox", "scheduled_remote", "scheduled"].includes(j.status))) poll(n - 1);
+        }).catch(() => {});
+      }, 4000);
+      poll(40);
       // Show the result where the eye is: the post status sits at the top.
       requestAnimationFrame(() => postsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (e) {
