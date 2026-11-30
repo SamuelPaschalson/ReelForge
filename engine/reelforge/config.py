@@ -117,6 +117,8 @@ class Config:
     llm_top_k: int = 36                   # diverse candidates sent for scoring
     anthropic_api_key: str | None = None
     gemini_api_key: str | None = None
+    llm_fallback: str | None = None        # other provider to switch to if the first fails
+    llm_fallback_model: str | None = None
     heuristic_weight: float = 0.4
     llm_weight: float = 0.6
     instruction: str | None = None        # prompt-driven mode: "find the funny bits"
@@ -153,6 +155,8 @@ class Config:
             llm_top_k=_env_int("REELFORGE_LLM_TOP_K", 36),
             anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY") or None,
             gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
+            llm_fallback=(os.environ.get("REELFORGE_LLM_FALLBACK") or "").lower() or None,
+            llm_fallback_model=os.environ.get("REELFORGE_LLM_FALLBACK_MODEL") or None,
             heuristic_weight=_env_float("REELFORGE_HEURISTIC_WEIGHT", 0.4),
             llm_weight=_env_float("REELFORGE_LLM_WEIGHT", 0.6),
         )
@@ -177,9 +181,12 @@ class Config:
 
     @property
     def llm_enabled(self) -> bool:
-        """True when the selected provider has a usable API key."""
-        if self.llm_provider == "claude":
+        """True when the selected provider, or its backup, has a usable API key."""
+        return self.has_key(self.llm_provider) or (bool(self.llm_fallback) and self.has_key(self.llm_fallback))
+
+    def has_key(self, provider: str | None) -> bool:
+        if provider == "claude":
             return bool(self.anthropic_api_key)
-        if self.llm_provider == "gemini":
+        if provider == "gemini":
             return bool(self.gemini_api_key)
         return False

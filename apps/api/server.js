@@ -27,7 +27,7 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
-import { aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
+import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
 const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
@@ -302,7 +302,7 @@ async function requireLlmForCaptions(options, req) {
   if (!options.captionLang) return;
   if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
   const ai = await userAiConfig(req.user.id);
-  if (!(ai.keys[ai.preferred] || ai.adminKeys[ai.preferred])) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
+  if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
 }
 
 const isUserId = (u) => !!u?.id;
@@ -882,7 +882,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const lang = req.body?.lang;
   if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
   const ai = await userAiConfig(req.user?.id);
-  if (!(ai.keys[ai.preferred] || ai.adminKeys[ai.preferred])) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
+  if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
   const clipId = req.body?.clipId;
   const want = clipId && CLIP_ID_RE.test(clipId) ? path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.${lang}.srt`) : null;
@@ -1462,7 +1462,7 @@ app.get("/api/admin/users", adminOnly, wrap(async (req, res) => {
 app.patch("/api/admin/users/:id", adminOnly, wrap(async (req, res) => {
   const target = await qOne(`SELECT * FROM users WHERE id = ?`, [req.params.id]);
   if (!target) throw new HttpError(404, "User not found.");
-  const { plan, status, role, credits } = req.body || {};
+  const { plan, status, role, credits, desktopCredits, addCredits, addDesktopCredits } = req.body || {};
   const sets = [];
   const args = [];
   if (plan !== undefined) {
@@ -1486,6 +1486,18 @@ app.patch("/api/admin/users/:id", adminOnly, wrap(async (req, res) => {
     const n = parseInt(credits, 10);
     if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new HttpError(400, "Credits must be a positive number.");
     sets.push("credits = ?"); args.push(n);
+  }
+  if (desktopCredits !== undefined) {
+    const n = parseInt(desktopCredits, 10);
+    if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new HttpError(400, "Credits must be a positive number.");
+    sets.push("desktop_credits = ?"); args.push(n);
+  }
+  // Top-ups add to what the user already has (never below zero, capped).
+  for (const [value, col] of [[addCredits, "credits"], [addDesktopCredits, "desktop_credits"]]) {
+    if (value === undefined) continue;
+    const n = parseInt(value, 10);
+    if (!Number.isFinite(n) || n === 0 || Math.abs(n) > 1_000_000) throw new HttpError(400, "Enter an amount between 1 and 1,000,000.");
+    sets.push(`${col} = LEAST(10000000, GREATEST(0, COALESCE(${col}, 0) + ?))`); args.push(n);
   }
   if (!sets.length) throw new HttpError(400, "Nothing to change.");
   await q(`UPDATE users SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, [...args, Date.now(), target.id]);

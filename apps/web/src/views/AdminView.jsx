@@ -5,7 +5,7 @@ import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
 import AdminAnalytics from "./AdminAnalytics.jsx";
 import AdminWaitlist from "./AdminWaitlist.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
-import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner } from "../components/Icons.jsx";
+import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon } from "../components/Icons.jsx";
 
 const PLAN_OPTIONS = [["free", "Free"], ["creator", "Creator"], ["pro", "Pro"]];
 const ROLE_OPTIONS = [["user", "Member"], ["staff", "Staff"], ["superadmin", "Super admin"]];
@@ -84,8 +84,85 @@ function Select({ value, options, onChange, disabled }) {
   );
 }
 
+const PRESETS = [100, 500, 1000, 2000];
+
+// Top up (or set) a user's web or desktop credit balance.
+function CreditsDialog({ u, onClose, onSave }) {
+  const [balance, setBalance] = useState("web");
+  const [mode, setMode] = useState("add");
+  const [amount, setAmount] = useState("500");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const current = balance === "web" ? Number(u.credits) : Number(u.desktopCredits ?? 0);
+  const n = parseInt(amount, 10);
+  const valid = Number.isFinite(n) && (mode === "add" ? n > 0 && n <= 1_000_000 : n >= 0 && n <= 10_000_000);
+  const after = valid ? (mode === "add" ? current + n : n) : current;
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  async function submit(e) {
+    e.preventDefault();
+    if (!valid) return;
+    const key = mode === "add" ? (balance === "web" ? "addCredits" : "addDesktopCredits") : (balance === "web" ? "credits" : "desktopCredits");
+    setBusy(true);
+    setErr(null);
+    const failed = await onSave({ [key]: n });
+    if (failed) { setErr(failed); setBusy(false); }
+  }
+  const seg = (on) => `flex-1 rounded-full px-3 py-2 text-sm font-semibold transition-colors ${on ? "bg-paper text-ink shadow-sm" : "text-ink-500 hover:text-ink"}`;
+  return (
+    <div className="fixed inset-0 z-[90] grid place-items-end bg-night/50 backdrop-blur-sm sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby={`cr-${u.id}`} onClick={onClose}>
+      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-t-[1.5rem] bg-paper p-6 text-left shadow-lift sm:rounded-[1.5rem]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id={`cr-${u.id}`} className="font-display text-xl font-bold">Credits for {u.name}</h2>
+            <p className="truncate text-sm text-ink-400">{u.email}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-400 hover:bg-cream-100 hover:text-ink"><XIcon width="15" height="15" /></button>
+        </div>
+
+        <p className="label mt-5">Balance</p>
+        <div className="flex gap-1 rounded-full bg-cream-100 p-1">
+          <button type="button" className={seg(balance === "web")} onClick={() => { setBalance("web"); if (mode === "set") setAmount(String(u.credits)); }}>Web · {Number(u.credits).toLocaleString()}</button>
+          <button type="button" className={seg(balance === "desktop")} onClick={() => { setBalance("desktop"); if (mode === "set") setAmount(String(u.desktopCredits ?? 0)); }}>Desktop · {Number(u.desktopCredits ?? 0).toLocaleString()}</button>
+        </div>
+
+        <p className="label mt-4">Action</p>
+        <div className="flex gap-1 rounded-full bg-cream-100 p-1">
+          <button type="button" className={seg(mode === "add")} onClick={() => { setMode("add"); setAmount("500"); }}>Add credits</button>
+          <button type="button" className={seg(mode === "set")} onClick={() => { setMode("set"); setAmount(String(current)); }}>Set exact balance</button>
+        </div>
+
+        <label className="label mt-4" htmlFor={`cr-amt-${u.id}`}>{mode === "add" ? "Amount to add" : "New balance"}</label>
+        <input id={`cr-amt-${u.id}`} type="number" inputMode="numeric" min={mode === "add" ? 1 : 0} autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} className="input py-3 tabular-nums" />
+        {mode === "add" && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {PRESETS.map((p) => (
+              <button key={p} type="button" onClick={() => setAmount(String(p))}
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${String(p) === amount ? "border-clay bg-clay-100 text-clay-600" : "border-line text-ink-600 hover:border-clay/40"}`}>+{p.toLocaleString()}</button>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-5 flex items-center justify-between rounded-xl bg-cream-50 px-4 py-3 text-sm">
+          <span className="text-ink-500">{balance === "web" ? "Web" : "Desktop"} balance after</span>
+          <span className="tabular-nums"><span className="text-ink-400">{current.toLocaleString()} → </span><b className="text-ink">{after.toLocaleString()}</b></span>
+        </div>
+        {err && <p className="mt-3 text-sm text-magenta">{err}</p>}
+        <div className="mt-5 flex gap-2">
+          <button type="button" onClick={onClose} className="btn-ghost flex-1 justify-center">Cancel</button>
+          <button className="btn-primary flex-1" disabled={busy || !valid}>{busy && <Spinner width="16" height="16" />}{mode === "add" ? (valid ? `Add ${n.toLocaleString()} credits` : "Add credits") : "Save balance"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function UserRow({ u, me, onChange }) {
   const [busy, setBusy] = useState(false);
+  const [topUp, setTopUp] = useState(false);
   const [err, setErr] = useState(null);
   const self = u.id === me.id;
   const patch = async (p) => {
@@ -94,8 +171,10 @@ function UserRow({ u, me, onChange }) {
     try {
       const { user } = await authApi.admin.updateUser(u.id, p);
       onChange({ ...u, ...user });
+      return null;
     } catch (e) {
       setErr(e.message);
+      return e.message;
     } finally {
       setBusy(false);
     }
@@ -120,10 +199,17 @@ function UserRow({ u, me, onChange }) {
         <Select value={u.role} options={ROLE_OPTIONS} disabled={busy || self || me.role !== "superadmin"} onChange={(role) => patch({ role })} />
       </td>
       <td className="px-3">
-        <input type="number" min={0} defaultValue={u.credits} disabled={busy} aria-label={`Credits for ${u.email}`}
-          className="input w-24 py-1.5 tabular-nums"
-          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-          onBlur={(e) => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n >= 0 && n !== u.credits) patch({ credits: n }); }} />
+        <div className="flex items-center gap-3">
+          <div className="tabular-nums leading-tight">
+            <p className="font-semibold text-ink">{Number(u.credits).toLocaleString()} <span className="text-xs font-normal text-ink-400">web</span></p>
+            <p className="text-xs text-ink-500">{Number(u.desktopCredits ?? 0).toLocaleString()} desktop</p>
+          </div>
+          <button type="button" disabled={busy} onClick={() => setTopUp(true)} aria-label={`Add credits for ${u.email}`}
+            className="inline-flex items-center gap-1 rounded-full bg-clay-100 px-3 py-1.5 text-xs font-bold text-clay-600 transition-colors hover:bg-clay hover:text-white disabled:opacity-50">
+            <PlusIcon width="13" height="13" /> Add
+          </button>
+        </div>
+        {topUp && <CreditsDialog u={u} onClose={() => setTopUp(false)} onSave={async (p) => { const failed = await patch(p); if (!failed) setTopUp(false); return failed; }} />}
       </td>
       <td className="px-3 tabular-nums text-ink-600">{u.projects}</td>
       <td className="px-3 text-xs text-ink-500">{timeAgo(u.createdAt)}<br />{u.lastLoginAt ? `seen ${timeAgo(u.lastLoginAt)}` : "never logged in"}</td>
@@ -210,8 +296,10 @@ const GROUPS = [
     icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#635BFF] font-display text-lg font-extrabold text-white">S</span>,
     console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted)",
     steps: "Create two recurring prices (Creator, Pro) in Stripe, paste their price IDs, then add the webhook endpoint below and paste its signing secret." },
-  { id: "ai", title: "AI clip ranking", desc: "Claude scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
-    console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console." },
+  { id: "ai", title: "AI: Claude (Anthropic)", desc: "Scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
+    console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console. With both AI keys saved, each one backs up the other: if one fails during a job, RinDrow switches automatically." },
+  { id: "gemini", title: "AI: Gemini (Google)", desc: "Same AI features, powered by Google Gemini.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#1A73E8] text-white"><CpuIcon width="18" height="18" /></span>,
+    console: "https://aistudio.google.com/apikey", steps: "Create an API key in Google AI Studio. Used for users who prefer Gemini, and as the backup when Claude is unavailable." },
 ];
 
 function CopyField({ value }) {
