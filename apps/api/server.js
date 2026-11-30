@@ -8,7 +8,7 @@ import path from "node:path";
 
 import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS, LANGUAGES, isLanguage } from "./src/config.js";
 import { spawn } from "node:child_process";
-import { ENGINE_DIR } from "./src/paths.js";
+import { ENGINE_DIR, REPO_ROOT } from "./src/paths.js";
 import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src/paths.js";
 import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
@@ -34,6 +34,8 @@ const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER
 // Guests can try RinDrow without an account, within limits; signing up
 // keeps their projects and unlocks downloads, publishing and more projects.
 const GUEST_MAX_PROJECTS = Math.max(1, parseInt(process.env.GUEST_MAX_PROJECTS, 10) || 2);
+const GUEST_MAX_UPLOAD_MB = Math.max(50, parseInt(process.env.GUEST_MAX_UPLOAD_MB, 10) || 500);
+const GUEST_MAX_MINUTES = Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30);
 const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 6), 60 * 60_000);
 const app = express();
 // The local desktop API is private to RinDrow's window. A new, random cookie
@@ -550,6 +552,7 @@ mountAuthRoutes(app, {
 // (download, publish, channels) and everything else needs an account.
 const GUEST_OK = [
   /^\/waitlist$/,
+  /^\/downloads\/windows$/,
   /^\/workspace$/,
   /^\/events$/,
   /^\/projects$/,
@@ -718,6 +721,16 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     }
     if (active >= 1) throw new HttpError(429, "Your video is still processing. Wait for it to finish, or create a free account to run more.");
     guestCreateLimit.hit(`guest:${req.ip}`);
+    // Guest trial: try everything that shows the product off, within limits.
+    // Downloading, publishing and the rest need a free account.
+    if (req.file && req.file.size > GUEST_MAX_UPLOAD_MB * 1024 * 1024) {
+      fs.rmSync(req.file.path, { force: true });
+      throw new AuthError(401, `Videos over ${GUEST_MAX_UPLOAD_MB} MB need a free account.`, "auth_required");
+    }
+    Object.assign(options, {
+      model: "base", n: Math.min(options.n || 8, 10), captionLang: null,
+      quality: options.quality === "1080" ? "720" : options.quality, guestLimits: true,
+    });
   } else if (active >= MAX_ACTIVE_PER_USER) {
     throw new HttpError(429, `You already have ${active} video${active === 1 ? "" : "s"} processing. Wait for one to finish.`);
   }
@@ -736,6 +749,11 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   let source;
   if (req.file) {
     source = { kind: "upload", name: req.file.originalname.slice(0, 200), input: req.file.path };
+    // Phones name videos with random ids (EBF6BA8E-..., IMG_1234): show something readable instead.
+    const base = path.basename(req.file.originalname, path.extname(req.file.originalname));
+    if (/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(base) || /^(img|vid|mov|pxl|dsc|video|trim|rpreplay)[_-]?[\w-]*\d{3,}/i.test(base) || /^\d{8,}$/.test(base)) {
+      source.title = `Video from ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+    }
   } else if (body.localPath && process.env.DESKTOP_MODE === "1") {
     const lp = path.resolve(String(body.localPath));
     if (!MEDIA_EXTS.has(path.extname(lp).toLowerCase()) || !fs.existsSync(lp) || !fs.statSync(lp).isFile()) {
@@ -973,6 +991,24 @@ app.get("/api/brand/assets/:id", wrap(async (req, res) => {
   res.set("Cache-Control", "private, max-age=86400");
   res.sendFile(file);
 }));
+
+// ---------------------------------------------------------------- desktop download
+// The Windows installer: DESKTOP_WINDOWS_INSTALLER, else the newest one built
+// in dist-desktop/. Production usually hosts it on a CDN instead
+// (VITE_DESKTOP_WINDOWS_URL), and this route is only a fallback.
+app.get("/api/downloads/windows", (req, res) => {
+  let file = process.env.DESKTOP_WINDOWS_INSTALLER || "";
+  if (!file) {
+    const found = fs.readdirSync(REPO_ROOT)
+      .filter((d) => /^dist-desktop/.test(d))
+      .flatMap((d) => (fs.statSync(path.join(REPO_ROOT, d)).isDirectory() ? fs.readdirSync(path.join(REPO_ROOT, d)).map((f) => path.join(REPO_ROOT, d, f)) : []))
+      .filter((f) => /RinDrow-Setup-[^\/]*\.exe$/i.test(f))
+      .sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs);
+    if (found.length) file = found[0];
+  }
+  if (!file || !fs.existsSync(file)) return res.status(404).json({ error: "The Windows installer isn't available yet." });
+  res.download(file, "RinDrow-Setup.exe");
+});
 
 // ---------------------------------------------------------------- clip editor
 // Trim a clip and fix caption words, then re-render just that clip. Edits are

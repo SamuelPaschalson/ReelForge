@@ -290,6 +290,8 @@ class JobRunner {
         ...process.env,
         PYTHONUNBUFFERED: "1",
         PYTHONIOENCODING: "utf-8",
+        // guest trial: shorter source videos
+        ...(project.options?.guestLimits ? { REELFORGE_MAX_SOURCE_S: String(60 * Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30)) } : {}),
         ...engineAiEnv(ai),
       },
       detached: process.platform !== "win32",

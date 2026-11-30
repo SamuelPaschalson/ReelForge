@@ -313,16 +313,8 @@ export default function Uploader({ onCreated, preset = null }) {
   useEffect(() => { submitRef.current = submit; });
   async function submit() {
     if (!canSubmit) return;
-    // Not signed in? Make them create an account first, then continue with the
-    // exact same upload (file + settings are still in state; the idempotency
-    // key below ties the resumed submit to this one).
-    if (!user) {
-      setError(null);
-      requireAccount("Create a free account to generate your clips. Your video keeps going right after.")
-        .then(() => submitRef.current?.())
-        .catch(() => {});
-      return;
-    }
+    // Guests can generate right away; downloading and publishing ask them to
+    // sign up (their projects move into the new account).
     setBusy(true);
     setError(null);
     setUploadPct(mode === "upload" ? 0 : null);
@@ -774,7 +766,7 @@ export default function Uploader({ onCreated, preset = null }) {
           {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
         </button>
       )}
-      <p className="mt-3 text-center text-xs text-ink-400">Free to start · create a free account to generate your clips, then download and publish</p>
+      <p className="mt-3 text-center text-xs text-ink-400">{user ? "Free to start · download and publish when your clips are ready" : "No sign-up needed to try · create a free account to download and publish"}</p>
       </>)}
     </div>
   );

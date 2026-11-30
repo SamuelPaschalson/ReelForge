@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { DownloadIcon, ArrowRight, XIcon, CheckIcon } from "../Icons.jsx";
 
+// Hosted installer (https), or our own API's download route by default.
 const configuredWindowsUrl = import.meta.env.VITE_DESKTOP_WINDOWS_URL || "";
-const WINDOWS_URL = /^https:\/\//i.test(configuredWindowsUrl) ? configuredWindowsUrl : "";
+const WINDOWS_URL = /^https:\/\//i.test(configuredWindowsUrl) ? configuredWindowsUrl : "/api/downloads/windows";
 
 function WindowsMark() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" className="h-8 w-8 fill-current"><path d="M2 5.2 10.5 4v7.7H2V5.2Zm10-1.5L22 2v9.7H12V3.7ZM2 12.9h8.5v7.7L2 19.4v-6.5Zm10 0h10v9.7l-10-1.4v-8.3Z" /></svg>;
@@ -76,17 +77,17 @@ export default function DesktopDownloads() {
     <section id="desktop" className="wrap scroll-mt-24 py-12 sm:py-20">
       <div className="mx-auto max-w-6xl">
         <div className="max-w-2xl">
-          <p className="kicker">RinDrow desktop</p>
-          <h2 className="h-section mt-4">Keep the heavy video work on your computer.</h2>
-          <p className="mt-4 leading-relaxed text-ink-500">A new Windows desktop app is in development, following our hosted sign-in and server-checked plan design. Your PC will handle the heavy video processing. The public installer will be added after that release is ready.</p>
+          <p className="kicker">RinDrow for desktop</p>
+          <h2 className="h-section mt-4">Your whole studio, one click from your desktop.</h2>
+          <p className="mt-4 leading-relaxed text-ink-500">Clip, caption, add sound and post from a fast desktop app. Sign in with your RinDrow account and your plan, credits, brand kits and channels come with you.</p>
         </div>
         <div className="mt-8 grid gap-4 md:grid-cols-2">
           <article className="flex flex-col justify-between rounded-2xl border border-line bg-paper p-6 sm:p-8">
             <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-4"><span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#e9e7ff] text-[#24204a]"><WindowsMark /></span><div><h3 className="font-display text-xl font-bold">Windows</h3><p className="mt-1 text-sm text-ink-500">Installer · .exe</p></div></div>
-              <span className="rounded-full bg-cream-100 px-3 py-1 text-xs font-bold text-ink-500">In development</span>
+              <div className="flex items-center gap-4"><span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#e9e7ff] text-[#24204a]"><WindowsMark /></span><div><h3 className="font-display text-xl font-bold">Windows</h3><p className="mt-1 text-sm text-ink-500">Windows 10 and 11 · 64-bit</p></div></div>
+              <span className="rounded-full bg-pine-100 px-3 py-1 text-xs font-bold text-pine">Available</span>
             </div>
-            <p className="mt-6 text-sm leading-relaxed text-ink-500">We’re building the release around account sign-in and plan checks on our server, with video processing on your computer.</p>
+            <p className="mt-6 text-sm leading-relaxed text-ink-500">Fast, smooth editing with smart layouts, captions and sound effects, then publish straight to YouTube, TikTok, Instagram and Facebook.</p>
             {WINDOWS_URL ? <a data-analytics="desktop_windows_download" data-analytics-event="download_click" className="btn-primary mt-7 w-full" href={WINDOWS_URL} download onClick={() => setTimeout(() => setGuide(true), 150)}><DownloadIcon width="17" height="17" />Download for Windows</a> : <a data-analytics="desktop_windows_waitlist" className="btn-ghost mt-7 w-full justify-center" href="#waitlist">Get Windows launch updates <ArrowRight width="16" height="16" /></a>}
           </article>
           <article className="flex flex-col justify-between rounded-2xl border border-line bg-paper p-6 sm:p-8">
@@ -94,7 +95,7 @@ export default function DesktopDownloads() {
               <div className="flex items-center gap-4"><span className="grid h-14 w-14 place-items-center rounded-2xl bg-cream-100 text-ink"><AppleMark /></span><div><h3 className="font-display text-xl font-bold">macOS</h3><p className="mt-1 text-sm text-ink-500">Apple silicon and Intel</p></div></div>
               <span className="rounded-full bg-cream-100 px-3 py-1 text-xs font-bold text-ink-500">Coming soon</span>
             </div>
-            <p className="mt-6 text-sm leading-relaxed text-ink-500">We’re planning the Mac build after the Windows release and sign-in flow are ready.</p>
+            <p className="mt-6 text-sm leading-relaxed text-ink-500">The Mac app is on its way. Join the list and we'll email you the day it's ready.</p>
             <a data-analytics="desktop_macos_waitlist" className="btn-ghost mt-7 w-full justify-center" href="#waitlist">Get launch updates <ArrowRight width="16" height="16" /></a>
           </article>
         </div>

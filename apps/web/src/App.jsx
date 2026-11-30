@@ -27,6 +27,7 @@ import { refreshAuth, useAuth } from "./auth.js";
 import { useLiveEvents } from "./api.js";
 import { useUsageAnalytics } from "./productAnalytics.js";
 import { navigate } from "./router.js";
+import LaunchWaitlist from "./components/landing/LaunchWaitlist.jsx";
 
 // Tiny hash router: refresh-safe, shareable URLs, no dependency.
 //   #/              landing (public)
@@ -39,7 +40,7 @@ import { navigate } from "./router.js";
 //   #/<ADMIN_PATH>  admin login + portal (secret path from apps/api/.env)
 
 // Public pages also live at real paths (/privacy, /terms) for search engines.
-const PATH_ROUTES = new Set(["/privacy", "/terms"]);
+const PATH_ROUTES = new Set(["/privacy", "/terms", "/waitlist"]);
 const IS_DESKTOP = import.meta.env.VITE_DESKTOP_APP === "1";
 function parseHash() {
   const plain = window.location.pathname.replace(/\.html$/, "").replace(/\/+$/, "");
@@ -204,6 +205,11 @@ export default function App() {
   else if (path === "/desktop-authorize") view = <DesktopAuthorizeView params={params} />;
   else if (path === "/") view = <LandingView onCreated={(id) => navigate(`/p/${id}`)} />;
   else if (path === "/privacy" || path === "/terms") view = <LegalView key={path} doc={path.slice(1)} />;
+  else if (path === "/waitlist") {
+    // shareable link: /waitlist?ref=instagram (or /#/waitlist?ref=...) tags where sign-ups came from
+    const ref = (params.get("ref") || new URLSearchParams(window.location.search).get("ref") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    view = <LaunchWaitlist page source={ref ? `link_${ref}` : "link"} />;
+  }
   else if (gate.checking || (gate.isAdminEntrance && loading)) {
     view = <div className="grid place-items-center py-40 text-clay"><Spinner width="30" height="30" /></div>;
   } else if (gate.isAdminEntrance) {

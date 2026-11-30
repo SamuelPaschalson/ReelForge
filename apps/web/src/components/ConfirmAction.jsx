@@ -31,8 +31,9 @@ export default function ConfirmAction({
       </button>
       {open && (
         <span role="dialog" aria-label={title} onClick={stop}
-          className={`absolute top-[calc(100%+10px)] z-50 w-72 origin-top animate-pop-in rounded-2xl border border-line bg-white p-4 text-left shadow-[0_24px_60px_-20px_rgba(15,11,30,0.45)] ${align === "right" ? "right-0" : "left-0"}`}>
-          <span className={`absolute -top-[7px] h-3 w-3 rotate-45 border-l border-t border-line bg-white ${align === "right" ? "right-5" : "left-5"}`} />
+          // phones: a sheet along the bottom of the screen (a popover would run off the edge)
+          className={`fixed inset-x-3 bottom-3 z-[80] animate-pop-in rounded-2xl border border-line bg-white p-4 text-left shadow-[0_24px_60px_-20px_rgba(15,11,30,0.45)] sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-[calc(100%+10px)] sm:z-50 sm:w-72 sm:origin-top ${align === "right" ? "sm:right-0" : "sm:left-0"}`}>
+          <span className={`absolute -top-[7px] hidden h-3 w-3 rotate-45 border-l border-t border-line bg-white sm:block ${align === "right" ? "right-5" : "left-5"}`} />
           <span className="flex items-start gap-3">
             <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${danger ? "bg-magenta-100 text-magenta" : "bg-clay-100 text-clay"}`}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

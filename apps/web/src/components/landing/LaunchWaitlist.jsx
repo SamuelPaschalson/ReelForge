@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ArrowRight, CheckIcon } from "../Icons.jsx";
 import { refreshAuth } from "../../auth.js";
-import creatorPoster from "../../../images/campaign/RinDrow Creator Studio Poster.png";
 
-export default function LaunchWaitlist() {
+// `source` tags where a sign-up came from: "landing", or ?ref=... on the shared /waitlist link.
+export default function LaunchWaitlist({ source = "landing", page = false }) {
   const [form, setForm] = useState({ email: "", name: "", consent: false, website: "" });
   const [state, setState] = useState({ busy: false, error: "", success: "" });
 
@@ -13,7 +13,7 @@ export default function LaunchWaitlist() {
     try {
       const res = await fetch("/api/waitlist", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, source: "landing" }),
+        body: JSON.stringify({ ...form, source }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't join the list. Please try again.");
@@ -26,7 +26,7 @@ export default function LaunchWaitlist() {
   }
 
   return (
-    <section id="waitlist" className="wrap scroll-mt-24 py-20 sm:py-28">
+    <section id="waitlist" className={`wrap scroll-mt-24 ${page ? "py-8 sm:py-14" : "py-20 sm:py-28"}`}>
       <div className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-[1.5rem] border border-line bg-paper shadow-soft lg:grid-cols-[1fr_0.9fr]">
         <div className="p-6 sm:p-8 lg:p-10 2xl:p-12">
           <p className="kicker">Launch list</p>
@@ -51,7 +51,7 @@ export default function LaunchWaitlist() {
           <p className="mt-3 text-xs text-ink-400">No password or payment details. Your email is stored securely in the RinDrow database.</p>
         </div>
         <div className="relative isolate flex min-h-[390px] flex-col justify-between overflow-hidden p-6 text-cream-50 sm:p-8 lg:min-h-full lg:p-10 2xl:p-12">
-          <img src={creatorPoster} alt="RinDrow Creator Studio" className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />
+          <img src="/brand/waitlist-studio.jpg" alt="RinDrow Creator Studio" className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-night/75" />
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-night/70 via-night/30 to-night/55" />
           <div>

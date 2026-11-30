@@ -88,10 +88,8 @@ function AccountCard({ user, onNavigate }) {
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-cream-200">
           <div className={`h-full rounded-full ${low ? "bg-magenta" : "bg-ink"}`} style={{ width: `${pct}%` }} />
         </div>
-        {(low || user.plan === "free") && (
-          <a href="#/billing" onClick={onNavigate} className="mt-2 inline-block text-xs font-bold text-clay-600 hover:underline">
-            {low ? "Top up credits" : "Upgrade for more credits"}
-          </a>
+        {low && user.plan !== "free" && (
+          <a href="#/billing" onClick={onNavigate} className="mt-2 inline-block text-xs font-bold text-clay-600 hover:underline">Top up credits</a>
         )}
       </div>
     </div>
@@ -102,7 +100,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
   const isActive = (to) => path === to || (to === "/projects" && /^\/p\//.test(path));
   const adminPath = workspace?.adminPath || "admin";
   return (
-    <div className={`flex h-full flex-col gap-1 py-5 ${compact ? "px-3" : "px-4"}`}>
+    <div className={`flex h-full flex-col gap-1 overflow-y-auto overscroll-contain py-5 [&>*]:shrink-0 ${compact ? "px-3" : "px-4"}`}>
       <div className={`flex items-center pb-4 ${compact ? "flex-col gap-3" : "justify-between px-1.5"}`}>
         {compact ? (
           <button type="button" onClick={() => navigate("/projects")} aria-label="RinDrow home" className="grid h-10 w-10 place-items-center">
@@ -155,13 +153,13 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
       <div className="flex-1" />
 
       {user.plan === "free" && !compact && (
-        <a href="#/billing" onClick={onNavigate}
-          className="mb-3 block overflow-hidden rounded-2xl bg-night p-4 text-cream-50 shadow-lift transition hover:brightness-110">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-honey">
+        <div className="mb-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-3.5">
+          <p className="text-sm font-bold text-ink">Go further with Creator</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-500">More credits, sharper captions{workspace?.freeWatermark ? ", no watermark" : ""} and longer videos.</p>
+          <a href="#/billing" onClick={onNavigate} className="btn-primary mt-3 w-full py-2 text-xs">
             <ArrowUpIcon width="13" height="13" /> Upgrade
-          </p>
-          <p className="mt-1.5 text-sm font-semibold leading-snug">Unlock more models{workspace?.freeWatermark ? ", longer videos and no watermark." : " and longer videos."}</p>
-        </a>
+          </a>
+        </div>
       )}
 
       {compact ? (
