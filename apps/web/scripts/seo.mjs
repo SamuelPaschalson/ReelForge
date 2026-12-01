@@ -29,7 +29,8 @@ const ORG = {
 };
 const APP = {
   "@type": "SoftwareApplication", "@id": `${SITE}/#app`, name: "RinDrow", url: `${SITE}/`,
-  applicationCategory: "MultimediaApplication", operatingSystem: "Web",
+  applicationCategory: "MultimediaApplication", operatingSystem: "Web, Windows",
+  keywords: "AI video clipper, long video to shorts, auto captions, face tracking, video splitter, multi-platform publishing",
   description: HOME.description, publisher: { "@id": `${SITE}/#org` }, image: OG_IMAGE,
   offers: PLANS.map((p) => ({
     "@type": "Offer", name: p.name, price: p.price, priceCurrency: "USD", url: `${SITE}/pricing`,
