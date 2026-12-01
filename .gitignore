@@ -13,7 +13,10 @@ dist/
 
 # API runtime data (uploads + rendered projects)
 /data/
-/engine/models/
+# Ignore the engine models dir, but commit the face-detection ONNX models so
+# `git pull` delivers them to the server (they're small: ~2.5-17 MB each).
+/engine/models/*
+!/engine/models/*.onnx
 
 # Engine outputs & models
 out/

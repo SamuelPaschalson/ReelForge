@@ -97,9 +97,49 @@ def find_yunet_model() -> str | None:
     return None
 
 
-def make_detector(cv2):
-    """Return (kind, detector) or (None, None). YuNet is preferred, it is far
-    more accurate than Haar on profile/tilted faces and low light."""
+# Face detector tiers matched to the speech-model tiers (SCRFD is stronger than
+# YuNet, and ships in three sizes). "auto" picks one from the Whisper model.
+_FACE_TIER = {
+    "tiny": "scrfd_500m", "tiny.en": "scrfd_500m", "base": "scrfd_500m", "base.en": "scrfd_500m",
+    "small": "scrfd_2.5g", "small.en": "scrfd_2.5g", "medium": "scrfd_2.5g", "medium.en": "scrfd_2.5g",
+    "large-v3": "scrfd_10g", "large-v3-turbo": "scrfd_10g", "distil-large-v3.5": "scrfd_10g",
+}
+
+
+def resolve_face_model(face_model: str, whisper_model: str = "") -> str:
+    """'auto' -> an SCRFD tier matched to the speech model; else pass it through."""
+    fm = (face_model or "auto").strip()
+    if fm != "auto":
+        return fm
+    return _FACE_TIER.get(whisper_model, "scrfd_2.5g")
+
+
+def find_scrfd_model(tier: str) -> str | None:
+    """Locate models/<tier>.onnx (env, ./models, engine/models)."""
+    env = os.environ.get("REELFORGE_SCRFD_MODEL")
+    if env and Path(env).exists():
+        return env
+    roots = [Path.cwd() / "models", Path(__file__).resolve().parents[2] / "models"]
+    for root in roots:
+        p = root / f"{tier}.onnx"
+        if p.exists():
+            return str(p)
+    return None
+
+
+def make_detector(cv2, face_model: str = "yunet"):
+    """Return (kind, detector) or (None, None). Prefer SCRFD (stronger, tiered)
+    when a tier is requested and its model is present; otherwise YuNet, then Haar.
+    Any load failure (e.g. out of memory on a small box) falls through."""
+    fm = (face_model or "yunet").strip().lower()
+    if fm.startswith("scrfd"):
+        path = find_scrfd_model(fm)
+        if path:
+            try:
+                from .scrfd import SCRFD
+                return "scrfd", SCRFD(path)
+            except Exception:  # noqa: BLE001 - onnxruntime missing / OOM: fall back to YuNet
+                pass
     if hasattr(cv2, "FaceDetectorYN"):
         model = find_yunet_model()
         if model:
@@ -128,6 +168,9 @@ def detect_faces(cv2, kind, detector, frame, scale: float) -> list[Face]:
                 x, y, fw, fh = (float(v) for v in f[:4])
                 faces.append(Face((x + fw / 2) * scale, (y + fh / 2) * scale,
                                   fw * scale, fh * scale, float(f[-1])))
+    elif kind == "scrfd":
+        for cx, cy, fw, fh, sc in detector.detect(frame):  # already centre coords
+            faces.append(Face(cx * scale, cy * scale, fw * scale, fh * scale, float(sc)))
     elif kind == "haar":
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         found = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(36, 36))
@@ -528,6 +571,7 @@ def reframe(
     layout_lock: str = "auto",
     border: str = "none",
     layout_strict: bool = False,
+    face_model: str = "yunet",
 ) -> EditPlan:
     def log(msg: str) -> None:
         if progress:
@@ -556,7 +600,9 @@ def reframe(
 
     import cv2  # local import: only the video path needs OpenCV
 
-    kind, detector = make_detector(cv2)
+    kind, detector = make_detector(cv2, face_model)
+    if kind:
+        log(f"face detector: {kind}{'' if kind != 'scrfd' else ' (' + face_model + ')'}")
     duration = max(0.05, plan.duration)
     times: list[float] = []
     raw: list[tuple[float, float] | None] = []

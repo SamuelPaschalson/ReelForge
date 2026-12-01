@@ -130,7 +130,7 @@ def _wm(image, position, motion, every, opacity, captions, normalize, sfx=None) 
 def run(
     input: str = typer.Argument(..., help="Local media file or video URL"),
     work_dir: Path = typer.Option(Path("out"), "--work-dir", help="Output root"),
-    model: str = typer.Option(None, "--model", help="Whisper model (tiny|base|small|medium|large-v3)"),
+    model: str = typer.Option(None, "--model", help="Whisper model (tiny|base|small|large-v3-turbo|distil-large-v3.5|medium|large-v3)"),
     language: str = typer.Option(None, "--language", help="Force language (else auto-detect)"),
     n: int = typer.Option(None, "--n", help="Target number of clips"),
     min_s: float = typer.Option(None, "--min", help="Min clip length (seconds)"),

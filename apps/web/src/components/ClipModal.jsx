@@ -97,9 +97,15 @@ function Details({ clip, projectId }) {
   };
   return (
     <div className="space-y-4 text-sm">
+      {clip.summary && (
+        <div className="rounded-xl border border-line bg-cream-50 p-3">
+          <p className="label flex items-center gap-1 text-ink-500"><InfoIcon width="12" height="12" /> What this clip is about</p>
+          <p className="text-ink-700">{clip.summary}</p>
+        </div>
+      )}
       {clip.reason && (
         <div className="rounded-xl border border-clay/20 bg-clay-100/60 p-3">
-          <p className="label flex items-center gap-1 text-clay-600"><TargetIcon width="12" height="12" /> Why this could go viral</p>
+          <p className="label flex items-center gap-1 text-clay-600"><TargetIcon width="12" height="12" /> Why the model chose this clip</p>
           <p className="text-ink-700">{clip.reason}</p>
         </div>
       )}

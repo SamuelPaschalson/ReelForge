@@ -50,13 +50,27 @@ def load_model(cfg: Config, log: ProgressFn):
     if key in _MODELS:
         return _MODELS[key]
     kwargs = dict(device=cfg.whisper_device, compute_type=cfg.whisper_compute_type, cpu_threads=cpu_threads())
-    try:
-        model = WhisperModel(cfg.whisper_model, local_files_only=True, **kwargs)  # cached: no network
-    except Exception:  # noqa: BLE001 - not cached yet: download once
-        log(f"downloading speech model '{cfg.whisper_model}' (first run only)...")
-        model = WhisperModel(cfg.whisper_model, **kwargs)
-    _MODELS[key] = model
-    return model
+
+    # Try the requested model, then step down to lighter ones. On a small (2 GB)
+    # VPS the "best" model can exhaust RAM; a lighter transcript beats a failed job.
+    chain = [cfg.whisper_model] + [m for m in ("small", "base", "tiny") if m != cfg.whisper_model]
+    last_err = None
+    for name in chain:
+        try:
+            try:
+                model = WhisperModel(name, local_files_only=True, **kwargs)  # cached: no network
+            except Exception:  # noqa: BLE001 - not cached yet: download once
+                log(f"downloading speech model '{name}' (first run only)...")
+                model = WhisperModel(name, **kwargs)
+        except Exception as e:  # noqa: BLE001 - out of memory / download failure: try a lighter model
+            last_err = e
+            log(f"couldn't load speech model '{name}' ({type(e).__name__}); trying a lighter one")
+            continue
+        if name != cfg.whisper_model:
+            log(f"using '{name}' instead of '{cfg.whisper_model}' (not enough memory for the larger model)")
+        _MODELS[key] = model
+        return model
+    raise last_err if last_err else RuntimeError("no speech model could be loaded")
 
 
 def model_tag(cfg: Config) -> str:
@@ -90,8 +104,12 @@ def tidy_words(words: list[Word]) -> list[Word]:
 
 
 def beam_for(model_name: str) -> int:
-    """Greedy for the fast tiers (big speed-up, tiny accuracy cost); beam search for the best tiers."""
-    return 1 if model_name.split(".")[0] in {"tiny", "base"} else 3
+    """Greedy for the fast/distilled tiers (big speed-up, tiny accuracy cost,
+    which matters most on a small CPU VPS); beam search for the heavier models."""
+    name = model_name.lower()
+    if "turbo" in name or "distil" in name or name.split(".")[0] in {"tiny", "base"}:
+        return 1
+    return 3
 
 
 def transcribe(
