@@ -51,3 +51,6 @@ test1.mp4
 /apps/desktop/build-resources/
 /apps/desktop/brand.json
 /assets/bin/
+/apps/desktop/build-resources-v11
+/apps/desktop/node_modules
+/dist-desktop-v11/

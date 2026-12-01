@@ -3,7 +3,7 @@ import { authApi, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
 import { GoogleG } from "../components/PlatformIcon.jsx";
-import { CheckIcon, Spinner } from "../components/Icons.jsx";
+import { CheckIcon, CpuIcon, ExternalIcon, LockIcon, Spinner } from "../components/Icons.jsx";
 
 function Section({ title, description, children, danger = false }) {
   return (
@@ -37,11 +37,23 @@ function Feedback({ state }) {
   return null;
 }
 
+const AI_PROVIDERS = [
+  { id: "anthropic", name: "Claude", by: "Anthropic", tile: "bg-[#D97757]", field: "anthropicKey",
+    pitch: "Sharp judgement on which moments land, and punchy titles.", prefix: /^sk-ant-/, getKey: "https://console.anthropic.com/settings/keys" },
+  { id: "gemini", name: "Gemini", by: "Google", tile: "bg-[#1A73E8]", field: "geminiKey",
+    pitch: "Fast and low cost, great for long videos and many clips.", prefix: /^AIza/, getKey: "https://aistudio.google.com/apikey" },
+];
+const otherOf = (id) => (id === "anthropic" ? "gemini" : "anthropic");
+const nameOf = (id) => AI_PROVIDERS.find((p) => p.id === id)?.name || id;
+
+// Which kind of key was pasted, so a key in the wrong box can be moved.
+const keyKind = (v) => AI_PROVIDERS.find((p) => p.prefix.test(v.trim()))?.id || null;
+
 function AIKeysSection() {
   const [status, setStatus] = useState(null);
   const [preferred, setPreferred] = useState("anthropic");
-  const [anthropicKey, setAnthropicKey] = useState("");
-  const [geminiKey, setGeminiKey] = useState("");
+  const [drafts, setDrafts] = useState({ anthropic: "", gemini: "" });
+  const [open, setOpen] = useState({});
   const [action, run] = useAction();
   useEffect(() => {
     let alive = true;
@@ -50,44 +62,132 @@ function AIKeysSection() {
     }).catch((e) => { if (alive) run(async () => { throw e; }); });
     return () => { alive = false; };
   }, []);
+
+  const info = (id) => status?.providers?.[id] || {};
+  // A provider is usable if it has a saved key, a RinDrow key, or a key typed now.
+  const usable = (id) => !!(info(id).configured || drafts[id].trim());
+  const willUse = usable(preferred) ? preferred : usable(otherOf(preferred)) ? otherOf(preferred) : null;
+  const backup = willUse && usable(otherOf(willUse)) ? otherOf(willUse) : null;
+  const dirty = preferred !== (status?.preferred || "anthropic") || drafts.anthropic.trim() || drafts.gemini.trim();
+
   const save = () => run(async () => {
     const body = { preferred };
-    if (anthropicKey.trim()) body.anthropicKey = anthropicKey.trim();
-    if (geminiKey.trim()) body.geminiKey = geminiKey.trim();
+    for (const p of AI_PROVIDERS) if (drafts[p.id].trim()) body[p.field] = drafts[p.id].trim();
     const next = await authApi.saveAiKeys(body);
-    setStatus(next); setAnthropicKey(""); setGeminiKey("");
-  }, "AI provider settings saved. Your keys are encrypted.");
-  const remove = (provider) => run(async () => {
-    const next = await authApi.saveAiKeys({ [provider === "anthropic" ? "anthropicKey" : "geminiKey"]: null });
     setStatus(next);
-  }, "Saved key removed.");
-  const providerStatus = (provider) => {
-    const p = status?.providers?.[provider];
-    return p?.personal ? "Your key is saved" : p?.managed ? "RinDrow managed key available" : "No key connected";
+    setDrafts({ anthropic: "", gemini: "" });
+    setOpen({});
+  }, "Saved. Your keys are encrypted.");
+  const remove = (p) => window.confirm(`Remove your saved ${p.name} key?`) && run(async () => {
+    setStatus(await authApi.saveAiKeys({ [p.field]: null }));
+  }, "Key removed.");
+
+  const chip = (id) => {
+    const p = info(id);
+    if (drafts[id].trim()) return ["New key, not saved yet", "border-honey/40 bg-honey/15 text-ink-600"];
+    if (p.personal) return ["Your key", "border-pine/25 bg-pine-100 text-pine"];
+    if (p.managed) return ["Included with RinDrow", "border-clay/25 bg-clay-100 text-clay-600"];
+    return ["No key yet", "border-line bg-cream-100 text-ink-500"];
   };
+
   return (
-    <Section title="AI providers" description="Use your own Anthropic or Gemini API key for AI clip ranking and translated subtitles. RinDrow processing credits still apply, and the AI provider bills its API usage to the key owner. Transcript excerpts or subtitle text are sent to the selected provider when needed.">
-      <div className="grid gap-5 sm:max-w-xl">
-        <div>
-          <label className="label" htmlFor="ai-provider">Preferred AI provider</label>
-          <select id="ai-provider" className="input py-3" value={preferred} onChange={(e) => setPreferred(e.target.value)}>
-            <option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option>
-          </select>
+    <Section title="AI providers" description="Pick the AI that ranks your moments and writes titles, descriptions, hashtags and translated subtitles. RinDrow switches between them automatically, so a busy or failing provider never stops your clips.">
+      <div className="grid gap-4 sm:max-w-2xl">
+        {/* what will actually happen on the next job */}
+        {status && (
+          <div className={`flex items-start gap-3 rounded-2xl px-4 py-3.5 ${willUse ? "bg-pine-100/70" : "bg-honey/15"}`} aria-live="polite">
+            <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${willUse ? "bg-pine" : "bg-honey"}`} />
+            <p className="text-sm leading-relaxed text-ink-600">
+              {willUse ? (
+                <><b className="text-ink">AI is on.</b> Your next video uses <b className="text-ink">{nameOf(willUse)}</b>
+                  {willUse !== preferred && <> (your preferred {nameOf(preferred)} has no key yet)</>}
+                  {backup ? <>, with {nameOf(backup)} as backup.</> : "."}</>
+              ) : (
+                <><b className="text-ink">AI is off.</b> Clips are still found from the transcript and video, but add a key to get AI ranking, titles and translations.</>
+              )}
+            </p>
+          </div>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Preferred AI provider">
+          {AI_PROVIDERS.map((p) => {
+            const on = preferred === p.id;
+            const [label, tone] = chip(p.id);
+            return (
+              <button key={p.id} type="button" role="radio" aria-checked={on} onClick={() => setPreferred(p.id)}
+                className={`relative rounded-2xl border p-4 text-left transition-colors ${on ? "border-clay bg-clay-100/40 ring-1 ring-clay" : "border-line bg-paper hover:border-clay/40"}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className={`grid h-10 w-10 place-items-center rounded-xl text-white ${p.tile}`}><CpuIcon width="19" height="19" /></span>
+                    <div><p className="font-display font-bold leading-tight">{p.name}</p><p className="text-xs text-ink-400">by {p.by}</p></div>
+                  </div>
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 ${on ? "border-clay bg-clay text-white" : "border-line"}`}>{on && <CheckIcon width="11" height="11" />}</span>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-ink-500">{p.pitch}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${tone}`}>{label}</span>
+                  {status?.active === p.id && !dirty && <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] font-bold text-white">In use</span>}
+                  {on && <span className="text-[11px] font-semibold text-clay-600">Preferred</span>}
+                </div>
+              </button>
+            );
+          })}
         </div>
-        <div className="rounded-xl border border-line bg-paper p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Anthropic</h3><span className="text-xs font-semibold text-ink-500">{providerStatus("anthropic")}</span></div>
-          <label className="label mt-3" htmlFor="anthropic-key">API key</label>
-          <input id="anthropic-key" type="password" autoComplete="new-password" className="input py-3" value={anthropicKey} onChange={(e) => setAnthropicKey(e.target.value)} placeholder={status?.providers?.anthropic?.personal ? "Key saved. Enter a new key to replace it." : "Paste your Anthropic API key"} />
-          {status?.providers?.anthropic?.personal && <button className="mt-2 text-xs font-bold text-magenta" type="button" onClick={() => remove("anthropic")} disabled={action.busy}>Remove saved key</button>}
+
+        {/* own keys: optional when RinDrow includes one, so they stay folded away */}
+        <div className="divide-y divide-line rounded-2xl border border-line bg-paper">
+          {AI_PROVIDERS.map((p) => {
+            const i = info(p.id);
+            const expanded = open[p.id] ?? (!i.configured && preferred === p.id);
+            const draft = drafts[p.id];
+            const kind = draft.trim() ? keyKind(draft) : null;
+            const misplaced = kind && kind !== p.id;
+            return (
+              <div key={p.id} className="p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm">
+                    <LockIcon width="13" height="13" className="text-ink-400" />
+                    <span className="font-semibold text-ink">Your own {p.name} key</span>
+                    <span className="text-ink-400">{i.personal ? "· saved" : "· optional"}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-bold">
+                    {i.personal && <button type="button" className="text-magenta hover:underline" onClick={() => remove(p)} disabled={action.busy}>Remove</button>}
+                    <button type="button" className="text-clay-600 hover:underline" onClick={() => setOpen((o) => ({ ...o, [p.id]: !expanded }))} aria-expanded={expanded}>
+                      {expanded ? "Hide" : i.personal ? "Replace key" : "Add key"}
+                    </button>
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="mt-3">
+                    <input type="password" autoComplete="new-password" spellCheck="false" className="input py-3 font-mono text-[13px]" aria-label={`${p.name} API key`}
+                      value={draft} onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
+                      placeholder={i.personal ? "Paste a new key to replace the saved one" : `Paste your ${p.name} API key`} />
+                    {misplaced ? (
+                      <p className="mt-2 text-xs text-ink-600">That looks like a {nameOf(kind)} key.{" "}
+                        <button type="button" className="font-bold text-clay-600 hover:underline"
+                          onClick={() => { setDrafts((d) => ({ ...d, [p.id]: "", [kind]: draft })); setOpen((o) => ({ ...o, [kind]: true })); }}>
+                          Move it to {nameOf(kind)}
+                        </button>
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs text-ink-400">
+                        {i.managed && !i.personal ? "Optional: RinDrow already includes " + p.name + ". Your own key bills usage to your account instead. " : "The provider bills API usage to the key's owner. "}
+                        <a href={p.getKey} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-bold text-clay-600 hover:underline">Get a {p.name} key <ExternalIcon width="11" height="11" /></a>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-        <div className="rounded-xl border border-line bg-paper p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Google Gemini</h3><span className="text-xs font-semibold text-ink-500">{providerStatus("gemini")}</span></div>
-          <label className="label mt-3" htmlFor="gemini-key">API key</label>
-          <input id="gemini-key" type="password" autoComplete="new-password" className="input py-3" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} placeholder={status?.providers?.gemini?.personal ? "Key saved. Enter a new key to replace it." : "Paste your Gemini API key"} />
-          {status?.providers?.gemini?.personal && <button className="mt-2 text-xs font-bold text-magenta" type="button" onClick={() => remove("gemini")} disabled={action.busy}>Remove saved key</button>}
+
+        <p className="text-xs leading-relaxed text-ink-400">Keys are encrypted and only used from our server when an AI feature runs. Short transcript excerpts or subtitle text are sent to the provider in use. Processing credits apply as usual. Never share keys in chat or support messages.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="btn-primary px-5 py-2.5 text-sm" type="button" onClick={save} disabled={action.busy || !dirty}>{action.busy && <Spinner width="16" height="16" />} Save AI settings</button>
+          {dirty && !action.busy && <span className="text-xs text-ink-400">Unsaved changes</span>}
         </div>
-        <p className="text-xs leading-relaxed text-ink-400">Keys are encrypted in RinDrow’s database and sent from the API server to the selected provider only when an AI feature runs. Never share keys in chat or support messages.</p>
-        <div><button className="btn-primary px-5 py-2.5 text-sm" type="button" onClick={save} disabled={action.busy}>{action.busy && <Spinner width="16" height="16" />} Save AI settings</button><Feedback state={action} /></div>
+        <Feedback state={action} />
       </div>
     </Section>
   );

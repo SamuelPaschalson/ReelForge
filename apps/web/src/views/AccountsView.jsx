@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
-import { useAuth } from "../auth.js";
 import PlatformIcon from "../components/PlatformIcon.jsx";
-import { Spinner, TrashIcon, ArrowRight, CheckIcon, LockIcon, ShareIcon } from "../components/Icons.jsx";
+import { Spinner, TrashIcon, ArrowRight, CheckIcon, ClockIcon, ShareIcon } from "../components/Icons.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
 
 const PROVIDER_INFO = {
@@ -11,7 +10,7 @@ const PROVIDER_INFO = {
   meta: { platforms: ["instagram", "facebook"], title: "Instagram & Facebook", blurb: "Reels on Instagram professional accounts and Facebook Pages." },
 };
 
-function ProviderCard({ p, count, isAdmin, adminPath, index }) {
+function ProviderCard({ p, count, index }) {
   const info = PROVIDER_INFO[p.id] || { platforms: [p.id], title: p.label, blurb: "" };
   return (
     <div className="card flex animate-fade-up flex-col p-6 transition hover:shadow-lift" style={{ animationDelay: `${index * 70}ms` }}>
@@ -27,21 +26,18 @@ function ProviderCard({ p, count, isAdmin, adminPath, index }) {
         <a href={api.connectUrl(p.id)} className="btn-primary mt-6 py-3 text-sm">
           {count > 0 ? "Connect another" : "Connect"} <ArrowRight width="16" height="16" />
         </a>
-      ) : isAdmin ? (
-        <a href={`#/${adminPath}?tab=platforms`} className="mt-6 flex items-center justify-center gap-2 rounded-full border border-dashed border-clay/40 bg-clay-100/40 py-3 text-sm font-semibold text-clay-600 transition hover:bg-clay-100">
-          <LockIcon width="14" height="14" /> Set up in Admin
-        </a>
       ) : (
-        <span className="mt-6 flex items-center justify-center gap-2 rounded-full border border-line bg-cream-50 py-3 text-sm font-semibold text-ink-400">
-          Coming soon
-        </span>
+        // Same message for everyone, admins included: platform setup lives only in the admin portal.
+        <div className="mt-6 rounded-2xl border border-line bg-cream-50 px-4 py-3 text-center">
+          <p className="flex items-center justify-center gap-2 text-sm font-semibold text-ink-600"><ClockIcon width="15" height="15" className="text-clay" /> Available shortly</p>
+          <p className="mt-0.5 text-xs text-ink-400">We're finishing this integration. You'll be able to connect here soon.</p>
+        </div>
       )}
     </div>
   );
 }
 
 export default function AccountsView({ params }) {
-  const { isAdmin, workspace } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -84,7 +80,7 @@ export default function AccountsView({ params }) {
       ) : (
         <>
           <div className="grid gap-5 md:grid-cols-3">
-            {data.providers.map((p, i) => <ProviderCard key={p.id} p={p} count={countFor(p.id)} isAdmin={isAdmin} adminPath={workspace?.adminPath || "admin"} index={i} />)}
+            {data.providers.map((p, i) => <ProviderCard key={p.id} p={p} count={countFor(p.id)} index={i} />)}
           </div>
 
           <div className="mt-12 flex items-end justify-between gap-3">

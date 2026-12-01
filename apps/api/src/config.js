@@ -81,7 +81,8 @@ export const config = {
 export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
 export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed", "bold_yellow", "neon", "minimal", "impact"]);
 export const MODELS = new Set(["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "large-v3"]);
-export const REFRAME_MODES = new Set(["auto", "crop", "fit", "split"]);
+export const REFRAME_MODES = new Set(["auto", "crop", "fit", "split", "smart"]);
+export const SMART_LAYOUTS = new Set(["auto", "solo", "duo", "reaction", "context", "trio"]);
 // Subtitle / caption translation targets (mirror of engine/reelforge/translate.py).
 export const LANGUAGES = {
   en: "English", es: "Spanish", fr: "French", de: "German", pt: "Portuguese (Brazil)",

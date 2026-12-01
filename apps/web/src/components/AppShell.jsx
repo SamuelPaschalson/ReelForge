@@ -56,11 +56,12 @@ function NavLink({ to, label, Icon, active, onClick, compact }) {
 }
 
 // Credits included per plan each month (mirrors PLANS in apps/api/src/auth.js).
-const PLAN_CREDITS = { free: 50, creator: 2000, pro: 1000 };
+const PLAN_CREDITS = { free: 50, creator: 1000, pro: 2000 };
 
 function AccountCard({ user, onNavigate }) {
-  const total = PLAN_CREDITS[user.plan] ?? 50;
-  const credits = Number(user.credits) || 0;
+  const desktop = !!window.desktopApi?.isDesktop;
+  const total = desktop ? (user.plan === "creator" ? 6000 : user.plan === "pro" ? 3000 : 150) : (PLAN_CREDITS[user.plan] ?? 50);
+  const credits = Number(desktop ? user.desktopCredits : user.credits) || 0;
   const pct = Math.max(0, Math.min(100, (credits / total) * 100));
   const low = pct < 20;
   return (
@@ -81,16 +82,14 @@ function AccountCard({ user, onNavigate }) {
       </div>
       <div className="mt-3">
         <div className="flex items-baseline justify-between text-xs">
-          <span className="font-semibold text-ink-500">Credits</span>
+          <span className="font-semibold text-ink-500">{desktop ? "Desktop credits" : "Credits"}</span>
           <span className="tabular-nums"><b className="text-ink">{credits.toLocaleString()}</b><span className="text-ink-400"> / {total.toLocaleString()}</span></span>
         </div>
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-cream-200">
           <div className={`h-full rounded-full ${low ? "bg-magenta" : "bg-ink"}`} style={{ width: `${pct}%` }} />
         </div>
-        {(low || user.plan === "free") && (
-          <a href="#/billing" onClick={onNavigate} className="mt-2 inline-block text-xs font-bold text-clay-600 hover:underline">
-            {low ? "Top up credits" : "Upgrade for more credits"}
-          </a>
+        {low && user.plan !== "free" && (
+          <a href="#/billing" onClick={onNavigate} className="mt-2 inline-block text-xs font-bold text-clay-600 hover:underline">Top up credits</a>
         )}
       </div>
     </div>
@@ -101,7 +100,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
   const isActive = (to) => path === to || (to === "/projects" && /^\/p\//.test(path));
   const adminPath = workspace?.adminPath || "admin";
   return (
-    <div className={`flex h-full flex-col gap-1 py-5 ${compact ? "px-3" : "px-4"}`}>
+    <div className={`flex h-full flex-col gap-1 overflow-y-auto overscroll-contain py-5 [&>*]:shrink-0 ${compact ? "px-3" : "px-4"}`}>
       <div className={`flex items-center pb-4 ${compact ? "flex-col gap-3" : "justify-between px-1.5"}`}>
         {compact ? (
           <button type="button" onClick={() => navigate("/projects")} aria-label="RinDrow home" className="grid h-10 w-10 place-items-center">
@@ -154,19 +153,19 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
       <div className="flex-1" />
 
       {user.plan === "free" && !compact && (
-        <a href="#/billing" onClick={onNavigate}
-          className="mb-3 block overflow-hidden rounded-2xl bg-night p-4 text-cream-50 shadow-lift transition hover:brightness-110">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-honey">
+        <div className="mb-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-3.5">
+          <p className="text-sm font-bold text-ink">Go further with Creator</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-500">More credits, sharper captions{workspace?.freeWatermark ? ", no watermark" : ""} and longer videos.</p>
+          <a href="#/billing" onClick={onNavigate} className="btn-primary mt-3 w-full py-2 text-xs">
             <ArrowUpIcon width="13" height="13" /> Upgrade
-          </p>
-          <p className="mt-1.5 text-sm font-semibold leading-snug">Unlock more models{workspace?.freeWatermark ? ", longer videos and no watermark." : " and longer videos."}</p>
-        </a>
+          </a>
+        </div>
       )}
 
       {compact ? (
         <a href="#/settings" className="group relative mx-auto" aria-label="Account settings">
           <Avatar name={user.name} size={40} />
-          <Tip>{user.name} · {user.credits?.toLocaleString?.() ?? user.credits} credits</Tip>
+          <Tip>{user.name} · {(window.desktopApi?.isDesktop ? user.desktopCredits : user.credits)?.toLocaleString?.() ?? user.credits} credits</Tip>
         </a>
       ) : (
       <AccountCard user={user} onNavigate={onNavigate} />
@@ -248,7 +247,7 @@ export default function AppShell({ path, children }) {
           <h1 className="hidden font-display text-lg font-bold tracking-tight text-ink lg:block">{title}</h1>
           <div className="flex-1" />
           <a href="#/billing" title="Credits left" className="hidden items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-sm font-semibold text-ink-600 transition hover:bg-cream-100 sm:inline-flex">
-            <BoltIcon width="14" height="14" className="text-honey" /> {user.credits?.toLocaleString?.() ?? user.credits}
+            <BoltIcon width="14" height="14" className="text-honey" /> {(window.desktopApi?.isDesktop ? user.desktopCredits : user.credits)?.toLocaleString?.() ?? user.credits}
           </a>
           <a href="#/new" className="btn-primary px-4 py-2 text-sm"><PlusIcon width="15" height="15" /> <span className="hidden sm:inline">New project</span></a>
         </div>

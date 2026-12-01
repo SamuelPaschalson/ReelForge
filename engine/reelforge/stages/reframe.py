@@ -525,6 +525,9 @@ def reframe(
     scene_cuts: list[float] | None = None,
     progress: ProgressFn | None = None,
     speech: list[tuple[float, float]] | None = None,
+    layout_lock: str = "auto",
+    border: str = "none",
+    layout_strict: bool = False,
 ) -> EditPlan:
     def log(msg: str) -> None:
         if progress:
@@ -659,6 +662,23 @@ def reframe(
     moves = max(0, len(plan.crop_keyframes) - 1)
     log(f"face ({kind}) in {hits}/{len(times)} samples; crop {cw}x{ch}, "
         f"{moves} camera move{'s' if moves != 1 else ''}, {len(local_cuts)} scene cut(s)")
+
+    if mode == "smart":
+        from .smartlayout import plan_smart
+        people = [p for p in cluster_people(seen, src_w) if p["n"] >= max(2, 0.2 * max(1, len(seen)))][:6]
+        segs = plan_smart(times, seen, people, local_cuts, duration, src_w, src_h, plan.out_w, plan.out_h,
+                          lock=layout_lock, border=border, cluster_gap=_CLUSTER_GAP,
+                          strict=layout_strict)
+        if segs:
+            from ..schemas import Segment
+            plan.layout = "smart"
+            plan.border = border
+            plan.segments = [Segment(start=a, end=b, layout=lay, panels=pan) for a, b, lay, pan in segs]
+            used = sorted({lay for _, _, lay, _ in segs})
+            log(f"smart layouts: {len(segs)} segment(s) using {', '.join(used)}, solo elsewhere")
+        else:
+            log("smart layouts: one speaker on screen, tracked crop")
+        return plan
 
     if mode in ("auto", "split"):
         panels, ranges = plan_split(times, seen, local_cuts, duration, src_w, src_h,

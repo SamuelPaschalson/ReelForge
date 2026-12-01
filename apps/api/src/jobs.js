@@ -70,10 +70,12 @@ function pushRenderOpts(args, o, ownerId) {
   args.push("--caption-y", o.captionY != null ? String(o.captionY) : "-1");
   args.push("--caption-anim", o.captionAnimation || "style");
   args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
+  args.push("--layout", o.layoutLock || "auto", "--borders", o.borders || "none", o.layoutStay ? "--layout-stay" : "--layout-mix");
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
   args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");
   args.push(o.fadeOut === false ? "--no-fade" : "--fade");
   args.push(o.denoise ? "--denoise" : "--no-denoise");
+  args.push(o.mirror ? "--mirror" : "--no-mirror");
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");
   args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
@@ -288,6 +290,8 @@ class JobRunner {
         ...process.env,
         PYTHONUNBUFFERED: "1",
         PYTHONIOENCODING: "utf-8",
+        // guest trial: shorter source videos
+        ...(project.options?.guestLimits ? { REELFORGE_MAX_SOURCE_S: String(60 * Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30)) } : {}),
         ...engineAiEnv(ai),
       },
       detached: process.platform !== "win32",
@@ -333,7 +337,7 @@ class JobRunner {
         }, { immediate: true });
         // Charge credits once per project (never on rerender, retry or make-more
         // of an already-charged project), only when it actually produced clips.
-        if (!p.creditsCharged && p.job !== "rerender" && clips.length) {
+        if (process.env.DESKTOP_MODE !== "1" && !p.creditsCharged && p.job !== "rerender" && clips.length) {
           store.update(id, { creditsCharged: true });
           chargeForProject({ userId: p.ownerId, projectId: id, options: p.options })
             .then((r) => { if (r) store.addLog(id, `Used ${r.charged} credit${r.charged === 1 ? "" : "s"} · ${r.balance} left`); })

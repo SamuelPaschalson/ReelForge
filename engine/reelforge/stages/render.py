@@ -75,6 +75,10 @@ def crop_filter(keys: list[CropKeyframe]) -> str:
 FADE_IN_S = 0.2
 
 
+def _even2(n: float) -> int:
+    return max(2, int(round(n)) // 2 * 2)
+
+
 def fade_out_s(duration: float) -> float:
     """Ending fade length: ~0.7s, never more than a fifth of the clip."""
     return round(max(0.2, min(0.7, duration / 5)), 3)
@@ -130,6 +134,12 @@ def build_filtergraph(
         else:
             parts.append(f"{chain}{body},aformat=sample_rates=48000:channel_layouts=stereo{afade}[a]")
         audio_label = "[a]"
+        rx = plan.effects.reaction
+        ridx = inputs.get("reaction")
+        if rx and ridx is not None and rx.get("audio") == "mix" and rx.get("has_audio"):
+            parts[-1] = parts[-1][:-3] + "[apre]"
+            parts.append(f"[{ridx}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo[rxa]")
+            parts.append("[apre][rxa]amix=inputs=2:duration=first:normalize=0[a]")
 
     if plan.layout == "audio":
         wave_h = H // 5
@@ -178,6 +188,33 @@ def build_filtergraph(
             parts.append(f"[trk]{split_label}overlay=0:0:enable='{enable_expr(plan.split_ranges)}'[base]")
         else:
             parts.append(f"{split_label}null[base]")
+    elif plan.layout == "smart" and plan.segments and plan.crop_keyframes:
+        # The tracked crop everywhere; each segment's panel canvas on top during its range.
+        segs = plan.segments
+        n = 1 + sum(len(sg.panels) for sg in segs)
+        labels = [f"[sm{i}]" for i in range(n)]
+        parts.append(f"[0:v]split={n}{''.join(labels)}")
+        parts.append(f"{labels[0]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[smb]")
+        cur, k = "[smb]", 1
+        bg = BACKGROUND if plan.border == "gap" else "black"
+        line = max(2, H // 400) // 2 * 2
+        for si, sg in enumerate(segs):
+            parts.append(f"color=c={bg}:s={W}x{H}:r=30:d={dur:.3f}[sc{si}x0]")
+            canvas = f"[sc{si}x0]"
+            for pi, p in enumerate(sg.panels):
+                parts.append(f"{labels[k]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,setsar=1[sp{si}x{pi}]")
+                k += 1
+                parts.append(f"{canvas}[sp{si}x{pi}]overlay={p.dx}:{p.dy}:shortest=1[sc{si}x{pi + 1}]")
+                canvas = f"[sc{si}x{pi + 1}]"
+            if plan.border == "line":
+                seams = sorted({p.dy for p in sg.panels if p.dy > 0})
+                if seams:
+                    boxes = ",".join(f"drawbox=x=0:y={y - line // 2}:w={W}:h={line}:color={DIVIDER}:t=fill" for y in seams)
+                    parts.append(f"{canvas}{boxes}[sl{si}]")
+                    canvas = f"[sl{si}]"
+            parts.append(f"{cur}{canvas}overlay=0:0:enable='between(t,{sg.start:.3f},{sg.end:.3f})'[smo{si}]")
+            cur = f"[smo{si}]"
+        parts.append(f"{cur}null[base]")
     else:
         if not plan.crop_keyframes:
             raise RuntimeError("EditPlan has no crop keyframes. Run reframe first.")
@@ -186,10 +223,34 @@ def build_filtergraph(
         )
 
     current = "[base]"
+    if plan.effects.mirror:  # flip the picture only: watermark, overlays and captions come after
+        parts.append(f"{current}hflip[mir]")
+        current = "[mir]"
     zooms = zoom_moments(plan.effects.sfx_events) if plan.layout in ("crop", "fit") else []
     if zooms:  # "intensify": a quick punch-in on the picture
         parts.append(f"{current}{zoom_filter(zooms, W, H)}[zb]")
         current = "[zb]"
+    rx = plan.effects.reaction
+    ridx = inputs.get("reaction")
+    if rx and ridx is not None:
+        hold = "tpad=stop_mode=clone:stop_duration=3600"   # a shorter reaction holds its last frame
+        pos = rx.get("pos", "tr")
+        if pos in ("top", "bottom"):
+            half = _even2(H / 2)
+            parts.append(f"[{ridx}:v]{hold},scale={W}:{half}:force_original_aspect_ratio=increase,crop={W}:{half},setsar=1[rxv]")
+            parts.append(f"{current}crop={W}:{H - half}:0:{_even2(H * 0.10)},setsar=1[rxm]")
+            order = "[rxv][rxm]" if pos == "top" else "[rxm][rxv]"
+            parts.append(f"{order}vstack=inputs=2:shortest=1[rxo]")
+        else:
+            pw = _even2(W * 0.32)
+            ph = _even2(pw * 4 / 3)
+            m = _even2(W * 0.04)
+            x = str(m) if pos in ("tl", "bl") else f"W-w-{m}"
+            y = str(_even2(H * 0.06)) if pos in ("tl", "tr") else f"H-h-{_even2(H * 0.22)}"
+            parts.append(f"[{ridx}:v]{hold},scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},"
+                         f"pad={pw + 8}:{ph + 8}:4:4:color=white,setsar=1[rxv]")
+            parts.append(f"{current}[rxv]overlay=x={x}:y={y}:shortest=1[rxo]")
+        current = "[rxo]"
     if plan.effects.progress_bar:
         bar_h = max(6, H // 160)
         parts.append(f"color=c={plan.effects.progress_color}:s={W}x{bar_h}:r=30:d={dur:.3f}[bar]")
@@ -297,6 +358,11 @@ def render_clip(
             extra += input_args(str(Path(ov.outro.path).resolve()))
             inputs["outro"] = nxt
             nxt += 1
+    rx = plan.effects.reaction
+    if rx and Path(rx.get("path", "")).exists():
+        extra += ["-t", f"{duration:.3f}", "-i", str(Path(rx["path"]).resolve())]
+        inputs["reaction"] = nxt
+        nxt += 1
     graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None,
                                          inputs, np_ass_path.name if np_ass_path else None)
 

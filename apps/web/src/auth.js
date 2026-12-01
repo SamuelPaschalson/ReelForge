@@ -105,7 +105,8 @@ export async function signup(name, email, password) {
 }
 
 export async function logout() {
-  await post("/api/auth/logout").catch(() => {});
+  if (window.desktopApi?.isDesktop) await window.desktopApi.signOut().catch(() => {});
+  else await post("/api/auth/logout").catch(() => {});
   state.user = null;
   await refreshWorkspace();
   afterAuthChange();

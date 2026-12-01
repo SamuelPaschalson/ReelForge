@@ -77,7 +77,10 @@ class Config:
     # --- render ---
     aspect: str = "9:16"
     caption_style_id: str = "bold_center"
-    reframe_mode: str = "auto"            # auto|crop|fit|split
+    reframe_mode: str = "auto"            # auto|crop|fit|split|smart
+    layout_lock: str = "auto"             # smart: auto (mix) | solo | duo | reaction | context | trio
+    borders: str = "none"                 # smart: none | line | gap
+    layout_strict: bool = False           # smart: True = stay on the chosen layout; False = prefer it, still switch
     normalize_audio: bool = True
     hook_title: bool = True               # title card over the opening seconds
     progress_bar: bool = False
@@ -89,6 +92,7 @@ class Config:
     watermark_opacity: float = 0.8
     burn_captions: bool = True
     sfx: str = "off"                       # off | subtle | punchy
+    mirror: bool = False                   # flip the picture left-right (captions stay readable)
     vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, RinDrow")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)
     caption_animation: str | None = None   # pop|bounce|flip|fade|karaoke|typewriter|none (None: the style's)
@@ -113,6 +117,8 @@ class Config:
     llm_top_k: int = 36                   # diverse candidates sent for scoring
     anthropic_api_key: str | None = None
     gemini_api_key: str | None = None
+    llm_fallback: str | None = None        # other provider to switch to if the first fails
+    llm_fallback_model: str | None = None
     heuristic_weight: float = 0.4
     llm_weight: float = 0.6
     instruction: str | None = None        # prompt-driven mode: "find the funny bits"
@@ -149,6 +155,8 @@ class Config:
             llm_top_k=_env_int("REELFORGE_LLM_TOP_K", 36),
             anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY") or None,
             gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
+            llm_fallback=(os.environ.get("REELFORGE_LLM_FALLBACK") or "").lower() or None,
+            llm_fallback_model=os.environ.get("REELFORGE_LLM_FALLBACK_MODEL") or None,
             heuristic_weight=_env_float("REELFORGE_HEURISTIC_WEIGHT", 0.4),
             llm_weight=_env_float("REELFORGE_LLM_WEIGHT", 0.6),
         )
@@ -168,14 +176,17 @@ class Config:
             raise ValueError("part length must be between 10 seconds and 3 hours")
         if self.target_clips < 1:
             raise ValueError("target_clips must be >= 1")
-        if self.reframe_mode not in {"auto", "crop", "fit", "split"}:
-            raise ValueError(f"reframe_mode must be auto|crop|fit|split, got {self.reframe_mode!r}")
+        if self.reframe_mode not in {"auto", "crop", "fit", "split", "smart"}:
+            raise ValueError(f"reframe_mode must be auto|crop|fit|split|smart, got {self.reframe_mode!r}")
 
     @property
     def llm_enabled(self) -> bool:
-        """True when the selected provider has a usable API key."""
-        if self.llm_provider == "claude":
+        """True when the selected provider, or its backup, has a usable API key."""
+        return self.has_key(self.llm_provider) or (bool(self.llm_fallback) and self.has_key(self.llm_fallback))
+
+    def has_key(self, provider: str | None) -> bool:
+        if provider == "claude":
             return bool(self.anthropic_api_key)
-        if self.llm_provider == "gemini":
+        if provider == "gemini":
             return bool(self.gemini_api_key)
         return False

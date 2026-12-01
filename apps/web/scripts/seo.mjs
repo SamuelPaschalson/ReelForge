@@ -29,7 +29,8 @@ const ORG = {
 };
 const APP = {
   "@type": "SoftwareApplication", "@id": `${SITE}/#app`, name: "RinDrow", url: `${SITE}/`,
-  applicationCategory: "MultimediaApplication", operatingSystem: "Web",
+  applicationCategory: "MultimediaApplication", operatingSystem: "Web, Windows",
+  keywords: "AI video clipper, long video to shorts, auto captions, face tracking, video splitter, multi-platform publishing",
   description: HOME.description, publisher: { "@id": `${SITE}/#org` }, image: OG_IMAGE,
   offers: PLANS.map((p) => ({
     "@type": "Offer", name: p.name, price: p.price, priceCurrency: "USD", url: `${SITE}/pricing`,
@@ -258,6 +259,7 @@ write("index.html", shellFor(shell, { title: HOME.title, description: HOME.descr
 for (const [slug, title, description] of [
   ["privacy", "Privacy Policy | RinDrow", "How RinDrow collects, uses and protects your data, videos and connected accounts."],
   ["terms", "Terms of Service | RinDrow", "The terms for using RinDrow, including content rights, plans, credits and publishing."],
+  ["waitlist", "Join the RinDrow launch list", "Get Creator access and 1,000 launch credits when RinDrow launches. Join with your email."],
 ]) {
   write(`${slug}.html`, shellFor(shell, { title, description, pathName: `/${slug}` },
     graph(crumbs([["Home", "/"], [title.split(" |")[0], `/${slug}`]])),
@@ -269,7 +271,7 @@ write("features.html", featuresHub());
 write("pricing.html", pricingPage());
 write("404.html", notFound());
 
-const routes = ["/", "/features", "/pricing", ...PAGES.map((p) => `/${p.slug}`), "/privacy", "/terms"];
+const routes = ["/", "/features", "/pricing", ...PAGES.map((p) => `/${p.slug}`), "/privacy", "/terms", "/waitlist"];
 write("seo-routes.json", JSON.stringify(routes));
 
 write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>

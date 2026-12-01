@@ -33,6 +33,21 @@ export async function qOne(sql, params = []) {
   return rows[0] || null;
 }
 
+export async function transaction(fn) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
 export async function initDb() {
   const cfg = readConfig();
   if (cfg.url) {
@@ -60,6 +75,14 @@ async function columnExists(table, column) {
   return r && Number(r.n) > 0;
 }
 
+async function indexExists(table, index) {
+  const r = await qOne(
+    `SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?`,
+    [table, index],
+  );
+  return r && Number(r.n) > 0;
+}
+
 async function ensureSchema() {
   // Users: merged model (roles/plans/status/credits/Google from the dashboard
   // branch + server-side sessions). password_hash is NULL for Google-only users.
@@ -74,6 +97,7 @@ async function ensureSchema() {
       plan          ENUM('free','creator','pro')      NOT NULL DEFAULT 'free',
       status        ENUM('active','suspended')        NOT NULL DEFAULT 'active',
       credits       INT          NOT NULL DEFAULT 50,
+      desktop_credits INT         NOT NULL DEFAULT 100,
       created_at    BIGINT       NOT NULL,
       updated_at    BIGINT       NOT NULL,
       last_login_at BIGINT       NULL,
@@ -90,6 +114,10 @@ async function ensureSchema() {
   ]) {
     if (!(await columnExists("users", col))) await q(`ALTER TABLE users ${ddl}`);
   }
+  if (!(await columnExists("users", "desktop_credits"))) {
+    await q(`ALTER TABLE users ADD COLUMN desktop_credits INT NOT NULL DEFAULT 100`);
+    await q(`UPDATE users SET desktop_credits = CASE plan WHEN 'creator' THEN 2000 WHEN 'pro' THEN 4000 ELSE 100 END`);
+  }
   await q(`
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash  CHAR(64)     NOT NULL PRIMARY KEY,
@@ -103,6 +131,82 @@ async function ensureSchema() {
       INDEX idx_expires (expires_at),
       CONSTRAINT fk_session_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS desktop_auth_codes (
+      code_hash CHAR(64) NOT NULL PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      challenge CHAR(43) NOT NULL,
+      state VARCHAR(128) NOT NULL,
+      expires_at BIGINT NOT NULL,
+      used_at BIGINT NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_desktop_auth_expiry (expires_at),
+      CONSTRAINT fk_desktop_code_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS desktop_tokens (
+      token_hash CHAR(64) NOT NULL PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      family_id CHAR(32) NOT NULL,
+      kind ENUM('access','refresh') NOT NULL,
+      expires_at BIGINT NOT NULL,
+      revoked_at BIGINT NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_desktop_token_family (family_id),
+      INDEX idx_desktop_token_user (user_id),
+      INDEX idx_desktop_token_expiry (expires_at),
+      CONSTRAINT fk_desktop_token_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS desktop_job_tickets (
+      id CHAR(32) NOT NULL PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      project_id VARCHAR(32) NOT NULL,
+      request_id VARCHAR(64) NOT NULL,
+      model VARCHAR(16) NOT NULL DEFAULT 'base',
+      overlays TINYINT(1) NOT NULL DEFAULT 0,
+      reserved_credits INT NOT NULL,
+      billed_credits INT NULL,
+      status ENUM('reserved','started','settled','released') NOT NULL DEFAULT 'reserved',
+      expires_at BIGINT NOT NULL,
+      created_at BIGINT NOT NULL,
+      started_at BIGINT NULL,
+      settled_at BIGINT NULL,
+      UNIQUE KEY uq_desktop_ticket_request (user_id, request_id),
+      INDEX idx_desktop_ticket_user (user_id, created_at),
+      INDEX idx_desktop_ticket_expiry (status, expires_at),
+      CONSTRAINT fk_desktop_ticket_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Upgrade ticket tables created by early desktop builds. Add the idempotency
+  // key before later code queries it, and give old rows stable unique values.
+  if (!(await columnExists("desktop_job_tickets", "request_id"))) {
+    await q(`ALTER TABLE desktop_job_tickets ADD COLUMN request_id VARCHAR(64) NULL AFTER project_id`);
+    await q(`UPDATE desktop_job_tickets SET request_id = CONCAT('legacy-', id) WHERE request_id IS NULL OR request_id = ''`);
+  } else {
+    await q(`UPDATE desktop_job_tickets SET request_id = CONCAT('legacy-', id) WHERE request_id IS NULL OR request_id = ''`);
+  }
+  await q(`ALTER TABLE desktop_job_tickets MODIFY request_id VARCHAR(64) NOT NULL`);
+  if (!(await indexExists("desktop_job_tickets", "uq_desktop_ticket_request"))) {
+    await q(`ALTER TABLE desktop_job_tickets ADD UNIQUE KEY uq_desktop_ticket_request (user_id, request_id)`);
+  }
+  await q(`
+    CREATE TABLE IF NOT EXISTS desktop_credit_transactions (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id VARCHAR(32) NOT NULL,
+      ticket_id CHAR(32) NULL,
+      amount INT NOT NULL,
+      reason VARCHAR(40) NOT NULL,
+      balance_after INT NOT NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_desktop_credit_user_time (user_id, created_at),
+      CONSTRAINT fk_desktop_credit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  if (!(await columnExists("desktop_job_tickets", "started_at"))) {
+    await q(`ALTER TABLE desktop_job_tickets ADD COLUMN started_at BIGINT NULL AFTER created_at`);
+  }
+  if (!(await columnExists("desktop_job_tickets", "model"))) await q(`ALTER TABLE desktop_job_tickets ADD COLUMN model VARCHAR(16) NOT NULL DEFAULT 'base' AFTER request_id`);
+  if (!(await columnExists("desktop_job_tickets", "overlays"))) await q(`ALTER TABLE desktop_job_tickets ADD COLUMN overlays TINYINT(1) NOT NULL DEFAULT 0 AFTER model`);
+  await q(`ALTER TABLE desktop_job_tickets MODIFY status ENUM('reserved','started','settled','released') NOT NULL DEFAULT 'reserved'`);
   await q(`
     CREATE TABLE IF NOT EXISTS waitlist (
       id               BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,

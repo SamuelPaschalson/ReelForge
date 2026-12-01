@@ -16,6 +16,8 @@ import LegalView from "./views/LegalView.jsx";
 import BrandKitView from "./views/BrandKitView.jsx";
 import AnalyticsView from "./views/AnalyticsView.jsx";
 import BillingView from "./views/BillingView.jsx";
+import DesktopWelcome from "./views/DesktopWelcome.jsx";
+import DesktopAuthorizeView from "./views/DesktopAuthorizeView.jsx";
 import UserMenu from "./components/UserMenu.jsx";
 import AuthModal from "./components/AuthModal.jsx";
 import ScrollToTop from "./components/ScrollToTop.jsx";
@@ -25,6 +27,7 @@ import { refreshAuth, useAuth } from "./auth.js";
 import { useLiveEvents } from "./api.js";
 import { useUsageAnalytics } from "./productAnalytics.js";
 import { navigate } from "./router.js";
+import LaunchWaitlist from "./components/landing/LaunchWaitlist.jsx";
 
 // Tiny hash router: refresh-safe, shareable URLs, no dependency.
 //   #/              landing (public)
@@ -37,7 +40,8 @@ import { navigate } from "./router.js";
 //   #/<ADMIN_PATH>  admin login + portal (secret path from apps/api/.env)
 
 // Public pages also live at real paths (/privacy, /terms) for search engines.
-const PATH_ROUTES = new Set(["/privacy", "/terms"]);
+const PATH_ROUTES = new Set(["/privacy", "/terms", "/waitlist"]);
+const IS_DESKTOP = import.meta.env.VITE_DESKTOP_APP === "1";
 function parseHash() {
   const plain = window.location.pathname.replace(/\.html$/, "").replace(/\/+$/, "");
   const raw = window.location.hash.replace(/^#/, "") || (PATH_ROUTES.has(plain) ? plain : "/");
@@ -76,7 +80,7 @@ const APP_NAV = [
 
 // Pages anyone can open. Guests can try RinDrow (create projects, watch
 // them render, preview clips) before having an account.
-const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms"]);
+const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms", "/desktop-authorize"]);
 const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
 // Pages that need an account. Anything not listed anywhere is checked against
 // the server's secret ADMIN_PATH (admin entrance) and otherwise is a 404.
@@ -146,6 +150,14 @@ export default function App() {
 
   useEffect(() => setMenuOpen(false), [path]);
 
+  useEffect(() => {
+    if (!IS_DESKTOP) return undefined;
+    return window.desktopApi?.onAuthChanged?.(() => refreshAuth());
+  }, []);
+  useEffect(() => {
+    if (IS_DESKTOP && !loading && user && !APP_ROUTE(path)) navigate("/projects");
+  }, [loading, user, path]);
+
   // Credits are spent when a job finishes: pull the fresh balance so the
   // sidebar / menu update without a manual reload.
   useLiveEvents({ project: (p) => { if (p?.status === "done" && user) refreshAuth(); } });
@@ -190,13 +202,28 @@ export default function App() {
   else if (path === "/brand") view = <BrandKitView />;
   else if (path === "/analytics") view = <AnalyticsView />;
   else if (path === "/billing") view = <BillingView params={params} />;
+  else if (path === "/desktop-authorize") view = <DesktopAuthorizeView params={params} />;
   else if (path === "/") view = <LandingView onCreated={(id) => navigate(`/p/${id}`)} />;
   else if (path === "/privacy" || path === "/terms") view = <LegalView key={path} doc={path.slice(1)} />;
+  else if (path === "/waitlist") {
+    // shareable link: /waitlist?ref=instagram (or /#/waitlist?ref=...) tags where sign-ups came from
+    const ref = (params.get("ref") || new URLSearchParams(window.location.search).get("ref") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    view = <LaunchWaitlist page source={ref ? `link_${ref}` : "link"} />;
+  }
   else if (gate.checking || (gate.isAdminEntrance && loading)) {
     view = <div className="grid place-items-center py-40 text-clay"><Spinner width="30" height="30" /></div>;
   } else if (gate.isAdminEntrance) {
     view = isAdmin ? <AdminView params={params} basePath={`/${gate.slug}`} /> : "admin-login";
   } else view = <NotFoundView path={path} />;
+
+  if (IS_DESKTOP && loading) {
+    return <main className="grid min-h-screen place-items-center bg-[#0b0720] text-white"><div className="text-center"><img src="/brand/logo-light.png" alt="RinDrow" className="mx-auto h-9 w-auto" /><p className="mt-5 text-sm text-white/65">Loading your workspace…</p></div></main>;
+  }
+  if (IS_DESKTOP && !user) return <DesktopWelcome />;
+  if (IS_DESKTOP) {
+    const desktopView = APP_ROUTE(path) ? view : <ProjectsView />;
+    return <><AppShell path={APP_ROUTE(path) ? path : "/projects"}>{desktopView}</AppShell><ScrollToTop key={path} /></>;
+  }
 
   if (view === "admin-login") {
     return <div className="min-h-screen"><AdminLoginView adminPath={gate.slug} /></div>;

@@ -177,6 +177,7 @@ def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> 
         watermark_opacity=cfg.watermark_opacity,
         captions=cfg.burn_captions,
         sfx=cfg.sfx,
+        mirror=cfg.mirror,
         overlays=_overlays_for(cand, cfg, title),
     )
 
@@ -483,6 +484,7 @@ def _render_key(plan, cfg: Config, style, lang: str | None, edits: dict | None =
         "plan": plan.model_dump(mode="json", by_alias=True,
                                 exclude={"crop_keyframes", "panels", "split_ranges", "layout"}),
         "reframe": cfg.reframe_mode,
+        "layout": [cfg.layout_lock, cfg.borders, cfg.layout_strict],
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang,
         "edits": edits or {},
@@ -556,6 +558,24 @@ def _render_clips(
                 exact=bool(cand.part_index) or user_trim,
             )
             mp4_path = clips_dir / f"{cand.id}.mp4"
+            # Per-clip choices from the editor win over the project's.
+            if isinstance(edits.get("mirror"), bool):
+                plan.effects.mirror = edits["mirror"]
+            from .stages.overlay import clip_texts
+            plan.effects.texts = clip_texts(edits.get("texts"), plan.in_, plan.duration)
+            rx = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else None
+            rfile = clips_dir / str((rx or {}).get("file", ""))
+            if rx and rfile.name.startswith(f"{cand.id}.reaction.") and rfile.exists():
+                from .media import probe as _probe
+                try:
+                    has_a = _probe(rfile).has_audio
+                except Exception:  # noqa: BLE001
+                    has_a = False
+                plan.effects.reaction = {
+                    "path": str(rfile), "has_audio": has_a,
+                    "pos": rx.get("pos") if rx.get("pos") in ("tl", "tr", "bl", "br", "top", "bottom") else "tr",
+                    "audio": "mute" if rx.get("audio") == "mute" else "mix",
+                }
             key = _render_key(plan, cfg, style, lang, edits)
             key_path = clips_dir / f"{cand.id}.key"
             prev = previous.get(cand.id)
@@ -573,12 +593,20 @@ def _render_clips(
 
             speech = [(s.start - plan.in_, s.end - plan.in_) for s in analysis.speech_segments
                       if s.end > plan.in_ and s.start < plan.out] if analysis.speech_segments else None
-            reframe(analysis.source, plan, mode=cfg.reframe_mode, scene_cuts=analysis.scene_cuts,
-                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech)
+            # A layout locked on this clip in the editor turns smart framing on for it.
+            clip_layout = edits.get("layout") if edits.get("layout") in ("auto", "solo", "duo", "reaction", "context", "trio") else None
+            rmode = "smart" if clip_layout else cfg.reframe_mode
+            reframe(analysis.source, plan, mode=rmode, scene_cuts=analysis.scene_cuts,
+                    progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech,
+                    layout_lock=clip_layout or cfg.layout_lock, border=cfg.borders,
+                    # a layout locked on one clip in the editor stays; a project choice is a preference
+                    layout_strict=bool(clip_layout) or cfg.layout_strict)
 
             # Split screen: captions sit on the seam between speakers, never over a face.
             cap_style = style
-            if plan.layout == "split" and style.alignment != 5 and cfg.caption_y is None:  # your chosen position wins
+            if plan.layout == "smart" and cfg.caption_y is None:  # under the faces, above the bottom edge
+                cap_style = dataclasses.replace(style, alignment=2, margin_v_frac=0.09)
+            elif plan.layout == "split" and style.alignment != 5 and cfg.caption_y is None:  # your chosen position wins
                 cap_style = dataclasses.replace(style, alignment=5, margin_v_frac=0.0)
 
             words = src_words
@@ -592,6 +620,9 @@ def _render_clips(
                 words = synth_words(clip_sents, lang)
             ass_path = clips_dir / f"{cand.id}.ass"
             cap = build_ass(words, plan, cap_style, ass_path, joiner="" if lang in NO_SPACE else " ")
+            if plan.effects.texts:
+                from .stages.overlay import append_texts
+                append_texts(ass_path, plan.effects.texts, plan.out_w, plan.out_h, font=style.font)
             manual = edits.get("sfx")
             if isinstance(manual, list) and analysis.source.has_audio:  # hand-placed in the editor
                 from .stages.sfx import manual_events

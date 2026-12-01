@@ -17,6 +17,7 @@ Design notes:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import urllib.error
@@ -192,7 +193,29 @@ def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens
 
 
 def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int = _MAX_TOKENS) -> dict:
-    """Call the selected AI provider and return its JSON response."""
+    """Call the selected AI provider; if it has no key or fails, switch to the
+    backup provider (when one is configured) before giving up."""
+    plan = []
+    if cfg.has_key(cfg.llm_provider):
+        plan.append((cfg.llm_provider, cfg.llm_model))
+    fb = cfg.llm_fallback
+    if fb and fb != cfg.llm_provider and cfg.has_key(fb):
+        default = "gemini-2.5-flash" if fb == "gemini" else "claude-haiku-5-5"
+        plan.append((fb, cfg.llm_fallback_model or default))
+    if not plan:
+        return _generate_with(prompt, cfg, system, schema, max_tokens)  # raises the clear "not configured" error
+    last: Exception | None = None
+    for i, (provider, model) in enumerate(plan):
+        try:
+            return _generate_with(prompt, dataclasses.replace(cfg, llm_provider=provider, llm_model=model), system, schema, max_tokens)
+        except Exception as exc:  # noqa: BLE001 - any provider failure moves on to the backup
+            last = exc
+            if i + 1 < len(plan):
+                print(f"[ai] {provider} failed ({str(exc)[:160]}); switching to {plan[i + 1][0]}", flush=True)
+    raise last  # type: ignore[misc]
+
+
+def _generate_with(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int) -> dict:
     if cfg.llm_provider == "claude":
         if not cfg.anthropic_api_key:
             raise RuntimeError("Anthropic API key is not configured")

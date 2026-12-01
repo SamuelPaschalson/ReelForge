@@ -15,7 +15,8 @@ const { execSync } = require("node:child_process");
 
 const DESK = path.resolve(__dirname, "..");
 const ROOT = path.resolve(DESK, "..", "..");
-const OUT = path.join(DESK, "build-resources");
+// Keep any pre-existing build-resources (including user-supplied assets) intact.
+const OUT = path.join(DESK, "build-resources-v11");
 
 const log = (m) => console.log(`[prepare] ${m}`);
 const rel = (p) => path.relative(ROOT, p);
@@ -43,7 +44,11 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // ------------------------------------------------------------------ web
 log("building the web app...");
-execSync("npm run build", { cwd: path.join(ROOT, "apps", "web"), stdio: "inherit" });
+execSync("npm run build", {
+  cwd: path.join(ROOT, "apps", "web"),
+  stdio: "inherit",
+  env: { ...process.env, VITE_DESKTOP_APP: "1" },
+});
 copy(path.join(ROOT, "apps", "web", "dist"), path.join(OUT, "web"));
 
 // ------------------------------------------------------------------ api

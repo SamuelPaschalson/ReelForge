@@ -232,6 +232,7 @@ function RestylePanel({ project, onDone, workspace }) {
   const [fadeOut, setFadeOut] = useState(o.fadeOut !== false);
   const [trimSilence, setTrimSilence] = useState(o.trimSilence !== false);
   const [denoise, setDenoise] = useState(!!o.denoise);
+  const [mirror, setMirror] = useState(!!o.mirror);
   const [captionLang, setCaptionLang] = useState(o.captionLang || "");
   const [sfx, setSfx] = useState(o.sfx || "off");
   const [burnCaptions, setBurnCaptions] = useState(o.burnCaptions !== false);
@@ -241,7 +242,7 @@ function RestylePanel({ project, onDone, workspace }) {
   const [error, setError] = useState(null);
   const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
     || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false)
-    || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || captionLang !== (o.captionLang || "")
+    || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || mirror !== !!o.mirror || captionLang !== (o.captionLang || "")
     || sfx !== (o.sfx || "off") || burnCaptions !== (o.burnCaptions !== false)
     || capPlace.y !== (o.captionY ?? null) || capPlace.animation !== (o.captionAnimation ?? null);
 
@@ -249,7 +250,7 @@ function RestylePanel({ project, onDone, workspace }) {
     setBusy(true);
     setError(null);
     try {
-      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, mirror, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
       onDone();
       // The progress card is at the top of the page: take the user there so the
       // re-render is visibly happening (the panel itself closes).
@@ -289,6 +290,7 @@ function RestylePanel({ project, onDone, workspace }) {
             <button onClick={() => setFadeOut((v) => !v)} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.fade}>Fade out</button>
             <button onClick={() => setTrimSilence((v) => !v)} className={`chip ${trimSilence ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.trim}>Trim dead air</button>
             <button onClick={() => setDenoise((v) => !v)} className={`chip ${denoise ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.noise}>Reduce noise</button>
+            <button onClick={() => setMirror((v) => !v)} className={`chip ${mirror ? "chip-on" : "chip-off"}`} title="Flip the picture left to right; text stays readable">Mirror</button>
             <button onClick={() => setBurnCaptions((v) => !v)} className={`chip ${burnCaptions ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.captions}>Captions</button>
           </div>
         </div>

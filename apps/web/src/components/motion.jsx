@@ -189,12 +189,19 @@ export function ScrollProgress() {
 // Cursor-following glow for cards: add className="spotlight" to any card
 // inside a <SpotlightArea>. Only paints a background, never moves the card.
 export function SpotlightArea({ children, className = "" }) {
+  // At most one update per frame: pointer events fire far faster than the screen redraws.
+  const frame = { id: 0, card: null, x: 0, y: 0 };
   const onMove = (e) => {
     const card = e.target.closest?.(".spotlight");
     if (!card) return;
-    const r = card.getBoundingClientRect();
-    card.style.setProperty("--mx", `${e.clientX - r.left}px`);
-    card.style.setProperty("--my", `${e.clientY - r.top}px`);
+    Object.assign(frame, { card, x: e.clientX, y: e.clientY });
+    if (frame.id) return;
+    frame.id = requestAnimationFrame(() => {
+      frame.id = 0;
+      const r = frame.card.getBoundingClientRect();
+      frame.card.style.setProperty("--mx", `${Math.round(frame.x - r.left)}px`);
+      frame.card.style.setProperty("--my", `${Math.round(frame.y - r.top)}px`);
+    });
   };
   return <div className={className} onPointerMove={onMove}>{children}</div>;
 }

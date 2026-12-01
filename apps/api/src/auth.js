@@ -14,23 +14,27 @@
 import crypto from "node:crypto";
 
 import { config } from "./config.js";
-import { q, qOne, dbEnabled } from "./db.js";
+import { q, qOne, dbEnabled, transaction } from "./db.js";
+import { creditBreakdown } from "./credits.js";
 import { getSetting } from "./settings.js";
 import { hashPassword, randomToken, sha256, verifyDummy, verifyPassword } from "./crypto.js";
+import { userAiConfig } from "./user-ai.js";
 
 export const SESSION_COOKIE = "rf_session";
 export const GUEST_COOKIE = "rf_guest";
 const GUEST_TTL_MS = 24 * 60 * 60 * 1000; // guest projects (and their videos) are kept for 24 hours
 const STATE_COOKIE = "rf_oauth_state";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const DESKTOP_ACCESS_MS = 15 * 60 * 1000;
+const DESKTOP_REFRESH_MS = 30 * 24 * 60 * 60 * 1000;
 const TOUCH_EVERY_MS = 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
 
 export const ROLES = ["superadmin", "staff", "user"];
 export const PLANS = {
-  free:    { label: "Free",    models: ["base"],                    credits: 50,   desktopCredits: 150 },
-  creator: { label: "Creator", models: ["base", "small"],           credits: 2000, desktopCredits: 6000 },
-  pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 1000, desktopCredits: 3000 },
+  free:    { label: "Free",    models: ["base"],                    credits: 50,   desktopCredits: 100 },
+  creator: { label: "Creator", models: ["base", "small"],           credits: 1000, desktopCredits: 2000 },
+  pro:     { label: "Pro",     models: ["base", "small", "medium"], credits: 2000, desktopCredits: 4000 },
 };
 // Which plan brand-new accounts start on. Admin-configurable (Settings →
 // DEFAULT_SIGNUP_PLAN); defaults to free. Paid upgrades and admin edits change
@@ -105,6 +109,7 @@ export const userView = (u) => u && ({
   models: allowedModels(u.plan),
   status: u.status,
   credits: Number(u.credits ?? 0),
+  desktopCredits: Number(u.desktop_credits ?? (PLANS[u.plan] || PLANS.free).desktopCredits),
   hasPassword: !!u.password_hash,
   googleLinked: !!u.google_id,
   createdAt: Number(u.created_at),
@@ -159,6 +164,10 @@ export function allowedOrigins() {
 export function csrfGuard(req, res, next) {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
   const origin = req.get("origin");
+  if (process.env.DESKTOP_MODE === "1") {
+    if (origin && origin !== `http://${config.host}:${config.port}`) return res.status(403).json({ error: "Request blocked: unexpected origin." });
+    return next();
+  }
   // Browsers always send Origin on cross-site POST/PUT/PATCH/DELETE.
   if (origin && !allowedOrigins().has(origin)) {
     return res.status(403).json({ error: "Request blocked: unexpected origin." });
@@ -192,9 +201,9 @@ export async function createUser({ name, email, password, googleId = null }) {
   const plan = waitlistLead ? "creator" : signupPlan();
   const credits = PLANS[plan].credits;
   await q(
-    `INSERT INTO users (id, email, name, password_hash, google_id, role, plan, credits, created_at, updated_at, last_login_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-    [id, v.email, v.name, v.password ? hashPassword(v.password) : null, googleId, await roleForNewUser(v.email), plan, credits, now, now, now],
+    `INSERT INTO users (id, email, name, password_hash, google_id, role, plan, credits, desktop_credits, created_at, updated_at, last_login_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, v.email, v.name, v.password ? hashPassword(v.password) : null, googleId, await roleForNewUser(v.email), plan, credits, PLANS[plan].desktopCredits, now, now, now],
   );
   if (waitlistLead) {
     await q(`UPDATE waitlist SET user_id = ?, bonus_granted_at = COALESCE(bonus_granted_at, ?), status = 'converted', updated_at = ? WHERE id = ?`, [id, now, now, waitlistLead.id]);
@@ -243,28 +252,30 @@ export async function endSession(req, res) {
 export const endAllSessions = (userId) => q(`DELETE FROM sessions WHERE user_id = ?`, [userId]);
 
 // Resolve the session cookie into req.user (or null). Never throws.
+let desktopLocalUser = null;
+export function setDesktopLocalUser(user) {
+  desktopLocalUser = user ? { ...user, role: "user" } : null;
+}
+
 export async function loadUser(req, res, next) {
-  // Desktop build only: one local user on this machine (the API listens on
-  // 127.0.0.1). A server whose database is down never gets here.
+  req.user = null;
   if (process.env.DESKTOP_MODE === "1") {
-    req.user = {
-      id: "desktop_creator",
-      name: "RinDrow Creator",
-      email: "creator@rindrow.local",
-      role: "superadmin",
-      plan: "pro",
-      credits: 999999,
-      status: "active",
-      created_at: 0,
-      last_login_at: Date.now(),
-    };
-    req.actorId = "desktop_creator";
+    req.user = desktopLocalUser;
     return next();
   }
-  req.user = null;
   try {
+    const bearer = /^Bearer\s+([A-Za-z0-9_-]{32,128})$/i.exec(req.get("authorization") || "")?.[1];
+    if (bearer) {
+      const row = await qOne(
+        `SELECT t.token_hash, t.expires_at, t.family_id, u.* FROM desktop_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ? AND t.kind = 'access' AND t.revoked_at IS NULL`,
+        [sha256(bearer)],
+      );
+      if (row && Number(row.expires_at) > Date.now() && row.status === "active") req.user = row;
+      else if (row) q(`UPDATE desktop_tokens SET revoked_at = ? WHERE family_id = ?`, [Date.now(), row.family_id]).catch(() => {});
+    }
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-    if (token && token.length >= 32) {
+    if (!req.user && token && token.length >= 32) {
       const row = await qOne(
         `SELECT s.token_hash, s.expires_at, s.last_seen_at, u.* FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ?`,
@@ -315,6 +326,11 @@ export const clearGuestCookie = (res) => res.append("Set-Cookie", cookie(GUEST_C
 
 // Anyone who can own projects: a signed-in user, or a guest (cookie).
 export function actorMiddleware(req, _res, next) {
+  if (process.env.DESKTOP_MODE === "1") {
+    req.guestId = null;
+    req.actorId = req.user?.id || null;
+    return next();
+  }
   req.guestId = req.user ? null : readGuest(req);
   req.actorId = req.user?.id || req.guestId || null;
   next();
@@ -330,6 +346,7 @@ export const requireRole = (...roles) => (req, res, next) => {
   if (!roles.includes(req.user.role)) return res.status(403).json({ error: "You don't have access to this." });
   next();
 };
+const isStaff = (user) => user?.role === "superadmin" || user?.role === "staff";
 
 export async function purgeExpiredSessions() {
   await q(`DELETE FROM sessions WHERE expires_at < ?`, [Date.now()]).catch(() => {});
@@ -399,6 +416,158 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted, onSig
   app.get("/api/auth/config", (_req, res) => {
     res.json({ google: googleConfigured(), plans: PLANS });
   });
+
+  const issueDesktopTokens = async (userId, familyId = randomToken(16)) => {
+    const accessToken = randomToken(32);
+    const refreshToken = randomToken(32);
+    const now = Date.now();
+    await q(`INSERT INTO desktop_tokens (token_hash,user_id,family_id,kind,expires_at,created_at) VALUES (?,?,?,?,?,?),(?,?,?,?,?,?)`, [
+      sha256(accessToken), userId, familyId, "access", now + DESKTOP_ACCESS_MS, now,
+      sha256(refreshToken), userId, familyId, "refresh", now + DESKTOP_REFRESH_MS, now,
+    ]);
+    return { accessToken, refreshToken, expiresIn: DESKTOP_ACCESS_MS / 1000 };
+  };
+
+  app.post("/api/desktop/authorize", requireUser, wrap(async (req, res) => {
+    const { challenge, state } = req.body || {};
+    if (!/^[A-Za-z0-9_-]{43}$/.test(challenge || "") || !/^[A-Za-z0-9_-]{32,128}$/.test(state || "")) {
+      throw new AuthError(400, "The desktop sign-in request is invalid.");
+    }
+    const code = randomToken(32);
+    const now = Date.now();
+    await q(`INSERT INTO desktop_auth_codes (code_hash,user_id,challenge,state,expires_at,created_at) VALUES (?,?,?,?,?,?)`,
+      [sha256(code), req.user.id, challenge, state, now + 5 * 60_000, now]);
+    const callback = new URL("rindrow://auth/callback");
+    callback.searchParams.set("code", code);
+    callback.searchParams.set("state", state);
+    res.json({ redirect: callback.toString() });
+  }));
+
+  app.post("/api/desktop/token", wrap(async (req, res) => {
+    const { code, verifier, state } = req.body || {};
+    if (typeof code !== "string" || typeof verifier !== "string" || typeof state !== "string" ||
+        !/^[A-Za-z0-9_-]{43,128}$/.test(verifier)) throw new AuthError(400, "The desktop sign-in code is invalid.");
+    const row = await qOne(`SELECT c.*, u.status FROM desktop_auth_codes c JOIN users u ON u.id = c.user_id WHERE c.code_hash = ?`, [sha256(code)]);
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    if (!row || row.used_at || Number(row.expires_at) <= Date.now() || row.status !== "active" || row.state !== state || row.challenge !== challenge) {
+      throw new AuthError(401, "This sign-in link expired or was already used. Start again.");
+    }
+    const consumed = await q(`UPDATE desktop_auth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`, [Date.now(), sha256(code), Date.now()]);
+    if (!consumed.affectedRows) throw new AuthError(401, "This sign-in link was already used. Start again.");
+    const user = await qOne(`SELECT * FROM users WHERE id = ? AND status = 'active'`, [row.user_id]);
+    if (!user) throw new AuthError(401, "This account is unavailable.");
+    res.json({ user: userView(user), ...(await issueDesktopTokens(user.id)) });
+  }));
+
+  app.post("/api/desktop/refresh", wrap(async (req, res) => {
+    const raw = String(req.body?.refreshToken || "");
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(raw)) throw new AuthError(401, "Please sign in again.");
+    const tokenHash = sha256(raw);
+    const row = await qOne(`SELECT t.*, u.status FROM desktop_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.kind = 'refresh'`, [tokenHash]);
+    if (!row || row.revoked_at || Number(row.expires_at) <= Date.now() || row.status !== "active") throw new AuthError(401, "Please sign in again.");
+    const used = await q(`UPDATE desktop_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`, [Date.now(), tokenHash]);
+    if (!used.affectedRows) throw new AuthError(401, "Please sign in again.");
+    const user = await qOne(`SELECT * FROM users WHERE id = ? AND status = 'active'`, [row.user_id]);
+    if (!user) throw new AuthError(401, "This account is unavailable.");
+    res.json({ user: userView(user), ...(await issueDesktopTokens(user.id, row.family_id)) });
+  }));
+
+  app.post("/api/desktop/revoke", wrap(async (req, res) => {
+    const raw = String(req.body?.refreshToken || "");
+    if (/^[A-Za-z0-9_-]{32,128}$/.test(raw)) {
+      const row = await qOne(`SELECT family_id FROM desktop_tokens WHERE token_hash = ? AND kind = 'refresh'`, [sha256(raw)]);
+      if (row) await q(`UPDATE desktop_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`, [Date.now(), row.family_id]);
+    }
+    res.json({ ok: true });
+  }));
+
+  app.get("/api/desktop/me", requireUser, (req, res) => res.json({ user: userView(req.user) }));
+  app.get("/api/desktop/ai-config", requireUser, wrap(async (req, res) => {
+    if (process.env.DESKTOP_MODE === "1") throw new AuthError(404, "Not found.");
+    const { preferred, keys } = await userAiConfig(req.user.id);
+    res.set("Cache-Control", "no-store").json({ preferred, keys });
+  }));
+
+  app.post("/api/desktop/jobs/reserve", requireUser, wrap(async (req, res) => {
+    const projectId = String(req.body?.projectId || "");
+    const requestId = String(req.body?.requestId || "");
+    const seconds = Number(req.body?.seconds);
+    const model = String(req.body?.model || "base");
+    const overlays = req.body?.overlays === true;
+    if (!/^[A-Za-z0-9_-]{12,32}$/.test(projectId) || !/^[A-Za-z0-9_.:-]{16,64}$/.test(requestId) || !Number.isFinite(seconds) || seconds < 0 || seconds > 12 * 3600) {
+      throw new AuthError(400, "This desktop processing request is invalid.");
+    }
+    if (!allowedModels(req.user.plan).includes(model)) throw new AuthError(403, "Your current plan doesn't include this transcription model.");
+    if (overlays && req.user.plan !== "pro" && !isStaff(req.user)) throw new AuthError(402, "Brand overlays are part of the Pro plan.");
+    const cost = creditBreakdown({ durationSec: seconds }).total;
+    const ticket = await transaction(async (conn) => {
+      const [old] = await conn.execute(`SELECT id,reserved_credits,status FROM desktop_job_tickets WHERE user_id=? AND request_id=? FOR UPDATE`, [req.user.id, requestId]);
+      if (old[0]) return old[0];
+      const [users] = await conn.execute(`SELECT desktop_credits FROM users WHERE id=? AND status='active' FOR UPDATE`, [req.user.id]);
+      const balance = Number(users[0]?.desktop_credits ?? 0);
+      if (balance < cost) throw new AuthError(402, `This job needs ${cost} desktop credits; your balance is ${balance}.`);
+      const id = randomToken(24);
+      const now = Date.now();
+      const next = balance - cost;
+      await conn.execute(`UPDATE users SET desktop_credits=?,updated_at=? WHERE id=?`, [next, now, req.user.id]);
+      await conn.execute(`INSERT INTO desktop_job_tickets (id,user_id,project_id,request_id,model,overlays,reserved_credits,status,expires_at,created_at) VALUES (?,?,?,?,?,?,?,'reserved',?,?)`,
+        [id, req.user.id, projectId, requestId, model, overlays ? 1 : 0, cost, now + 6 * 60 * 60_000, now]);
+      await conn.execute(`INSERT INTO desktop_credit_transactions (user_id,ticket_id,amount,reason,balance_after,created_at) VALUES (?,?,?,'reserve',?,?)`,
+        [req.user.id, id, -cost, next, now]);
+      return { id, reserved_credits: cost, model, overlays, status: "reserved", balance: next };
+    });
+    res.status(201).json({ ticketId: ticket.id, reservedCredits: Number(ticket.reserved_credits), balance: ticket.balance ?? req.user.desktop_credits });
+  }));
+
+  app.post("/api/desktop/jobs/:ticketId/start", requireUser, wrap(async (req, res) => {
+    const { ticketId } = req.params;
+    if (!/^[A-Za-z0-9_-]{32}$/.test(ticketId)) throw new AuthError(400, "This desktop job ticket is invalid.");
+    const now = Date.now();
+    const result = await transaction(async (conn) => {
+      const [rows] = await conn.execute(`SELECT status,expires_at FROM desktop_job_tickets WHERE id=? AND user_id=? FOR UPDATE`, [ticketId, req.user.id]);
+      const ticket = rows[0];
+      if (!ticket) throw new AuthError(404, "Desktop job ticket not found.");
+      if (ticket.status === "started") return { status: "started" };
+      if (ticket.status !== "reserved" || Number(ticket.expires_at) <= now) throw new AuthError(409, "This desktop job ticket has expired. Start the job again.");
+      await conn.execute(`UPDATE desktop_job_tickets SET status='started',started_at=? WHERE id=? AND status='reserved'`, [now, ticketId]);
+      return { status: "started" };
+    });
+    res.json(result);
+  }));
+
+  app.post("/api/desktop/jobs/:ticketId/settle", requireUser, wrap(async (req, res) => {
+    const { ticketId } = req.params;
+    const actualSeconds = Number(req.body?.actualSeconds);
+    const success = req.body?.success === true;
+    if (!/^[A-Za-z0-9_-]{32}$/.test(ticketId) || !Number.isFinite(actualSeconds) || actualSeconds < 0 || actualSeconds > 12 * 3600) {
+      throw new AuthError(400, "This desktop job ticket is invalid.");
+    }
+    const result = await transaction(async (conn) => {
+      const [rows] = await conn.execute(`SELECT * FROM desktop_job_tickets WHERE id=? AND user_id=? FOR UPDATE`, [ticketId, req.user.id]);
+      const t = rows[0];
+      if (!t) throw new AuthError(404, "Desktop job ticket not found.");
+      if (["settled", "released"].includes(t.status)) return { balance: Number(req.user.desktop_credits), status: t.status };
+      if (success && t.status !== "started") throw new AuthError(409, "The desktop job was not started with this ticket.");
+      // Once compute starts, a failed/canceled render still consumes its
+      // reservation. Only tickets canceled before start are refunded.
+      const billed = t.status === "started" ? (success ? creditBreakdown({ durationSec: actualSeconds }).total : Number(t.reserved_credits)) : 0;
+      const [users] = await conn.execute(`SELECT desktop_credits FROM users WHERE id=? FOR UPDATE`, [req.user.id]);
+      const balance = Number(users[0]?.desktop_credits ?? 0);
+      const adjustment = Number(t.reserved_credits) - billed;
+      const refund = Math.max(0, adjustment);
+      const extra = Math.max(0, -adjustment);
+      const chargedExtra = Math.min(extra, balance);
+      const next = balance + refund - chargedExtra;
+      const now = Date.now();
+      await conn.execute(`UPDATE users SET desktop_credits=?,updated_at=? WHERE id=?`, [next, now, req.user.id]);
+      const finalStatus = t.status === "reserved" ? "released" : "settled";
+      await conn.execute(`UPDATE desktop_job_tickets SET status=?,billed_credits=?,settled_at=? WHERE id=? AND status IN ('reserved','started')`, [finalStatus, billed, now, ticketId]);
+      if (refund || chargedExtra) await conn.execute(`INSERT INTO desktop_credit_transactions (user_id,ticket_id,amount,reason,balance_after,created_at) VALUES (?,?,?,?,?,?)`,
+        [req.user.id, ticketId, refund - chargedExtra, finalStatus === "released" ? "release" : success ? "settlement_adjustment" : "failed_job", next, now]);
+      return { balance: next, status: finalStatus, billedCredits: Math.min(billed, Number(t.reserved_credits) + balance) };
+    });
+    res.json(result);
+  }));
 
   app.post("/api/auth/signup", wrap(async (req, res) => {
     limits.signupIp.hit(`signup:${req.ip}`);

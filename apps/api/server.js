@@ -2,21 +2,23 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import { nanoid } from "nanoid";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
 import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS, LANGUAGES, isLanguage } from "./src/config.js";
 import { spawn } from "node:child_process";
-import { ENGINE_DIR } from "./src/paths.js";
+import { ENGINE_DIR, REPO_ROOT } from "./src/paths.js";
 import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src/paths.js";
 import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
-import { PRICING, creditBreakdown } from "./src/credits.js";
+import { PRICING, creditBreakdown, sourceSecondsOf } from "./src/credits.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabled } from "./src/db.js";
 import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
   AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
   isGuestId, loadUser, mountAuthRoutes, purgeExpiredSessions, requireRole, requireUser, userView,
+  setDesktopLocalUser,
 } from "./src/auth.js";
 import { getSetting, loadSettings, settingsView, updateSettings } from "./src/settings.js";
 import { IdempotencyStore, IdempotencyConflict } from "./src/idempotency.js";
@@ -25,16 +27,111 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
-import { aiKeyStatus, engineAiEnv, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
+import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
 const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
 // Guests can try RinDrow without an account, within limits; signing up
 // keeps their projects and unlocks downloads, publishing and more projects.
 const GUEST_MAX_PROJECTS = Math.max(1, parseInt(process.env.GUEST_MAX_PROJECTS, 10) || 2);
+const GUEST_MAX_UPLOAD_MB = Math.max(50, parseInt(process.env.GUEST_MAX_UPLOAD_MB, 10) || 500);
+const GUEST_MAX_MINUTES = Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30);
 const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 6), 60 * 60_000);
 const app = express();
+// The local desktop API is private to RinDrow's window. A new, random cookie
+// value is created for every launch by Electron and never exposed to the page.
+if (process.env.DESKTOP_MODE === "1") {
+  const secret = process.env.DESKTOP_SECRET || "";
+  if (!/^[a-f0-9]{64}$/i.test(secret)) {
+    console.error("[desktop] Missing or invalid DESKTOP_SECRET; refusing to start.");
+    process.exit(1);
+  }
+  const expected = Buffer.from(secret);
+  app.use("/api", (req, res, next) => {
+    if (req.path === "/health") return next();
+    const match = /(?:^|;\s*)rd_launch=([a-f0-9]+)/i.exec(req.headers.cookie || "");
+    const actual = Buffer.from(match?.[1] || "");
+    if (actual.length === expected.length && crypto.timingSafeEqual(actual, expected)) return next();
+    return res.status(403).json({ error: "Forbidden" });
+  });
+}
 const idem = new IdempotencyStore(DATA_DIR);
+const DESKTOP_API_BASE = (process.env.RINDROW_API_URL || "https://api.rindrow.com").replace(/\/$/, "");
+let desktopAccessToken = null;
+
+async function hostedDesktopRequest(pathname, body) {
+  if (!desktopAccessToken) throw new AuthError(401, "Sign in to continue.", "auth_required");
+  const response = await fetch(`${DESKTOP_API_BASE}${pathname}`, {
+    method: "POST", headers: { Authorization: `Bearer ${desktopAccessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}), signal: AbortSignal.timeout(20_000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new HttpError(response.status, data.error || "The hosted account service could not complete this request.");
+  return data;
+}
+
+async function hostedDesktopGet(pathname) {
+  if (!desktopAccessToken) throw new AuthError(401, "Sign in to continue.", "auth_required");
+  const response = await fetch(`${DESKTOP_API_BASE}${pathname}`, {
+    headers: { Authorization: `Bearer ${desktopAccessToken}` }, signal: AbortSignal.timeout(20_000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new HttpError(response.status, data.error || "Could not load your RinDrow account data.");
+  return data;
+}
+
+const releaseDesktopTicket = (ticketId) => hostedDesktopRequest(`/api/desktop/jobs/${ticketId}/settle`, { actualSeconds: 0, success: false });
+const settlingDesktopTickets = new Set();
+const settlementRetries = new Map();
+
+async function settleDesktopProject(project) {
+  if (!project?.desktopTicketId || project.desktopTicketSettled || settlingDesktopTickets.has(project.id) || !["done", "error", "canceled"].includes(project.status)) return;
+  settlingDesktopTickets.add(project.id);
+  const success = project.status === "done" && (project.clips || []).length > 0;
+  try {
+    const result = await hostedDesktopRequest(`/api/desktop/jobs/${project.desktopTicketId}/settle`, {
+      actualSeconds: success ? sourceSecondsOf(project.id) : 0, success,
+    });
+    settlementRetries.delete(project.id);
+    store.update(project.id, {
+      desktopTicketSettled: true,
+      ...(Number.isFinite(Number(result.balance)) ? { desktopCredits: Number(result.balance) } : {}),
+    }, { immediate: true });
+  } catch (e) {
+    const tries = (settlementRetries.get(project.id) || 0) + 1;
+    settlementRetries.set(project.id, tries);
+    console.warn(`[desktop] could not settle hosted usage for ${project.id}: ${e.message}`);
+    if (tries < 6) {
+      const timer = setTimeout(() => settleDesktopProject(store.get(project.id)), Math.min(60_000, tries * 5_000));
+      timer.unref?.();
+    }
+  } finally {
+    settlingDesktopTickets.delete(project.id);
+  }
+}
+
+async function reserveDesktopRun(projectId, options, seconds = sourceSecondsOf(projectId)) {
+  if (process.env.DESKTOP_MODE !== "1") return null;
+  return hostedDesktopRequest("/api/desktop/jobs/reserve", {
+    projectId,
+    requestId: `${projectId}.${crypto.randomBytes(12).toString("hex")}`,
+    seconds,
+    model: options?.model || "base",
+    overlays: !!options?.brandKit?.overlays,
+  });
+}
+
+async function enqueueDesktopRun(projectId, ticket) {
+  try {
+    jobs.enqueue(projectId);
+    if (ticket?.ticketId) await hostedDesktopRequest(`/api/desktop/jobs/${ticket.ticketId}/start`, {});
+  } catch (e) {
+    jobs.cancel(projectId);
+    if (ticket?.ticketId) await releaseDesktopTicket(ticket.ticketId).catch(() => {});
+    store.update(projectId, { status: "error", error: e.message, message: "", finishedAt: Date.now() }, { immediate: true });
+    throw e;
+  }
+}
 
 app.disable("x-powered-by");
 app.set("trust proxy", "loopback");
@@ -57,6 +154,33 @@ class HttpError extends Error {
   }
 }
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+if (process.env.DESKTOP_MODE === "1") {
+  app.post("/api/desktop/session", wrap(async (req, res) => {
+    const token = String(req.body?.accessToken || "");
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) throw new AuthError(401, "Please sign in again.");
+    const remote = await fetch(`${DESKTOP_API_BASE}/api/desktop/me`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(12_000),
+    });
+    const data = await remote.json().catch(() => ({}));
+    if (!remote.ok || !data.user) throw new AuthError(401, "Your desktop session expired. Sign in again.");
+    const aiResponse = await fetch(`${DESKTOP_API_BASE}/api/desktop/ai-config`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(12_000),
+    });
+    const aiConfig = await aiResponse.json().catch(() => ({}));
+    if (aiResponse.ok) setDesktopAiConfig(data.user.id, aiConfig);
+    desktopAccessToken = token;
+    setDesktopLocalUser({ ...data.user, role: "user" });
+    for (const project of store.list()) if (project.ownerId === data.user.id) settleDesktopProject(project);
+    res.json({ user: { ...data.user, role: "user" } });
+  }));
+  app.post("/api/desktop/logout", (req, res) => {
+    if (req.user?.id) setDesktopAiConfig(req.user.id, null);
+    desktopAccessToken = null;
+    setDesktopLocalUser(null);
+    res.json({ ok: true });
+  });
+}
 const isStaff = (u) => u && (u.role === "superadmin" || u.role === "staff");
 const llmConfigured = () => !!(getSetting("ANTHROPIC_API_KEY") || getSetting("GEMINI_API_KEY"));
 
@@ -74,6 +198,11 @@ function parseOptions(body, plan) {
     progressBar: boolOf(b.progressBar, false),
     fadeOut: boolOf(b.fadeOut, true),
     denoise: boolOf(b.denoise, false),
+    mirror: boolOf(b.mirror, false),
+    // smart framing: which layouts (auto mixes them) and what sits between panels
+    layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",
+    borders: ["none", "line", "gap"].includes(b.borders) ? b.borders : "none",
+    layoutStay: boolOf(b.layoutStay, false),   // false: prefer the layout, still switch for pace
     trimSilence: boolOf(b.trimSilence, true),
     captionLang: isLanguage(b.captionLang) ? b.captionLang : null,
     // Spoken-language for transcription (Whisper): null = auto-detect. Free.
@@ -102,7 +231,7 @@ function parseOptions(body, plan) {
 // (and guest) exports always carry the RinDrow watermark and only paid plans
 // (Creator/Pro) may change or remove it. Enforced server-side so the UI can't
 // be bypassed.
-const freeWatermarkForced = () => getSetting("FREE_PLAN_WATERMARK") === "on";
+const freeWatermarkForced = () => false; // Watermarks remain optional on every plan during launch.
 // Brand overlays (now playing, stickers, outro) are a Pro feature; staff can
 // always use them (to test). Enforced here so the UI can't be bypassed.
 const canUseOverlays = (user) => !!user && (user.plan === "pro" || isStaff(user));
@@ -173,14 +302,18 @@ async function requireLlmForCaptions(options, req) {
   if (!options.captionLang) return;
   if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
   const ai = await userAiConfig(req.user.id);
-  if (!(ai.keys[ai.preferred] || ai.adminKeys[ai.preferred])) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
+  if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
 }
 
 const isUserId = (u) => !!u?.id;
 
 // Snapshot a Brand Kit into the job options (the engine gets the JSON).
 async function applyBrandKit(options, ownerId, kitId) {
-  const kit = await getKit(ownerId, kitId);
+  let kit;
+  if (process.env.DESKTOP_MODE === "1") {
+    const { kits = [] } = await hostedDesktopGet("/api/brand-kits");
+    kit = kits.find((item) => item.id === kitId) || null;
+  } else kit = await getKit(ownerId, kitId);
   if (!kit) throw new HttpError(404, "Brand kit not found.");
   const c = kit.config || {};
   options.brandKit = c;
@@ -194,6 +327,33 @@ async function applyBrandKit(options, ownerId, kitId) {
   if (c.progressColor === "none") options.progressBar = false;
   if (typeof c.hookTitle === "boolean") options.hookTitle = c.hookTitle;
   return options;
+}
+
+async function syncDesktopAssets(options, ownerId) {
+  if (process.env.DESKTOP_MODE !== "1") return;
+  const entries = [];
+  if (options.watermarkMode === "logo" && options.watermarkLogo && LOGO_ID_RE.test(options.watermarkLogo)) {
+    entries.push({ id: options.watermarkLogo, route: `/api/watermark/logo/${options.watermarkLogo}`, folder: "logos", max: 2 * 1024 * 1024 });
+  }
+  const overlays = options.brandKit?.overlays || {};
+  for (const item of [...(overlays.stickers || []), ...(overlays.outro ? [overlays.outro] : [])]) {
+    const id = String(item?.asset || "");
+    if (/^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp|gif)$/.test(id)) {
+      entries.push({ id, route: `/api/brand/assets/${id}`, folder: "brand-assets", max: 6 * 1024 * 1024 });
+    }
+  }
+  for (const asset of entries) {
+    const file = path.join(DATA_DIR, asset.folder, ownerId, asset.id);
+    if (fs.existsSync(file)) continue;
+    const response = await fetch(`${DESKTOP_API_BASE}${asset.route}`, {
+      headers: { Authorization: `Bearer ${desktopAccessToken}` }, signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new HttpError(response.status === 404 ? 404 : 502, "A selected brand image is unavailable. Re-upload it in your Brand Kit and try again.");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > asset.max) throw new HttpError(400, "A selected brand image exceeds the allowed file size.");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, bytes, { flag: "wx" });
+  }
 }
 
 function clipView(projectId, c) {
@@ -255,7 +415,7 @@ async function findProject(req, id) {
   if (!isValidProjectId(id)) throw new HttpError(404, "Not found");
   const p = store.get(id) || (await loadProject(id));
   if (!p) throw new HttpError(404, "Not found");
-  if (process.env.DESKTOP_MODE !== "1" && (!req.actorId || p.ownerId !== req.actorId)) {
+  if (!req.actorId || p.ownerId !== req.actorId) {
     throw new HttpError(404, "Not found");
   }
   return p;
@@ -313,10 +473,11 @@ app.post("/api/waitlist", wrap(async (req, res) => {
     await q(`UPDATE users u JOIN waitlist w ON w.email = u.email
       SET u.plan = IF(w.bonus_granted_at IS NULL, 'creator', u.plan),
           u.credits = IF(w.bonus_granted_at IS NULL, GREATEST(u.credits, ?), u.credits),
+          u.desktop_credits = IF(w.bonus_granted_at IS NULL, GREATEST(u.desktop_credits, ?), u.desktop_credits),
           u.updated_at = IF(w.bonus_granted_at IS NULL, ?, u.updated_at),
           w.user_id = u.id, w.bonus_granted_at = COALESCE(w.bonus_granted_at, ?),
           w.status = 'converted', w.updated_at = ?, w.updated_by = NULL
-      WHERE u.email = ?`, [PLANS.creator.credits, now, now, now, email]);
+      WHERE u.email = ?`, [PLANS.creator.credits, PLANS.creator.desktopCredits, now, now, now, email]);
   }
   res.status(201).json({ ok: true, message: "You're on the list. We'll email you when RinDrow launches." });
 }));
@@ -324,6 +485,10 @@ app.post("/api/waitlist", wrap(async (req, res) => {
 const analyticsLimit = new Limiter(120, 60_000);
 const TRACKABLE_EVENTS = new Set(["page_view", "click", "download_click"]);
 app.post("/api/analytics/event", wrap(async (req, res) => {
+  if (process.env.DESKTOP_MODE === "1") {
+    const result = await hostedDesktopRequest("/api/analytics/event", req.body || {});
+    return res.status(202).json(result);
+  }
   analyticsLimit.hit(`analytics:${req.ip}`);
   const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 20) : [req.body || {}];
   const visitorId = /^[0-9a-f-]{36}$/i.test(String(req.body?.visitorId || "")) ? String(req.body.visitorId) : null;
@@ -343,6 +508,27 @@ app.post("/api/analytics/event", wrap(async (req, res) => {
   }
   res.status(202).json({ ok: true, accepted });
 }));
+
+if (process.env.DESKTOP_MODE === "1") {
+  // Account profile, password and deletion actions always target the hosted
+  // identity service. The local API never writes account credentials to disk.
+  app.use("/api/auth", (req, res, next) => {
+    if (req.path === "/me" && req.method === "GET" && !desktopAccessToken) return res.json({ user: null, google: false });
+    if (!desktopAccessToken) return res.status(401).json({ error: "Sign in through your browser to continue.", code: "auth_required" });
+    (async () => {
+      const headers = { Authorization: `Bearer ${desktopAccessToken}` };
+      let body;
+      if (!["GET", "HEAD"].includes(req.method) && req.body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        body = JSON.stringify(req.body);
+      }
+      const remote = await fetch(`${DESKTOP_API_BASE}${req.originalUrl}`, { method: req.method, headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+      const type = remote.headers.get("content-type");
+      if (type) res.set("Content-Type", type);
+      res.status(remote.status).send(Buffer.from(await remote.arrayBuffer()));
+    })().catch((e) => next(new HttpError(502, "Could not reach the RinDrow account service. Check your connection and try again.")));
+  });
+}
 
 // ---------------------------------------------------------------- auth
 mountAuthRoutes(app, {
@@ -366,6 +552,7 @@ mountAuthRoutes(app, {
 // (download, publish, channels) and everything else needs an account.
 const GUEST_OK = [
   /^\/waitlist$/,
+  /^\/downloads\/windows$/,
   /^\/workspace$/,
   /^\/events$/,
   /^\/projects$/,
@@ -376,13 +563,39 @@ const GUEST_OK = [
 ];
 app.use("/api", (req, res, next) => {
   if (req.user) return next();
+  if (process.env.DESKTOP_MODE === "1" && ["/desktop/session", "/desktop/logout", "/auth/me"].includes(req.path)) return next();
   if (/^\/auth\/[a-z]+\/callback$/.test(req.path)) return next(); // platform OAuth returns (state carries the user)
   if (GUEST_OK.some((re) => re.test(req.path))) return next();
   return requireUser(req, res, next);
 });
 
+if (process.env.DESKTOP_MODE === "1") {
+  // The Windows app has no guest trial path. Account identity and usage always
+  // come from the hosted API, while media and rendering stay on this machine.
+  app.get("/api/auth/me", (req, res, next) => {
+    if (!desktopAccessToken) return res.json({ user: null, google: false });
+    fetch(`${DESKTOP_API_BASE}/api/desktop/me`, { headers: { Authorization: `Bearer ${desktopAccessToken}` }, signal: AbortSignal.timeout(12_000) })
+      .then(async (remote) => {
+        const data = await remote.json().catch(() => ({}));
+        if (!remote.ok || !data.user) return res.json({ user: null, google: false });
+        setDesktopLocalUser({ ...data.user, role: "user" });
+        res.set("Cache-Control", "no-store").json({ user: { ...data.user, role: "user" }, google: false });
+      }).catch(next);
+  });
+}
+
 // What this visitor can do (drives the UI).
 app.get("/api/workspace", wrap(async (req, res) => {
+  if (process.env.DESKTOP_MODE === "1") {
+    if (!desktopAccessToken || !req.user) throw new AuthError(401, "Sign in to continue.", "auth_required");
+    const remote = await fetch(`${DESKTOP_API_BASE}/api/workspace`, { headers: { Authorization: `Bearer ${desktopAccessToken}` }, signal: AbortSignal.timeout(12_000) });
+    const data = await remote.json().catch(() => ({}));
+    if (!remote.ok) throw new HttpError(503, "Could not sync your RinDrow account. Check your connection and retry.");
+    if (data.user) data.user.role = "user";
+    delete data.adminPath;
+    res.set("Cache-Control", "no-store");
+    return res.json(data);
+  }
   const staff = isStaff(req.user);
   const ai = req.user ? await aiKeyStatus(req.user.id) : { preferred: getSetting("ANTHROPIC_API_KEY") ? "anthropic" : "gemini", providers: {
     anthropic: { configured: !!getSetting("ANTHROPIC_API_KEY"), personal: false, managed: !!getSetting("ANTHROPIC_API_KEY") },
@@ -410,11 +623,68 @@ app.get("/api/workspace", wrap(async (req, res) => {
 }));
 
 app.get("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
+  if (process.env.DESKTOP_MODE === "1") {
+    const remote = await fetch(`${DESKTOP_API_BASE}/api/account/ai-keys`, {
+      headers: { Authorization: `Bearer ${desktopAccessToken}` }, signal: AbortSignal.timeout(15_000),
+    });
+    const data = await remote.json().catch(() => ({}));
+    if (!remote.ok) throw new HttpError(remote.status, data.error || "Could not load your AI provider settings.");
+    return res.set("Cache-Control", "no-store").json(data);
+  }
   res.json(await aiKeyStatus(req.user.id));
 }));
 app.put("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
+  if (process.env.DESKTOP_MODE === "1") {
+    const remote = await fetch(`${DESKTOP_API_BASE}/api/account/ai-keys`, {
+      method: "PUT", headers: { Authorization: `Bearer ${desktopAccessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(req.body || {}), signal: AbortSignal.timeout(20_000),
+    });
+    const data = await remote.json().catch(() => ({}));
+    if (!remote.ok) throw new HttpError(remote.status, data.error || "Could not save your AI provider settings.");
+    const keys = await hostedDesktopGet("/api/desktop/ai-config").catch(() => null);
+    if (keys) setDesktopAiConfig(req.user.id, keys);
+    return res.json(data);
+  }
   res.json(await updateUserAiKeys(req.user.id, req.body));
 }));
+
+if (process.env.DESKTOP_MODE === "1") {
+  app.use("/api", (req, res, next) => {
+    if (!desktopAccessToken || !req.user) return next();
+    const p = req.path;
+    const proxy = p.startsWith("/brand-kits") || p.startsWith("/analytics") || p.startsWith("/billing") ||
+      p === "/accounts" || p.startsWith("/accounts/") || p === "/publish" || p.startsWith("/publish/") ||
+      p === "/account/ai-keys" || p === "/analytics/event" || p.startsWith("/watermark/logo") || p.startsWith("/brand/assets") ||
+      (p === "/auth/me" && req.method !== "GET") ||
+      (p.startsWith("/auth/") && !["/auth/me", "/auth/config"].includes(p));
+    if (!proxy) return next();
+    (async () => {
+      const headers = { Authorization: `Bearer ${desktopAccessToken}` };
+      let body;
+      if (!["GET", "HEAD"].includes(req.method) && req.body !== undefined) {
+        headers["Content-Type"] = req.get("content-type")?.split(";")[0] || "application/json";
+        body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+      }
+      const remote = await fetch(`${DESKTOP_API_BASE}${req.originalUrl}`, { method: req.method, headers, body, redirect: "manual", signal: AbortSignal.timeout(60_000) });
+      if (remote.ok && req.method === "PUT" && p === "/account/ai-keys") {
+        const keysResponse = await fetch(`${DESKTOP_API_BASE}/api/desktop/ai-config`, {
+          headers: { Authorization: `Bearer ${desktopAccessToken}` }, signal: AbortSignal.timeout(12_000),
+        });
+        if (keysResponse.ok) setDesktopAiConfig(req.user.id, await keysResponse.json().catch(() => null));
+      }
+      const type = remote.headers.get("content-type");
+      const location = remote.headers.get("location");
+      if (type) res.set("Content-Type", type);
+      if (location) res.set("Location", location);
+      res.status(remote.status);
+      if ([301, 302, 303, 307, 308].includes(remote.status)) return res.end();
+      res.send(Buffer.from(await remote.arrayBuffer()));
+    })().catch((e) => {
+      if (!res.headersSent) res.status(502).json({ error: "Could not reach RinDrow account services. Check your connection and try again." });
+      console.warn(`[desktop] hosted service request failed: ${e.message}`);
+    });
+  });
+}
 
 mountUserProductRoutes(app, { wrap, store, publisher });
 
@@ -422,6 +692,7 @@ mountUserProductRoutes(app, { wrap, store, publisher });
 // Create: multipart file upload OR { url } JSON. Honors Idempotency-Key (per
 // user), so a retried / double-submitted request returns the original project.
 app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res) => {
+  if (process.env.DESKTOP_MODE === "1" && (!desktopAccessToken || !req.user)) throw new AuthError(401, "Sign in before creating a project.", "auth_required");
   const owner = req.user ? req.user.id : ensureGuest(req, res);
   const scope = `create:${owner}`;
   const key = IdempotencyStore.readKey(req);
@@ -431,6 +702,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
   enforcePlanWatermark(options, req.user);
   enforcePlanOverlays(options, req.user);
+  if (process.env.DESKTOP_MODE === "1") await syncDesktopAssets(options, owner);
   const fp = IdempotencyStore.fingerprint(scope, {
     options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null,
   });
@@ -449,6 +721,16 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     }
     if (active >= 1) throw new HttpError(429, "Your video is still processing. Wait for it to finish, or create a free account to run more.");
     guestCreateLimit.hit(`guest:${req.ip}`);
+    // Guest trial: try everything that shows the product off, within limits.
+    // Downloading, publishing and the rest need a free account.
+    if (req.file && req.file.size > GUEST_MAX_UPLOAD_MB * 1024 * 1024) {
+      fs.rmSync(req.file.path, { force: true });
+      throw new AuthError(401, `Videos over ${GUEST_MAX_UPLOAD_MB} MB need a free account.`, "auth_required");
+    }
+    Object.assign(options, {
+      model: "base", n: Math.min(options.n || 8, 10), captionLang: null,
+      quality: options.quality === "1080" ? "720" : options.quality, guestLimits: true,
+    });
   } else if (active >= MAX_ACTIVE_PER_USER) {
     throw new HttpError(429, `You already have ${active} video${active === 1 ? "" : "s"} processing. Wait for one to finish.`);
   }
@@ -457,7 +739,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   // charge happens on success from the probed source length. For links the
   // duration isn't known yet, so we gate on the minimum and charge the real
   // amount once it's fetched.
-  if (req.user) {
+  if (req.user && process.env.DESKTOP_MODE !== "1") {
     const est = creditBreakdown({ durationSec: Number(body.durationSec) || 0, options });
     if (Number(req.user.credits) < est.total) {
       throw new HttpError(402, `This needs about ${est.total} credit${est.total === 1 ? "" : "s"}, but you have ${req.user.credits}. Add credits or upgrade your plan to keep going.`);
@@ -467,6 +749,11 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   let source;
   if (req.file) {
     source = { kind: "upload", name: req.file.originalname.slice(0, 200), input: req.file.path };
+    // Phones name videos with random ids (EBF6BA8E-..., IMG_1234): show something readable instead.
+    const base = path.basename(req.file.originalname, path.extname(req.file.originalname));
+    if (/^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(base) || /^(img|vid|mov|pxl|dsc|video|trim|rpreplay)[_-]?[\w-]*\d{3,}/i.test(base) || /^\d{8,}$/.test(base)) {
+      source.title = `Video from ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+    }
   } else if (body.localPath && process.env.DESKTOP_MODE === "1") {
     const lp = path.resolve(String(body.localPath));
     if (!MEDIA_EXTS.has(path.extname(lp).toLowerCase()) || !fs.existsSync(lp) || !fs.statSync(lp).isFile()) {
@@ -481,11 +768,28 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   }
 
   const id = req.projectId;
+  let desktopTicket = null;
+  if (process.env.DESKTOP_MODE === "1") {
+    desktopTicket = await hostedDesktopRequest("/api/desktop/jobs/reserve", {
+      projectId: id,
+      requestId: `${id}.${crypto.randomBytes(12).toString("hex")}`,
+      seconds: Number(body.durationSec) || 0,
+      model: options.model,
+      overlays: !!options.brandKit?.overlays,
+    });
+  }
   fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
   const project = store.create({ id, ownerId: owner, source, options, idempotencyKey: key });
+  if (desktopTicket) {
+    project.desktopTicketId = desktopTicket.ticketId;
+    store.update(id, { desktopTicketId: desktopTicket.ticketId }, { immediate: true });
+  }
   try {
     jobs.enqueue(id);
+    if (desktopTicket?.ticketId) await hostedDesktopRequest(`/api/desktop/jobs/${desktopTicket.ticketId}/start`, {});
   } catch (e) {
+    jobs.cancel(id);
+    if (desktopTicket?.ticketId) await releaseDesktopTicket(desktopTicket.ticketId).catch(() => {});
     store.update(id, { status: "error", error: e.message }, { immediate: true });
     throw new HttpError(429, e.message);
   }
@@ -496,9 +800,6 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
 }));
 
 app.get("/api/projects", (req, res) => {
-  if (process.env.DESKTOP_MODE === "1") {
-    return res.json(store.list().map(summaryView).slice(0, 200));
-  }
   if (!req.actorId) return res.json([]);
   res.json(store.list().filter((p) => p.ownerId === req.actorId).map(summaryView).slice(0, 200));
 });
@@ -520,8 +821,13 @@ app.post("/api/projects/:id/retry", wrap(async (req, res) => {
   if (jobs.isActive(p.id)) return res.json(projectView(p));
   if (!store.get(p.id)) throw new HttpError(409, "This project can't be retried.");
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
+  let newTicket = null;
+  if (process.env.DESKTOP_MODE === "1") {
+    newTicket = await reserveDesktopRun(p.id, p.options);
+    store.update(p.id, { desktopTicketId: newTicket.ticketId, desktopTicketSettled: false });
+  }
   store.resetForRun(p.id, p.job === "rerender" ? "rerender" : "run");
-  jobs.enqueue(p.id);
+  await enqueueDesktopRun(p.id, newTicket);
   res.json(projectView(store.get(p.id)));
 }));
 
@@ -536,9 +842,11 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   const n = req.body?.n != null ? Math.min(100, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n; // up to 100 per project
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
-  store.update(p.id, { options: { ...p.options, n, fill: true } });
+  const options = { ...p.options, n, fill: true };
+  const ticket = await reserveDesktopRun(p.id, options);
+  store.update(p.id, { options, ...(ticket ? { desktopTicketId: ticket.ticketId, desktopTicketSettled: false } : {}) });
   store.resetForRun(p.id, "run");
-  jobs.enqueue(p.id);
+  await enqueueDesktopRun(p.id, ticket);
   res.json(projectView(store.get(p.id)));
 }));
 
@@ -574,7 +882,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const lang = req.body?.lang;
   if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
   const ai = await userAiConfig(req.user?.id);
-  if (!(ai.keys[ai.preferred] || ai.adminKeys[ai.preferred])) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
+  if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
   const clipId = req.body?.clipId;
   const want = clipId && CLIP_ID_RE.test(clipId) ? path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.${lang}.srt`) : null;
@@ -606,9 +914,12 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   else Object.assign(merged, { brandKit: p.options.brandKit || null, brandKitId: p.options.brandKitId || null, brandKitName: p.options.brandKitName || null });
   enforcePlanWatermark(merged, req.user);
   enforcePlanOverlays(merged, req.user);
+  if (process.env.DESKTOP_MODE === "1") await syncDesktopAssets(merged, p.ownerId);
+  const ticket = await reserveDesktopRun(p.id, merged);
+  if (ticket) store.update(p.id, { desktopTicketId: ticket.ticketId, desktopTicketSettled: false });
   store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
   store.resetForRun(p.id, "rerender");
-  jobs.enqueue(p.id);
+  await enqueueDesktopRun(p.id, ticket);
   res.json(projectView(store.get(p.id)));
 }));
 
@@ -681,6 +992,24 @@ app.get("/api/brand/assets/:id", wrap(async (req, res) => {
   res.sendFile(file);
 }));
 
+// ---------------------------------------------------------------- desktop download
+// The Windows installer: DESKTOP_WINDOWS_INSTALLER, else the newest one built
+// in dist-desktop/. Production usually hosts it on a CDN instead
+// (VITE_DESKTOP_WINDOWS_URL), and this route is only a fallback.
+app.get("/api/downloads/windows", (req, res) => {
+  let file = process.env.DESKTOP_WINDOWS_INSTALLER || "";
+  if (!file) {
+    const found = fs.readdirSync(REPO_ROOT)
+      .filter((d) => /^dist-desktop/.test(d))
+      .flatMap((d) => (fs.statSync(path.join(REPO_ROOT, d)).isDirectory() ? fs.readdirSync(path.join(REPO_ROOT, d)).map((f) => path.join(REPO_ROOT, d, f)) : []))
+      .filter((f) => /RinDrow-Setup-[^\/]*\.exe$/i.test(f))
+      .sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs);
+    if (found.length) file = found[0];
+  }
+  if (!file || !fs.existsSync(file)) return res.status(404).json({ error: "The Windows installer isn't available yet." });
+  res.download(file, "RinDrow-Setup.exe");
+});
+
 // ---------------------------------------------------------------- clip editor
 // Trim a clip and fix caption words, then re-render just that clip. Edits are
 // stored next to the clip (clips/<id>.edits.json) and applied by the engine.
@@ -720,8 +1049,40 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
   res.json({
     clipId, start, end, original: bounds, from, to, duration, words, overrides: edits.words || {},
     sounds, soundsCustom: Array.isArray(edits.sfx), soundKinds: SOUND_KINDS,
-    edited: !!(edits.start || edits.words || edits.sfx),
+    // per-clip mirror (null = follow the project) and text added on top
+    mirror: typeof edits.mirror === "boolean" ? edits.mirror : null, projectMirror: !!p.options?.mirror,
+    texts: Array.isArray(edits.texts) ? edits.texts : [],
+    reaction: edits.reaction || null,
+    layout: edits.layout || null, projectLayout: p.options?.reframe === "smart" ? (p.options.layoutLock || "auto") : null,
+    edited: !!(edits.start || edits.words || edits.sfx || edits.texts?.length || typeof edits.mirror === "boolean"),
   });
+}));
+
+// The user's own reaction video for one clip (face cam, commentary): shown
+// picture-in-picture or stacked, synced to the clip's start. Up to 1 GB.
+const reactionUpload = multer({
+  storage: multer.diskStorage({ destination: UPLOADS_DIR, filename: (_r, f, cb) => cb(null, `rx_${nanoid(12)}${path.extname(f.originalname).toLowerCase()}`) }),
+  limits: { fileSize: 1024 * 1024 * 1024, files: 1 },
+  fileFilter: (_r, f, cb) => cb(null, [".mp4", ".mov", ".webm", ".mkv", ".m4v"].includes(path.extname(f.originalname).toLowerCase())),
+});
+app.post("/api/projects/:id/clips/:clipId/reaction", (req, res, next) => reactionUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Reaction videos can be up to 1 GB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId } = req.params;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  if (!req.file) throw new HttpError(400, "Choose a video file (MP4, MOV, WEBM or MKV).");
+  const dir = path.join(PROJECTS_DIR, p.id, "clips");
+  const file = path.join(dir, `${clipId}.edits.json`);
+  if (!fs.existsSync(path.join(dir, `${clipId}.plan.json`))) { fs.rmSync(req.file.path, { force: true }); throw new HttpError(409, "This clip can't be edited yet."); }
+  const prev = readJson(file) || {};
+  if (prev.reaction?.file) fs.rmSync(path.join(dir, prev.reaction.file), { force: true });
+  const name = `${clipId}.reaction${path.extname(req.file.path)}`;
+  fs.renameSync(req.file.path, path.join(dir, name));
+  const reaction = { file: name, pos: prev.reaction?.pos || "tr", audio: prev.reaction?.audio || "mix", original: req.file.originalname.slice(0, 120) };
+  fs.writeFileSync(file, JSON.stringify({ ...prev, reaction }));
+  res.json({ reaction });
 }));
 
 app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
@@ -756,13 +1117,46 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
         .map((x) => ({ t: Math.round(Number(x?.t) * 1000) / 1000, kind: String(x?.kind || "") }))
         .filter((x) => Number.isFinite(x.t) && x.t >= 0 && x.t <= duration && SOUND_KINDS.some(([k]) => k === x.kind));
     }
+    // Mirror: true/false for this clip, null = follow the project (not sent: keep).
+    const prev = readJson(file) || {};
+    const mirror = b.mirror === undefined ? prev.mirror : (typeof b.mirror === "boolean" ? b.mirror : undefined);
+    // Layout locked on this clip (smart framing); null = follow the project (not sent: keep).
+    const LAYOUT_IDS = ["auto", "solo", "duo", "reaction", "context", "trio"];
+    let reaction = prev.reaction || null;
+    if (reaction && b.reaction === null) {           // removed in the editor
+      fs.rmSync(path.join(dir, "clips", reaction.file), { force: true });
+      reaction = null;
+    } else if (reaction && b.reaction && typeof b.reaction === "object") {
+      reaction = {
+        ...reaction,
+        pos: ["tl", "tr", "bl", "br", "top", "bottom"].includes(b.reaction.pos) ? b.reaction.pos : reaction.pos,
+        audio: b.reaction.audio === "mute" ? "mute" : "mix",
+      };
+    }
+    const layout = b.layout === undefined ? prev.layout : (LAYOUT_IDS.includes(b.layout) ? b.layout : undefined);
+    // Text on the clip: up to 10 lines, source-time ranges inside the video (not sent: keep).
+    let texts = b.texts === undefined ? prev.texts : undefined;
+    if (Array.isArray(b.texts)) {
+      texts = b.texts.slice(0, 10).map((x) => ({
+        text: String(x?.text || "").replace(/[\u0000-\u001f{}\\]/g, "").trim().slice(0, 80),
+        start: Math.round(Number(x?.start) * 1000) / 1000,
+        end: Math.round(Number(x?.end) * 1000) / 1000,
+        pos: ["top", "middle", "bottom"].includes(x?.pos) ? x.pos : "top",
+        style: x?.style === "box" ? "box" : "bold",
+      })).filter((x) => x.text && Number.isFinite(x.start) && Number.isFinite(x.end) && x.start >= 0 && x.end <= duration + 0.01 && x.end - x.start >= 0.2);
+    }
     fs.writeFileSync(file, JSON.stringify({
       start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words, ...(sfx ? { sfx } : {}),
+      ...(typeof mirror === "boolean" ? { mirror } : {}), ...(texts?.length ? { texts } : {}), ...(layout ? { layout } : {}),
+      ...(reaction ? { reaction } : {}),
     }));
   }
+  const bounds = clipBounds(dir, clipId);
+  const ticket = await reserveDesktopRun(p.id, p.options, Math.max(0, (bounds?.end || 0) - (bounds?.start || 0)));
+  if (ticket) store.update(p.id, { desktopTicketId: ticket.ticketId, desktopTicketSettled: false });
   store.update(p.id, { rerenderClips: [clipId] });
   store.resetForRun(p.id, "rerender");
-  jobs.enqueue(p.id);
+  await enqueueDesktopRun(p.id, ticket);
   res.json(projectView(store.get(p.id)));
 }));
 
@@ -1068,12 +1462,13 @@ app.get("/api/admin/users", adminOnly, wrap(async (req, res) => {
 app.patch("/api/admin/users/:id", adminOnly, wrap(async (req, res) => {
   const target = await qOne(`SELECT * FROM users WHERE id = ?`, [req.params.id]);
   if (!target) throw new HttpError(404, "User not found.");
-  const { plan, status, role, credits } = req.body || {};
+  const { plan, status, role, credits, desktopCredits, addCredits, addDesktopCredits } = req.body || {};
   const sets = [];
   const args = [];
   if (plan !== undefined) {
     if (!PLANS[plan]) throw new HttpError(400, "Unknown plan.");
-    sets.push("plan = ?"); args.push(plan);
+    sets.push("plan = ?, credits = GREATEST(credits, ?), desktop_credits = GREATEST(desktop_credits, ?)");
+    args.push(plan, PLANS[plan].credits, PLANS[plan].desktopCredits);
   }
   if (status !== undefined) {
     if (!["active", "suspended"].includes(status)) throw new HttpError(400, "Unknown status.");
@@ -1091,6 +1486,18 @@ app.patch("/api/admin/users/:id", adminOnly, wrap(async (req, res) => {
     const n = parseInt(credits, 10);
     if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new HttpError(400, "Credits must be a positive number.");
     sets.push("credits = ?"); args.push(n);
+  }
+  if (desktopCredits !== undefined) {
+    const n = parseInt(desktopCredits, 10);
+    if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new HttpError(400, "Credits must be a positive number.");
+    sets.push("desktop_credits = ?"); args.push(n);
+  }
+  // Top-ups add to what the user already has (never below zero, capped).
+  for (const [value, col] of [[addCredits, "credits"], [addDesktopCredits, "desktop_credits"]]) {
+    if (value === undefined) continue;
+    const n = parseInt(value, 10);
+    if (!Number.isFinite(n) || n === 0 || Math.abs(n) > 1_000_000) throw new HttpError(400, "Enter an amount between 1 and 1,000,000.");
+    sets.push(`${col} = LEAST(10000000, GREATEST(0, COALESCE(${col}, 0) + ?))`); args.push(n);
   }
   if (!sets.length) throw new HttpError(400, "Nothing to change.");
   await q(`UPDATE users SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, [...args, Date.now(), target.id]);
@@ -1139,6 +1546,10 @@ if (fs.existsSync(path.join(WEB_DIST, "index.html"))) {
 }
 
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
+
+if (process.env.DESKTOP_MODE === "1") {
+  store.on("change", settleDesktopProject);
+}
 
 // ---------------------------------------------------------------- errors
 // eslint-disable-next-line no-unused-vars

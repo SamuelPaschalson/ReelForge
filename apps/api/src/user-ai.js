@@ -3,6 +3,17 @@ import { decrypt, encrypt } from "./crypto.js";
 import { getSetting } from "./settings.js";
 
 const providers = new Set(["anthropic", "gemini"]);
+const desktopConfigs = new Map();
+
+export function setDesktopAiConfig(userId, cfg) {
+  if (!userId) return;
+  if (!cfg) desktopConfigs.delete(userId);
+  else desktopConfigs.set(userId, {
+    preferred: providers.has(cfg.preferred) ? cfg.preferred : "anthropic",
+    keys: { anthropic: cfg.keys?.anthropic || null, gemini: cfg.keys?.gemini || null },
+    adminKeys: { anthropic: null, gemini: null },
+  });
+}
 
 function open(blob) {
   if (!blob) return null;
@@ -10,6 +21,7 @@ function open(blob) {
 }
 
 export async function userAiConfig(userId) {
+  if (process.env.DESKTOP_MODE === "1") return desktopConfigs.get(userId) || { preferred: "anthropic", keys: { anthropic: null, gemini: null }, adminKeys: { anthropic: null, gemini: null } };
   let row = null;
   try { if (userId) row = await qOne("SELECT * FROM user_ai_keys WHERE user_id = ?", [userId]); } catch { /* standalone desktop mode has no account database */ }
   const userKeys = { anthropic: open(row?.anthropic_enc), gemini: open(row?.gemini_enc) };
@@ -25,6 +37,7 @@ export async function aiKeyStatus(userId) {
   const cfg = await userAiConfig(userId);
   return {
     preferred: cfg.preferred,
+    active: activeProvider(cfg),
     providers: Object.fromEntries([...providers].map((p) => [p, {
       configured: !!(cfg.keys[p] || cfg.adminKeys[p]),
       personal: !!cfg.keys[p],
@@ -65,13 +78,30 @@ export async function updateUserAiKeys(userId, body = {}) {
   return aiKeyStatus(userId);
 }
 
+const keyFor = (cfg, p) => cfg.keys?.[p] || cfg.adminKeys?.[p] || "";
+const modelFor = (p) => (p === "gemini" ? (process.env.REELFORGE_GEMINI_MODEL || "gemini-2.5-flash") : (process.env.REELFORGE_CLAUDE_MODEL || "claude-haiku-5-5"));
+const engineName = (p) => (p === "gemini" ? "gemini" : "claude");
+
+// The provider a job really uses: the user's choice when it has a key (theirs or
+// ours), otherwise whichever provider does. null when no AI key exists at all.
+export function activeProvider(cfg) {
+  if (keyFor(cfg, cfg.preferred)) return cfg.preferred;
+  return [...providers].find((p) => keyFor(cfg, p)) || null;
+}
+
+export const aiAvailable = (cfg) => !!activeProvider(cfg);
+
+// Engine env: the active provider first, and the other one (when it has a key)
+// as a backup the engine switches to if the first fails mid-job.
 export function engineAiEnv(cfg) {
-  const provider = cfg.preferred;
-  const key = cfg.keys[provider] || cfg.adminKeys[provider] || "";
+  const provider = activeProvider(cfg) || cfg.preferred;
+  const backup = [...providers].find((p) => p !== provider && keyFor(cfg, p)) || "";
   return {
-    REELFORGE_LLM_PROVIDER: provider === "gemini" ? "gemini" : "claude",
-    REELFORGE_LLM_MODEL: provider === "gemini" ? (process.env.REELFORGE_GEMINI_MODEL || "gemini-2.5-flash") : (process.env.REELFORGE_CLAUDE_MODEL || "claude-haiku-5-5"),
-    ANTHROPIC_API_KEY: provider === "anthropic" ? key : "",
-    GEMINI_API_KEY: provider === "gemini" ? key : "",
+    REELFORGE_LLM_PROVIDER: engineName(provider),
+    REELFORGE_LLM_MODEL: modelFor(provider),
+    REELFORGE_LLM_FALLBACK: backup ? engineName(backup) : "",
+    REELFORGE_LLM_FALLBACK_MODEL: backup ? modelFor(backup) : "",
+    ANTHROPIC_API_KEY: keyFor(cfg, "anthropic"),
+    GEMINI_API_KEY: keyFor(cfg, "gemini"),
   };
 }

@@ -5,17 +5,17 @@ import { CheckIcon, ArrowRight } from "./Icons.jsx";
 // the server's PLANS (apps/api/src/auth.js).
 const PLANS = [
   {
-    id: "free", name: "Free", price: "$0", per: "forever", credits: 50, desktopCredits: 150, blurb: "Everything you need to start posting.",
+    id: "free", name: "Free", price: "$0", per: "forever", credits: 50, desktopCredits: 100, blurb: "Everything you need to start posting.",
     features: ["Face-tracked vertical clips", "Split long videos into parts", "Animated captions and hook titles", "Flash transcription", "Publish to all 4 platforms"],
     cta: "Start free",
   },
   {
-    id: "creator", name: "Creator", price: "$6", per: "/ month", credits: 2000, desktopCredits: 6000, blurb: "For creators posting every day.", featured: true,
+    id: "creator", name: "Creator", price: "$6", per: "/ month", credits: 1000, desktopCredits: 2000, blurb: "For creators posting every day.", featured: true,
     features: ["Everything in Free", "Pro transcription (sharper)", "Brand kits and caption designer", "Scheduling to every platform", "Captions and subtitles in 25+ languages"],
     cta: "Start with Creator",
   },
   {
-    id: "pro", name: "Pro", price: "$12", per: "/ month", credits: 1000, desktopCredits: 3000, blurb: "For teams and high-volume channels.",
+    id: "pro", name: "Pro", price: "$12", per: "/ month", credits: 2000, desktopCredits: 4000, blurb: "For teams and high-volume channels.",
     features: ["Everything in Creator", "Max transcription (best accuracy)", "Highest monthly allowance", "Priority processing and support"],
     cta: "Go Pro",
   },
@@ -47,7 +47,7 @@ export default function Pricing({ onStart }) {
                 <span className={`pb-1.5 text-sm ${p.featured ? "text-cream-100/50" : "text-ink-400"}`}>{p.per}</span>
               </div>
               <p className={`mt-2 text-sm font-semibold ${p.featured ? "text-cream-100/80" : "text-ink-600"}`}>{p.credits.toLocaleString()} web credits</p>
-              <p className={`mt-1 text-xs ${p.featured ? "text-cream-100/55" : "text-ink-400"}`}>Desktop app at launch: {p.desktopCredits.toLocaleString()} processing credits (3×)</p>
+              <p className={`mt-1 text-xs ${p.featured ? "text-cream-100/55" : "text-ink-400"}`}>Desktop app at launch: {p.desktopCredits.toLocaleString()} processing credits (2×)</p>
               <ul className="mt-7 flex-1 space-y-3">
                 {p.features.map((f) => (
                   <li key={f} className={`flex items-start gap-2.5 text-sm ${p.featured ? "text-cream-100/85" : "text-ink-600"}`}>
