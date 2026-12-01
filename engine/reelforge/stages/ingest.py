@@ -11,6 +11,8 @@ streams / playlists are refused.
 
 from __future__ import annotations
 
+import io
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -105,7 +107,14 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     }
     # One metadata request: checks the link and resolves which streams will
     # be fetched (and their sizes) before a single byte is downloaded.
-    with yt_dlp.YoutubeDL(opts) as ydl:
+    # Server IPs get YouTube's "confirm you're not a bot" check. An admin can
+    # add a proxy and/or a cookies.txt (Admin > Platforms); cookies are handed
+    # over in memory only, never written to disk.
+    proxy = (os.environ.get("REELFORGE_YTDLP_PROXY") or "").strip()
+    if proxy:
+        opts["proxy"] = proxy
+    cookies = os.environ.get("REELFORGE_YTDLP_COOKIES") or ""
+    with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
         info = ydl.extract_info(url, download=False)
     if info is None:
         raise RuntimeError("Could not read that link.")
@@ -135,7 +144,7 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     opts["progress_hooks"] = [tracker.hook]
     if progress:
         progress(f"downloading: {(info.get('title') or url)[:80]}")
-    with yt_dlp.YoutubeDL(opts) as ydl:
+    with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
         ydl.download([url])
 
     downloaded = _find_downloaded(project_dir)
@@ -150,6 +159,16 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     source.source_url = url
     source.title = info.get("title")
     return source
+
+
+def _with_cookies(opts: dict, cookies: str) -> dict:
+    """A fresh in-memory cookie file per yt-dlp instance (it reads from the start)."""
+    if not cookies.strip():
+        return opts
+    text = cookies.replace("\r\n", "\n")
+    if not text.lstrip().startswith("# "):
+        text = "# Netscape HTTP Cookie File\n" + text
+    return {**opts, "cookiefile": io.StringIO(text)}
 
 
 def download_format(h: int) -> str:

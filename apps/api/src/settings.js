@@ -19,6 +19,9 @@ export const SETTING_DEFS = {
   META_GRAPH_VERSION:    { group: "meta", label: "Graph API version", secret: false, placeholder: "v23.0" },
   ANTHROPIC_API_KEY:     { group: "ai", label: "Anthropic API key", secret: true },
   GEMINI_API_KEY:        { group: "gemini", label: "Gemini API key", secret: true },
+  // YouTube blocks many server IPs ("Sign in to confirm you're not a bot").
+  YTDLP_COOKIES:         { group: "ytdl", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLength: 40000, placeholder: "Paste the whole cookies.txt file" },
+  YTDLP_PROXY:           { group: "ytdl", label: "Proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
@@ -80,7 +83,13 @@ export async function updateSettings(patch, userId) {
   for (const [name, raw] of Object.entries(patch || {})) {
     if (!SETTING_DEFS[name]) throw new Error(`Unknown setting ${name}`);
     const value = String(raw ?? "").trim();
-    if (value.length > 4000) throw new Error(`${name} is too long`);
+    if (value.length > (SETTING_DEFS[name].maxLength || 4000)) throw new Error(`${SETTING_DEFS[name].label} is too long`);
+    if (name === "YTDLP_COOKIES" && value && !/youtube\.com\t/i.test(value)) {
+      throw new Error("That doesn't look like a cookies.txt with YouTube cookies. Export it in Netscape format while signed in to youtube.com.");
+    }
+    if (name === "YTDLP_PROXY" && value && !/^(https?|socks5h?):\/\/\S+$/i.test(value)) {
+      throw new Error("Proxy must look like http://user:pass@host:port or socks5://host:port.");
+    }
     if (!value) {
       await q(`DELETE FROM settings WHERE name = ?`, [name]);
       cache.delete(name);

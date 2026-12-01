@@ -296,6 +296,11 @@ const GROUPS = [
     icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#635BFF] font-display text-lg font-extrabold text-white">S</span>,
     console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted)",
     steps: "Create two recurring prices (Creator, Pro) in Stripe, paste their price IDs, then add the webhook endpoint below and paste its signing secret." },
+  { id: "ytdl", title: "YouTube link downloads", anyField: true,
+    desc: "Fixes \u201cSign in to confirm you\u2019re not a bot\u201d when users paste YouTube links.",
+    icon: <PlatformIcon platform="youtube" size={36} />, console: "https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies",
+    consoleLabel: "How to export",
+    steps: "YouTube blocks many server IPs. Use a spare Google account (not your main one): open a private browser window, sign in to youtube.com, export cookies.txt with a cookies.txt extension, paste it here, then close that window without signing out. Cookies expire every few weeks; paste fresh ones if links start failing again. A residential proxy also helps and can be used alone." },
   { id: "ai", title: "AI: Claude (Anthropic)", desc: "Scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
     console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console. With both AI keys saved, each one backs up the other: if one fails during a job, RinDrow switches automatically." },
   { id: "gemini", title: "AI: Gemini (Google)", desc: "Same AI features, powered by Google Gemini.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#1A73E8] text-white"><CpuIcon width="18" height="18" /></span>,
@@ -320,7 +325,7 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
   const [values, setValues] = useState({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
-  const configured = fields.filter((f) => !f.placeholder).every((f) => f.set);
+  const configured = group.anyField ? fields.some((f) => f.set) : fields.filter((f) => !f.placeholder).every((f) => f.set);
   const dirty = Object.values(values).some((v) => v !== undefined && v !== "");
 
   async function save(patch) {
@@ -361,15 +366,26 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
               {f.secret && <LockIcon width="11" height="11" />} {f.label}
               {f.source === "env" && <span className="normal-case tracking-normal text-ink-400">(from .env)</span>}
             </label>
-            <input
-              className="input font-mono text-[13px]"
-              type={f.secret ? "password" : "text"}
-              autoComplete="off"
-              spellCheck="false"
-              value={values[f.name] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
-              placeholder={f.secret ? (f.set ? `Saved ${f.masked}  (type to replace)` : "Paste secret") : (f.value || f.placeholder || "Paste value")}
-            />
+            {f.multiline ? (
+              <textarea
+                className="input h-28 resize-y font-mono text-[12px] leading-snug"
+                autoComplete="off"
+                spellCheck="false"
+                value={values[f.name] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                placeholder={f.set ? `Saved ${f.masked}  (paste to replace)` : (f.placeholder || "Paste value")}
+              />
+            ) : (
+              <input
+                className="input font-mono text-[13px]"
+                type={f.secret ? "password" : "text"}
+                autoComplete="off"
+                spellCheck="false"
+                value={values[f.name] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                placeholder={f.secret ? (f.set ? `Saved ${f.masked}  (type to replace)` : (f.placeholder || "Paste secret")) : (f.value || f.placeholder || "Paste value")}
+              />
+            )}
           </div>
         ))}
         {redirectUrl && (
@@ -381,7 +397,7 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
         <p className="text-xs leading-relaxed text-ink-400">{group.steps}</p>
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
           <button className="btn-primary px-5 py-2.5 text-sm" disabled={busy || !dirty}>{busy && <Spinner width="16" height="16" />} Save</button>
-          <a href={group.console} target="_blank" rel="noreferrer" className="btn-ghost">Open console <ExternalIcon width="14" height="14" /></a>
+          <a href={group.console} target="_blank" rel="noreferrer" className="btn-ghost">{group.consoleLabel || "Open console"} <ExternalIcon width="14" height="14" /></a>
           {fields.some((f) => f.source === "saved") && (
             <button type="button" className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta" disabled={busy}
               onClick={() => window.confirm(`Remove the saved ${group.title} keys?`) && save(Object.fromEntries(fields.map((f) => [f.name, ""])))}>

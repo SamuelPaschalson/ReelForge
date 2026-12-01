@@ -19,6 +19,7 @@ import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
 import { chargeForProject } from "./credits.js";
 import { engineAiEnv, userAiConfig } from "./user-ai.js";
+import { getSetting } from "./settings.js";
 
 const STDERR_CAP = 64 * 1024;
 
@@ -173,7 +174,11 @@ const FRIENDLY = [
     "We couldn't reach the video's website. Check your internet connection and try again."],
   [/WinError (5|32)|Access is denied|being used by another process/i,
     "A file was busy for a moment. Try again and it will pick up where it stopped."],
-  [/HTTP Error 403|Sign in to confirm|private video|members-only|This video is unavailable/i,
+  [/Sign in to confirm you.?re not a bot|confirm you.?re not a robot/i,
+    "YouTube is asking our server to prove it isn't a bot, so this download was blocked. Upload the video file instead, or try the link again later."],
+  [/Sign in to confirm your age|age-restricted|inappropriate for some users/i,
+    "This video is age-restricted, so it can't be downloaded from the link. Upload the video file instead."],
+  [/HTTP Error 403|private video|members-only|This video is unavailable/i,
     "This video can't be downloaded (it may be private, age-restricted or region-locked). Try another link or upload the file."],
   [/HTTP Error 404|Unsupported URL/i, "We couldn't find a video at that link. Check the link and try again."],
   [/No space left on device/i, "The server is out of storage space. Try again later."],
@@ -293,6 +298,8 @@ class JobRunner {
         // guest trial: shorter source videos
         ...(project.options?.guestLimits ? { REELFORGE_MAX_SOURCE_S: String(60 * Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30)) } : {}),
         ...engineAiEnv(ai),
+        REELFORGE_YTDLP_COOKIES: getSetting("YTDLP_COOKIES") || "",
+        REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
       },
       detached: process.platform !== "win32",
       windowsHide: true,
