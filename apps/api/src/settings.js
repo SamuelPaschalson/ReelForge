@@ -32,7 +32,7 @@ export const SETTING_DEFS = {
   INVITES:               { group: "invites", label: "Invite friends", secret: false, placeholder: "on" },
   INVITE_WELCOME:        { group: "invites", label: "Welcome credits for the invited friend", secret: false, placeholder: "50" },
   INVITE_REWARD_SIGNUP:  { group: "invites", label: "Credits to the inviter per friend who signs up", secret: false, placeholder: "0" },
-  INVITE_REWARD_PAID:    { group: "invites", label: "Credits to the inviter per friend who pays", secret: false, placeholder: "500" },
+  INVITE_REWARD_PAID:    { group: "invites", label: "Credits to the inviter per friend who pays", secret: false, placeholder: "100" },
   INVITE_MONTHLY_CAP:    { group: "invites", label: "Rewarded friends per inviter per 30 days", secret: false, placeholder: "20" },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.

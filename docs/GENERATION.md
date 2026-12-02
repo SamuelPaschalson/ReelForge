@@ -151,7 +151,7 @@ Right after step 3: **autopilot series** (section 6). Never: hypit (licence).
 
 **How partners join:** invite-only for now. We recruit creators and promoters directly and add them in Admin > Partners (no public application page).
 
-**Invite friends (built 2026-12-02):** every user has a personal link on the Invite friends page (sidebar and account menu), stored as a `friend` partner row owned by the user (hidden from Admin > Partners). Rewards are RinDrow credits, set in Admin > Platforms & keys > Invite friends: welcome credits for the friend (default 50), credits to the inviter when the friend first pays (default 500), optional credits per sign-up (default 0, easy to farm), and a cap of rewarded friends per inviter per 30 days (default 20). Each reward is granted once (unique event), suspended accounts get nothing, self-invites are ignored. Tested end to end against MySQL.
+**Invite friends (built 2026-12-02):** every user has a personal link on the Invite friends page (sidebar and account menu), stored as a `friend` partner row owned by the user (hidden from Admin > Partners). Rewards are RinDrow credits, set in Admin > Platforms & keys > Invite friends: welcome credits for the friend (default 50), credits to the inviter when the friend first pays (default 100), optional credits per sign-up (default 0, easy to farm), and a cap of rewarded friends per inviter per 30 days (default 20). Each reward is granted once (unique event), suspended accounts get nothing, self-invites are ignored. Tested end to end against MySQL.
 
 **Later automation:** a partner dashboard (partners see their own stats), Stripe coupons per code, Stripe Connect payouts.
 

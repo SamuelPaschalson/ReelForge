@@ -94,7 +94,7 @@ export function inviteSettings() {
     on: (getSetting("INVITES") || "on").toLowerCase() === "on",
     welcome: intSetting("INVITE_WELCOME", 50),
     rewardSignup: intSetting("INVITE_REWARD_SIGNUP", 0),
-    rewardPaid: intSetting("INVITE_REWARD_PAID", 500),
+    rewardPaid: intSetting("INVITE_REWARD_PAID", 100),
     monthlyCap: intSetting("INVITE_MONTHLY_CAP", 20),
   };
 }

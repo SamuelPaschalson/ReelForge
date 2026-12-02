@@ -531,7 +531,7 @@ function ExplainerCard({ settings, onSaved }) {
 function InvitesCard({ settings, onSaved }) {
   const val = (n, d) => settings.find((s) => s.name === n)?.value || d;
   const on = val("INVITES", "on") === "on";
-  const [f, setF] = useState({ INVITE_WELCOME: val("INVITE_WELCOME", "50"), INVITE_REWARD_SIGNUP: val("INVITE_REWARD_SIGNUP", "0"), INVITE_REWARD_PAID: val("INVITE_REWARD_PAID", "500"), INVITE_MONTHLY_CAP: val("INVITE_MONTHLY_CAP", "20") });
+  const [f, setF] = useState({ INVITE_WELCOME: val("INVITE_WELCOME", "50"), INVITE_REWARD_SIGNUP: val("INVITE_REWARD_SIGNUP", "0"), INVITE_REWARD_PAID: val("INVITE_REWARD_PAID", "100"), INVITE_MONTHLY_CAP: val("INVITE_MONTHLY_CAP", "20") });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   async function save(patch) {
@@ -550,7 +550,7 @@ function InvitesCard({ settings, onSaved }) {
   }
   const fields = [
     ["INVITE_WELCOME", "Welcome credits for the friend", "50"],
-    ["INVITE_REWARD_PAID", "Credits to the inviter when a friend pays", "500"],
+    ["INVITE_REWARD_PAID", "Credits to the inviter when a friend pays", "100"],
     ["INVITE_REWARD_SIGNUP", "Credits to the inviter per sign-up", "0"],
     ["INVITE_MONTHLY_CAP", "Rewarded friends per inviter per 30 days", "20"],
   ];
