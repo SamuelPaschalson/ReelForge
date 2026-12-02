@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 
 import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS, LANGUAGES, isLanguage } from "./src/config.js";
 import { spawn } from "node:child_process";
@@ -27,6 +28,8 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
+import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
+import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
 import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
@@ -199,6 +202,7 @@ function parseOptions(body, plan) {
     fadeOut: boolOf(b.fadeOut, true),
     denoise: boolOf(b.denoise, false),
     mirror: boolOf(b.mirror, false),
+    aiCaptions: boolOf(b.aiCaptions, true),
     // smart framing: which layouts (auto mixes them) and what sits between panels
     layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",
     borders: ["none", "line", "gap"].includes(b.borders) ? b.borders : "none",
@@ -467,6 +471,7 @@ app.post("/api/waitlist", wrap(async (req, res) => {
     name = COALESCE(NULLIF(VALUES(name), ''), name), source = VALUES(source), consent_at = VALUES(consent_at),
     status = IF(status = 'unsubscribed', 'waiting', status), updated_at = VALUES(created_at)`,
   [email, name || null, source || "landing", now, now]);
+  await trackWaitlist(req, email, source).catch((e) => console.warn("[referrals] waitlist:", e.message));
   // Only link an existing account after its owner has authenticated. A public
   // visitor must not be able to grant an account plan by submitting its email.
   if (req.user && req.user.email === email) {
@@ -533,8 +538,9 @@ if (process.env.DESKTOP_MODE === "1") {
 // ---------------------------------------------------------------- auth
 mountAuthRoutes(app, {
   wrap,
-  onUserCreated: async (user) => {
+  onUserCreated: async (user, req) => {
     if (user.role === "superadmin") claimLegacyProjects(user.id);
+    if (req) await trackSignup(req, user).catch((e) => console.warn("[referrals] signup:", e.message));
   },
   onSignedIn: async (user, guestId) => claimProjects(guestId, user.id),
   onUserDeleted: async (user) => {
@@ -552,6 +558,7 @@ mountAuthRoutes(app, {
 // (download, publish, channels) and everything else needs an account.
 const GUEST_OK = [
   /^\/waitlist$/,
+  /^\/ref\/visit$/,
   /^\/downloads\/windows$/,
   /^\/workspace$/,
   /^\/events$/,
@@ -617,6 +624,7 @@ app.get("/api/workspace", wrap(async (req, res) => {
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     freeWatermark: freeWatermarkForced(),
+    explainers: process.env.DESKTOP_MODE !== "1" && req.user ? await explainerInfo(req.user) : false,
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
   });
@@ -853,7 +861,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
 // Translated subtitles (.srt) for every clip of a project, in one engine run.
 // Cached per line by the engine, so asking again is instant.
 const translating = new Map(); // `${projectId}:${lang}` -> Promise
-function runEngine(args, timeoutMs, ai) {
+function runEngine(args, timeoutMs, ai, failMessage = "We couldn't translate these subtitles. Please try again.") {
   return new Promise((resolve, reject) => {
     const child = spawn(PYTHON_BIN, ["-m", "reelforge", ...args], {
       cwd: ENGINE_DIR,
@@ -872,10 +880,37 @@ function runEngine(args, timeoutMs, ai) {
       clearTimeout(timer);
       if (code === 0) return resolve();
       const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
-      reject(new HttpError(502, line ? line.slice(6).trim() : "We couldn't translate these subtitles. Please try again."));
+      reject(new HttpError(422, line ? line.slice(6).trim() : failMessage));
     });
   });
 }
+
+// "Write with AI" in the Publish panel: title, caption, hashtags and tags for one
+// clip, from what is said in it, on the AI the user picks (Claude or Gemini).
+const aiCopyLimit = new Limiter(30, 60 * 60_000);
+app.post("/api/projects/:id/clips/:clipId/ai-copy", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const clipId = String(req.params.clipId || "");
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(400, "Unknown clip.");
+  if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "manifest.json"))) throw new HttpError(409, "This project has no clips yet.");
+  const platform = ["youtube", "tiktok", "instagram", "facebook"].includes(req.body?.platform) ? req.body.platform : "youtube";
+  aiCopyLimit.hit(`aicopy:${req.user.id}`);
+  const ai = await userAiConfig(req.user.id);
+  const has = (prov) => !!(ai.keys?.[prov] || ai.adminKeys?.[prov]);
+  const wanted = ["anthropic", "gemini"].includes(req.body?.provider) ? req.body.provider : null;
+  if (wanted && !has(wanted)) throw new HttpError(400, `Connect a ${wanted === "gemini" ? "Gemini" : "Claude"} key in Account settings to use it here.`);
+  if (!aiAvailable(ai)) throw new HttpError(400, "Connect an AI key in Account settings (AI providers) to write with AI.");
+  const cfg = wanted ? { ...ai, preferred: wanted } : ai;
+  const out = path.join(os.tmpdir(), `rf-copy-${crypto.randomBytes(6).toString("hex")}.json`);
+  try {
+    await runEngine(["copy", path.join(PROJECTS_DIR, p.id), "--clip", clipId, "--platform", platform, "--out", out], 120_000, cfg,
+      "The AI couldn't write this post. Try again.");
+    const data = JSON.parse(fs.readFileSync(out, "utf-8"));
+    res.json({ title: data.title, caption: data.caption, hashtags: data.hashtags || [], tags: data.tags || [], provider: wanted || cfg.preferred });
+  } finally {
+    fs.rmSync(out, { force: true });
+  }
+}));
 
 app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
@@ -1008,6 +1043,70 @@ app.get("/api/downloads/windows", (req, res) => {
   }
   if (!file || !fs.existsSync(file)) return res.status(404).json({ error: "The Windows installer isn't available yet." });
   res.download(file, "RinDrow-Setup.exe");
+});
+
+// ---------------------------------------------------------------- partner referrals
+// A visit with ?ref=CODE (any page): remembers the partner for 60 days.
+const refVisitLimit = new Limiter(60, 60 * 60_000);
+const partnerAdmin = requireRole("superadmin", "staff");
+app.post("/api/ref/visit", wrap(async (req, res) => {
+  refVisitLimit.hit(`ref:${req.ip}`);
+  res.json({ ok: await trackVisit(req, res, req.body?.code) });
+}));
+// The signed-in user's personal invite link and results.
+app.get("/api/invite", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json(await myInvite(req.user));
+}));
+app.get("/api/admin/partners", partnerAdmin, wrap(async (_req, res) => {
+  res.set("Cache-Control", "no-store").json({ partners: await listPartners(), kinds: PARTNER_KINDS, baseUrl: config.webBaseUrl });
+}));
+app.post("/api/admin/partners", partnerAdmin, wrap(async (req, res) => {
+  await createPartner(req.body || {});
+  res.status(201).json({ partners: await listPartners() });
+}));
+app.patch("/api/admin/partners/:id", partnerAdmin, wrap(async (req, res) => {
+  await updatePartner(String(req.params.id), req.body || {});
+  res.json({ partners: await listPartners() });
+}));
+app.get("/api/admin/partners/:id/events", partnerAdmin, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json({ events: await partnerEvents(String(req.params.id)) });
+}));
+app.get("/api/admin/referrals.csv", partnerAdmin, wrap(async (_req, res) => {
+  res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="rindrow-referrals-${new Date().toISOString().slice(0, 10)}.csv"`).send(await referralsCsv());
+}));
+
+// ---------------------------------------------------------------- explainers (pilot)
+// Topic -> animated explainer on Claude Managed Agents, billed to the user's own key.
+const explainerCreateLimit = new Limiter(10, 60 * 60_000);
+const explainerGate = (req, _res, next) => {
+  if (process.env.DESKTOP_MODE === "1" || !canUseExplainers(req.user)) return next(new ExplainerError(404, "Not found."));
+  next();
+};
+app.get("/api/explainers", requireUser, explainerGate, (req, res) => {
+  res.set("Cache-Control", "no-store").json({ explainers: listExplainers(req.user.id).map(explainerView) });
+});
+app.post("/api/explainers", requireUser, explainerGate, wrap(async (req, res) => {
+  explainerCreateLimit.hit(req.user.id);
+  res.status(201).json({ explainer: explainerView(await createExplainer(req.user, req.body || {})) });
+}));
+app.get("/api/explainers/:id", requireUser, explainerGate, (req, res) => {
+  res.set("Cache-Control", "no-store").json({ explainer: explainerView(getExplainer(req.user, req.params.id)) });
+});
+app.get("/api/explainers/:id/topic", requireUser, explainerGate, (req, res) => {
+  res.set("Cache-Control", "no-store").json({ topic: explainerTopic(req.user, req.params.id) });
+});
+app.post("/api/explainers/:id/cancel", requireUser, explainerGate, (req, res) => {
+  res.json({ explainer: explainerView(cancelExplainer(req.user, req.params.id)) });
+});
+app.delete("/api/explainers/:id", requireUser, explainerGate, (req, res) => {
+  deleteExplainer(req.user, req.params.id);
+  res.json({ ok: true });
+});
+app.get("/api/explainers/:id/video", requireUser, explainerGate, (req, res) => {
+  const { file, title } = explainerVideo(req.user, req.params.id);
+  res.set("Cache-Control", "private, no-store");
+  if (req.query.download === "1") return res.download(file, `${title.replace(/[^\w\- ]+/g, "").trim().slice(0, 60) || "explainer"}.mp4`);
+  res.sendFile(file);
 });
 
 // ---------------------------------------------------------------- clip editor
@@ -1621,6 +1720,7 @@ function claimLegacyProjects(ownerId) {
 
 try {
   await initDb();
+  await initReferralTables();
 } catch (e) {
   if (process.env.DESKTOP_MODE === "1") {
     console.warn(`[db] MySQL offline: ${e.message} (desktop mode: running in standalone local mode)`);
@@ -1646,6 +1746,7 @@ if (dbEnabled()) {
   setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
 }
 
+try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
   console.log(`RinDrow API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);

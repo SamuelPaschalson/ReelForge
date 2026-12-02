@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import { authApi } from "../auth.js";
 import { ArrowRight, Spinner } from "../components/Icons.jsx";
 
@@ -27,7 +28,6 @@ function LeadCard({ entry, onReplace, onRemove }) {
   }
 
   function remove() {
-    if (!window.confirm(`Permanently remove ${entry.email} from the waitlist?`)) return;
     setBusy(true);
     authApi.admin.deleteWaitlist(entry.id).then(() => onRemove(entry.id)).catch((err) => setMessage(err.message)).finally(() => setBusy(false));
   }
@@ -48,7 +48,8 @@ function LeadCard({ entry, onReplace, onRemove }) {
         <div className="flex flex-wrap items-center gap-2">
           <a className="btn-ghost px-3 py-2 text-xs" href={mailto} aria-label={`Draft an email to ${entry.email}`}>Email <ArrowRight width="14" height="14" /></a>
           <button className="btn-ghost px-3 py-2 text-xs" type="button" disabled={busy} onClick={() => save({ status: "contacted" })}>Mark contacted</button>
-          <button className="rounded-full border border-magenta/20 px-3 py-2 text-xs font-semibold text-magenta transition hover:bg-magenta-100 disabled:opacity-50" type="button" disabled={busy} onClick={remove}>Remove</button>
+          <ConfirmAction title="Remove from the waitlist?" body={`${entry.email} is removed permanently.`} confirmLabel="Remove" busy={busy} onConfirm={remove}
+            buttonClass="rounded-full border border-magenta/20 px-3 py-2 text-xs font-semibold text-magenta transition hover:bg-magenta-100 disabled:opacity-50">Remove</ConfirmAction>
         </div>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-[190px_1fr_auto] sm:items-end">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon, BoltIcon } from "./Icons.jsx";
+import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon, BoltIcon, InfoIcon } from "./Icons.jsx";
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
@@ -101,9 +101,9 @@ function Chip({ active, onClick, children, title }) {
   );
 }
 
-function Field({ label, children }) {
+function Field({ label, children, className = "" }) {
   return (
-    <div>
+    <div className={className}>
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">{label}</p>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
@@ -157,6 +157,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [fadeOut, setFadeOut] = useState(true);
   const [denoise, setDenoise] = useState(false);
   const [mirror, setMirror] = useState(false);
+  const [aiCaptions, setAiCaptions] = useState(true);
   const [layoutLock, setLayoutLock] = useState("auto");
   const [borders, setBorders] = useState("none");
   const [layoutStay, setLayoutStay] = useState(false);
@@ -329,7 +330,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          denoise, mirror, aiCaptions, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -434,6 +435,12 @@ export default function Uploader({ onCreated, preset = null }) {
           <p className="mt-2 text-xs text-ink-400">
             {QUALITIES.find(([q]) => q === quality)?.[2]} Only use links you have the rights to.
           </p>
+          {Number(quality) < 1080 && ["smart", "split", "auto"].includes(reframe) && (
+            <p className="mt-2 flex items-start gap-1.5 rounded-xl bg-honey/10 px-3 py-2 text-xs text-ink-600">
+              <InfoIcon width="13" height="13" className="mt-0.5 shrink-0 text-[#b86e00]" />
+              Smart framing zooms into faces, so lower quality can look soft. Pick 1080p for the sharpest clips.
+            </p>
+          )}
         </div>
       )}
 
@@ -628,12 +635,14 @@ export default function Uploader({ onCreated, preset = null }) {
           </div>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Framing">
+          {/* With smart framing, its options need the whole row (no empty half on the right). */}
+          <Field label="Framing" className={reframe === "smart" ? "sm:col-span-2" : ""}>
             {FRAMING.map(([id, label, hint]) => (
               <Chip key={id} title={hint} active={reframe === id} onClick={() => setReframe(id)}>{label}</Chip>
             ))}
             {reframe === "smart" && (
-              <div className="mt-3 w-full space-y-2 rounded-xl border border-line bg-cream-50 p-3">
+              <div className="mt-3 grid w-full gap-4 rounded-xl border border-line bg-cream-50 p-3 sm:p-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                <div className="space-y-2">
                 <p className="text-xs font-bold text-ink-500">Layouts</p>
                 <div className="flex flex-wrap gap-1.5">
                   {SMART_LAYOUTS.map(([id, label, hint]) => (
@@ -648,11 +657,15 @@ export default function Uploader({ onCreated, preset = null }) {
                     <span className="font-normal text-ink-400">{layoutStay ? "Used wherever it fits." : "Off: we prefer it, and still switch when another layout plays better."}</span>
                   </label>
                 )}
-                <p className="pt-1 text-xs font-bold text-ink-500">Between panels</p>
+                </div>
+                <div className="space-y-2 lg:border-l lg:border-line lg:pl-4">
+                <p className="text-xs font-bold text-ink-500">Between panels</p>
                 <div className="flex flex-wrap gap-1.5">
                   {[["none", "Seamless"], ["line", "Thin line"], ["gap", "Gap"]].map(([id, label]) => (
                     <Chip key={id} active={borders === id} onClick={() => setBorders(id)}>{label}</Chip>
                   ))}
+                </div>
+                <p className="text-xs text-ink-400">{{ none: "Panels meet edge to edge.", line: "A thin divider between panels.", gap: "A small gap shows the background." }[borders]}</p>
                 </div>
               </div>
             )}
@@ -682,6 +695,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />
+              <Toggle on={aiCaptions} onChange={setAiCaptions} label="AI caption check" hint="Your connected AI fixes misheard names, slang and spelling in the captions. Timing stays exact; your own edits always win" />
               <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date and tag info from every export" />
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />

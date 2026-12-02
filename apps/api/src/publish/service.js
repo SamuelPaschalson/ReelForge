@@ -82,6 +82,9 @@ export function explainPublishError(err = {}) {
   const m = String(err.message || "");
   const code = err.code;
   const sub = err.subcode;
+  // Our own login messages already name the right platform: keep them as written.
+  if (code === "login_expired") return { msg: m, reconnect: true };
+  if (code === "app_config") return { msg: m };
   // YouTube
   if (/exceeded the number of videos|uploadLimitExceeded/i.test(m)) {
     return { msg: "YouTube's daily upload limit for this channel is reached. Verify the channel at youtube.com/verify to raise it, or try again in about 24 hours.", limit: true };
@@ -380,7 +383,17 @@ class PublishService extends EventEmitter {
             tok = await provider.refresh(tok);
           } catch (e) {
             if (e.transient) throw e;
-            throw Object.assign(new PublishError(`Your ${target.label} login has expired. Reconnect this account in Channels, then try again.`, { status: 401 }), { code: "access_token_invalid" });
+            // Keep the platform's real reason (it was hidden before, which made every failure look the same).
+            const reason = String(e.body?.error || e.code || "").toLowerCase();
+            const detail = String(e.body?.error_description || e.message || "").slice(0, 200);
+            console.warn(`[publish] ${target.label} token refresh failed for ${account.id}: ${reason} ${detail}`);
+            if (reason === "invalid_client" || reason === "unauthorized_client") {
+              throw Object.assign(new PublishError(`RinDrow's ${target.label} app settings need attention (the platform rejected our app keys). An admin needs to check them in Admin > Platforms & keys.`, { status: 401 }), { code: "app_config" });
+            }
+            const hint = j.platform === "youtube"
+              ? " (Google ends app logins after 7 days while RinDrow's Google app is in Testing mode.)"
+              : "";
+            throw Object.assign(new PublishError(`Your ${target.label} login has expired or was removed${hint}. Reconnect this account in Channels, then try again.`, { status: 401 }), { code: "login_expired" });
           }
           await accounts.setTokens(account, tok);
         }

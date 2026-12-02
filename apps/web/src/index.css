@@ -232,3 +232,22 @@
 .rf-cap-bounce { animation: rf-cap-bounce .45s cubic-bezier(.2,1.4,.4,1) both; }
 .rf-cap-flip { animation: rf-cap-flip .35s ease-out both; transform-origin: 50% 100%; }
 .rf-cap-fade { animation: rf-cap-fade .35s ease both; }
+
+/* ---------------------------------------------------------------- explainers page */
+/* Looping preview: three scenes, 9s cycle, each visible for a third. */
+@keyframes ex-scene { 0% { opacity: 0; transform: scale(0.97); } 3%, 30% { opacity: 1; transform: scale(1); } 34%, 100% { opacity: 0; transform: scale(1.02); } }
+@keyframes ex-rise { 0%, 2% { opacity: 0; transform: translateY(14px); } 8%, 30% { opacity: 1; transform: translateY(0); } 34%, 100% { opacity: 0; } }
+@keyframes ex-bar { 0%, 4% { transform: scaleY(0); } 14%, 30% { transform: scaleY(1); } 34%, 100% { transform: scaleY(0); } }
+@keyframes ex-draw { 0%, 3% { stroke-dashoffset: 260; } 20%, 30% { stroke-dashoffset: 0; } 34%, 100% { stroke-dashoffset: 260; } }
+@keyframes ex-word { 0%, 2% { opacity: 0; transform: scale(0.6); } 6%, 30% { opacity: 1; transform: scale(1); } 34%, 100% { opacity: 0; } }
+@keyframes ex-sweep { 0% { transform: translateX(-120%) skewX(-18deg); } 60%, 100% { transform: translateX(220%) skewX(-18deg); } }
+.ex-scene { position: absolute; inset: 0; opacity: 0; animation: ex-scene 9s infinite; }
+.ex-rise { animation: ex-rise 9s infinite; }
+.ex-bar { transform-origin: bottom; animation: ex-bar 9s infinite; }
+.ex-draw { stroke-dasharray: 260; animation: ex-draw 9s infinite; }
+.ex-word { display: inline-block; animation: ex-word 9s infinite; }
+.ex-sweep { animation: ex-sweep 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ex-scene:first-child { opacity: 1; }
+  .ex-scene, .ex-rise, .ex-bar, .ex-draw, .ex-word, .ex-sweep { animation: none !important; }
+}

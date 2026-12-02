@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import { api } from "../api.js";
 import PlatformIcon from "../components/PlatformIcon.jsx";
 import { Spinner, TrashIcon, ArrowRight, CheckIcon, ClockIcon, ShareIcon } from "../components/Icons.jsx";
@@ -48,7 +49,6 @@ export default function AccountsView({ params }) {
   useEffect(() => { load(); }, []);
 
   async function disconnect(a) {
-    if (!window.confirm(`Disconnect ${a.name}? Scheduled posts to it will fail.`)) return;
     setRemoving(a.id);
     try {
       await api.disconnect(a.id);
@@ -113,9 +113,11 @@ export default function AccountsView({ params }) {
                   {a.status !== "ok" && (
                     <a href={api.connectUrl(a.platform === "instagram" || a.platform === "facebook" ? "meta" : a.platform)} className="btn-primary px-4 py-2 text-xs">Reconnect</a>
                   )}
-                  <button onClick={() => disconnect(a)} disabled={removing === a.id} className="btn-ghost px-3 py-2 text-xs hover:border-magenta/40 hover:text-magenta" aria-label={`Disconnect ${a.name}`}>
-                    {removing === a.id ? <Spinner width="14" height="14" /> : <TrashIcon width="14" height="14" />}
-                  </button>
+                  <ConfirmAction title={`Disconnect ${a.name}?`} body="Scheduled posts to this channel will fail until you connect it again." confirmLabel="Disconnect"
+                    busy={removing === a.id} onConfirm={() => disconnect(a)} ariaLabel={`Disconnect ${a.name}`}
+                    buttonClass="btn-ghost px-3 py-2 text-xs hover:border-magenta/40 hover:text-magenta">
+                    {removing !== a.id && <TrashIcon width="14" height="14" />}
+                  </ConfirmAction>
                 </li>
               ))}
             </ul>

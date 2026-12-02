@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import { api } from "../api.js";
 import { useTick } from "../components/landing/HeroDemo.jsx";
 import { CheckIcon, PlusIcon, Spinner, TrashIcon, EyeIcon, ChevronDown, LockIcon } from "../components/Icons.jsx";
@@ -269,7 +270,6 @@ export default function BrandKitView() {
   }
 
   async function remove() {
-    if (!window.confirm(`Delete "${name}"?`)) return;
     await api.deleteKit(activeId);
     setActiveId(null);
     await load();
@@ -401,7 +401,10 @@ export default function BrandKitView() {
             <button onClick={save} disabled={busy} className="btn-primary px-6 py-3 text-sm">
               {busy ? <Spinner width="16" height="16" /> : <CheckIcon width="16" height="16" />} {activeId ? "Save changes" : "Create kit"}
             </button>
-            {activeId && <button onClick={remove} className="btn-ghost hover:border-magenta/40 hover:text-magenta"><TrashIcon width="15" height="15" /> Delete</button>}
+            {activeId && (
+              <ConfirmAction title={`Delete "${name}"?`} body="This brand kit is removed for good. Projects already made keep their look." confirmLabel="Delete" onConfirm={remove}
+                buttonClass="btn-ghost hover:border-magenta/40 hover:text-magenta"><TrashIcon width="15" height="15" /> Delete</ConfirmAction>
+            )}
             {msg && <p className={`text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
           </div>
         </section>

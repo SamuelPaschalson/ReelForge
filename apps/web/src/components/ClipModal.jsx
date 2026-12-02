@@ -1,7 +1,59 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  XIcon, CheckIcon, DownloadIcon, TargetIcon, InfoIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon,
+  XIcon, CheckIcon, DownloadIcon, TargetIcon, InfoIcon, ShareIcon, CaptionsIcon, CopyIcon, ArrowRight, Spinner, CalendarIcon, ExternalIcon, CpuIcon,
 } from "./Icons.jsx";
+import { navigate } from "../router.js";
+
+// "Write with AI": the user's connected AIs write the post from what's said in the clip.
+const AI_NAMES = { anthropic: "Claude", gemini: "Gemini" };
+function AiWriter({ projectId, clip, platform, onWritten }) {
+  const { workspace } = useAuth();
+  const providers = Object.entries(workspace?.ai?.providers || {}).filter(([, p]) => p?.configured).map(([id]) => id);
+  const preferred = workspace?.ai?.preferred;
+  const [pick, setPick] = useState(providers.includes(preferred) ? preferred : providers[0]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  if (!providers.length) {
+    return (
+      <p className="flex flex-wrap items-center gap-1.5 rounded-xl bg-cream-100 px-3 py-2 text-xs text-ink-500">
+        <InfoIcon width="14" height="14" className="shrink-0 text-clay" /> Drafted from what's said in this clip.
+        <button type="button" onClick={() => navigate("/settings")} className="font-bold text-clay-600 hover:underline">Connect an AI key</button> to write it with AI.
+      </p>
+    );
+  }
+  async function write() {
+    setBusy(true);
+    setErr(null);
+    try {
+      onWritten(await api.aiCopy(projectId, clip.id, { provider: pick, platform }), AI_NAMES[pick] || "AI");
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-2xl border border-clay/20 bg-clay-100/40 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={write} disabled={busy}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-clay px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-clay-600 disabled:cursor-wait disabled:opacity-70">
+          {busy ? <Spinner width="15" height="15" /> : <CpuIcon width="15" height="15" />} {busy ? "Writing…" : "Write with AI"}
+        </button>
+        {providers.length > 1 && (
+          <div role="radiogroup" aria-label="AI to use" className="flex rounded-full bg-white/70 p-0.5 ring-1 ring-line">
+            {providers.map((id) => (
+              <button key={id} type="button" role="radio" aria-checked={pick === id} disabled={busy} onClick={() => setPick(id)}
+                className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${pick === id ? "bg-ink text-white" : "text-ink-500 hover:text-ink"}`}>{AI_NAMES[id] || id}</button>
+            ))}
+          </div>
+        )}
+        {providers.length === 1 && <span className="text-xs text-ink-500">with {AI_NAMES[providers[0]] || providers[0]}</span>}
+      </div>
+      <p className="mt-2 text-xs text-ink-500">Title, caption, hashtags and tags from what's said in this clip. You can edit everything after.</p>
+      {err && <p className="mt-2 text-xs font-semibold text-magenta">{err}</p>}
+    </div>
+  );
+}
 import { api, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
 import { gatedDownload, requireAccount, useAuth } from "../auth.js";
 import { fmtDuration } from "./ClipCard.jsx";
@@ -180,6 +232,8 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
   const [description, setDescription] = useState(draft.description);
   const [hashtags, setHashtags] = useState(draft.hashtags.join(" "));
   const [ytTags, setYtTags] = useState(draft.tags.join(", "));
+  const [writtenBy, setWrittenBy] = useState(null);
+  const [undo, setUndo] = useState(null);
   const [privacy, setPrivacy] = useState({ youtube: "private", tiktok: "SELF_ONLY" });
   const [tiktokMode, setTiktokMode] = useState("draft");
   const [when, setWhen] = useState("");
@@ -341,10 +395,22 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
           <p className="mt-2 text-xs text-magenta">A selected channel needs reconnecting. <a href="#/accounts" className="font-semibold underline">Open Channels</a></p>
         )}
       </div>
-      <p className="flex items-start gap-1.5 rounded-xl bg-cream-100 px-3 py-2 text-xs text-ink-500">
-        <InfoIcon width="14" height="14" className="mt-px shrink-0 text-clay" />
-        {draft.fromAi ? "Written by AI from this clip. Edit anything before you post." : "Drafted from what's said in this clip. Edit anything before you post."}
-      </p>
+      <AiWriter projectId={projectId} clip={clip}
+        platform={platforms.has("youtube") ? "youtube" : [...platforms][0] || "youtube"}
+        onWritten={(r, name) => {
+          setUndo({ title, description, hashtags, ytTags });
+          setTitle(r.title);
+          setDescription(r.caption);
+          if (r.hashtags?.length) setHashtags(r.hashtags.join(" "));
+          if (r.tags?.length) setYtTags(r.tags.join(", "));
+          setWrittenBy(name);
+        }} />
+      {writtenBy && (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
+          <CheckIcon width="13" height="13" className="text-pine" /> Written by {writtenBy}. Edit anything before you post.
+          {undo && <button type="button" className="font-bold text-clay-600 hover:underline" onClick={() => { setTitle(undo.title); setDescription(undo.description); setHashtags(undo.hashtags); setYtTags(undo.ytTags); setUndo(null); setWrittenBy(null); }}>Undo</button>}
+        </p>
+      )}
       <div>
         <label className="label">Title / hook</label>
         <input className="input" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -437,25 +503,29 @@ export default function ClipModal({ clip, projectId, sourceTitle, onClose, onPre
   const wide = clip.aspect === "16:9";
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/60 p-3 backdrop-blur-sm" onClick={onClose}>
+    // Phones: a full-screen sheet that scrolls as one page. Larger screens: the centred two-column dialog.
+    <div className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm md:grid md:place-items-center md:p-3" onClick={onClose}>
       <div
-        className={`flex max-h-[94vh] w-full ${wide ? "max-w-5xl" : "max-w-4xl"} animate-pop-in flex-col overflow-hidden rounded-xl2 border border-line bg-paper shadow-lift md:flex-row`}
+        className={`flex h-[100dvh] w-full ${wide ? "md:max-w-5xl" : "md:max-w-4xl"} animate-pop-in flex-col overflow-y-auto overscroll-contain bg-paper md:h-auto md:max-h-[94vh] md:flex-row md:overflow-hidden md:rounded-xl2 md:border md:border-line md:shadow-lift`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className={`relative flex items-center justify-center bg-black ${wide ? "md:w-3/5" : "md:w-[42%]"}`}>
+        <div className={`relative flex shrink-0 items-center justify-center bg-black ${wide ? "md:w-3/5" : "md:w-[42%]"}`}>
+          <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-30 grid h-10 w-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur md:hidden">
+            <XIcon width="18" height="18" />
+          </button>
           <VideoPlayer
             src={withToken(clip.videoUrl)}
             poster={withToken(clip.thumbUrl) || undefined}
             protect={isGuest}
             onDownload={isGuest ? undefined : () => gatedDownload(withToken(clip.downloadUrl))}
             className="w-full"
-            videoClassName="max-h-[52vh] md:max-h-[94vh]"
+            videoClassName="max-h-[58dvh] md:max-h-[94vh]"
           />
           {onPrev && <button onClick={onPrev} className="absolute left-2 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-xl font-bold text-white backdrop-blur transition hover:bg-clay" aria-label="Previous clip">‹</button>}
           {onNext && <button onClick={onNext} className="absolute right-2 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-xl font-bold text-white backdrop-blur transition hover:bg-clay" aria-label="Next clip">›</button>}
         </div>
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-start justify-between gap-3 border-b border-line px-5 pb-4 pt-5">
+        <div className="flex flex-col md:min-h-0 md:flex-1">
+          <div className="flex items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-4 sm:px-5 sm:pb-4 sm:pt-5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 {clipNumber(clip) && <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">Clip {clipNumber(clip)}</span>}
@@ -468,21 +538,21 @@ export default function ClipModal({ clip, projectId, sourceTitle, onClose, onPre
                 <kbd className="rounded border border-line px-1 font-mono">←</kbd> <kbd className="rounded border border-line px-1 font-mono">→</kbd> browse clips · <kbd className="rounded border border-line px-1 font-mono">Space</kbd> play · <kbd className="rounded border border-line px-1 font-mono">F</kbd> full screen
               </p>
             </div>
-            <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-ink-500 hover:text-ink" aria-label="Close">
+            <button onClick={onClose} className="hidden h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-ink-500 hover:text-ink md:grid" aria-label="Close">
               <XIcon width="18" height="18" />
             </button>
           </div>
-          <div className="px-5 pt-4">
+          <div className="sticky top-0 z-20 bg-paper px-4 pb-2 pt-3 sm:px-5 sm:pt-4 md:static md:pb-0">
             <div role="tablist" className="grid grid-cols-3 gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line">
               {TABS.map(([k, label, icon]) => (
                 <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                  className={`flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-extrabold tracking-tight transition ${tab === k ? "bg-white text-ink shadow-[0_4px_14px_-6px_rgba(15,11,30,0.35)] ring-1 ring-line" : "text-ink-500 hover:text-ink"}`}>
+                  className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-2.5 text-sm font-extrabold sm:gap-2 sm:px-4 tracking-tight transition ${tab === k ? "bg-white text-ink shadow-[0_4px_14px_-6px_rgba(15,11,30,0.35)] ring-1 ring-line" : "text-ink-500 hover:text-ink"}`}>
                   <span className={tab === k ? "text-clay" : ""}>{icon}</span>{label}
                 </button>
               ))}
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto p-5">
+          <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 md:min-h-0 md:flex-1 md:overflow-auto">
             {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} sourceTitle={sourceTitle} />}
           </div>
         </div>

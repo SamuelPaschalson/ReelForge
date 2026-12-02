@@ -40,7 +40,7 @@ const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
 const STYLES = [["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"], ["bold_yellow", "Bold yellow"], ["neon", "Neon"], ["minimal", "Minimal"], ["impact", "Impact"]];
 const FRAMING = [["auto", "Auto"], ["crop", "Face crop"], ["fit", "Fit + blur"], ["split", "Split speakers"]];
 const STYLE_NAME = Object.fromEntries(STYLES);
-const QUALITY = { base: "Faster", small: "Sharper", medium: "Best" };
+const QUALITY = { base: "Faster", small: "Sharper", medium: "Best", "large-v3-turbo": "Best" };
 
 function useNow(active) {
   const [now, setNow] = useState(Date.now());
@@ -357,7 +357,7 @@ function GuestBanner({ hours = 24 }) {
 }
 
 export default function ProjectView({ projectId }) {
-  const { isGuest, workspace } = useAuth();
+  const { isGuest, workspace, isAdmin } = useAuth();
   const [project, setProject] = useState(null);
   const [missing, setMissing] = useState(false);
   const [openClip, setOpenClip] = useState(null);
@@ -566,18 +566,29 @@ export default function ProjectView({ projectId }) {
       {/* ------------------------------------------------ error / canceled */}
       {(project.status === "error" || (project.status === "canceled" && !clips.length)) && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
-          <div className="card animate-fade-up p-6 sm:p-8">
+          <div className="card animate-fade-up self-start p-6 sm:p-8">
             {project.status === "error" ? (
               <>
                 <p className="kicker text-magenta">{project.interrupted ? "Interrupted" : "Failed"}</p>
                 <h2 className="mt-1.5 font-display text-2xl font-bold">{project.interrupted ? "The server restarted mid-job" : "Something went wrong"}</h2>
                 <p className="mt-3 text-[15px] text-ink-600">{project.error}</p>
                 <p className="mt-2 text-sm text-ink-400">Trying again resumes from where it stopped. Finished steps like transcription are reused.</p>
+                {/* The site blocked the link (bot check, age limit, private): uploading the file always works. */}
+                {/prove it isn't a bot|age-restricted|can't be downloaded/i.test(project.error || "") && (
+                  <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-clay/20 bg-clay-100/40 p-4 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1 text-sm text-ink-600">
+                      <p className="font-semibold text-ink">Have the video file? Upload it instead.</p>
+                      <p className="mt-0.5">Uploads skip the site's download limits and give the best quality. On a VPN, turning it off and trying again can also help.</p>
+                    </div>
+                    <a href="#/new" className="btn-primary shrink-0 justify-center px-5 py-2.5 text-sm"><PlusIcon width="15" height="15" /> Upload the file</a>
+                  </div>
+                )}
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <RetryButton big busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />
                   <a href="#/" className="btn-ghost"><PlusIcon width="16" height="16" /> New project</a>
                 </div>
-                {project.errorDetail && (
+                {/* Raw engine output is for staff only; users get the plain message above. */}
+                {isAdmin && project.errorDetail && (
                   <details className="mt-5">
                     <summary className="cursor-pointer text-xs font-semibold text-ink-400 hover:text-ink">Technical details</summary>
                     <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-line bg-cream-50 p-4 text-xs text-ink-500">{project.errorDetail}</pre>

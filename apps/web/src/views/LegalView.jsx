@@ -14,7 +14,7 @@ const ENTITY = import.meta.env.VITE_LEGAL_ENTITY || "RinDrow";
 const EMAIL = import.meta.env.VITE_LEGAL_EMAIL || "";
 const ADDRESS = import.meta.env.VITE_LEGAL_ADDRESS || "";
 const JURISDICTION = import.meta.env.VITE_LEGAL_JURISDICTION || "";
-const UPDATED = "24 November 2026";
+const UPDATED = "2 December 2026";
 
 function Contact() {
   return EMAIL
@@ -51,7 +51,10 @@ const PRIVACY = [
     </ul>
   )],
   ["ai", "AI processing", (
-    <p>To rank moments, write titles and translate captions, we send short transcript excerpts (text, not video) to our AI provider. The provider processes them only to return results to us and doesn't use them to train its models under our agreement. Your videos are processed on our own infrastructure.</p>
+    <>
+      <p>To rank moments, write titles and translate captions, we send short transcript excerpts (text, not video) to our AI provider. The provider processes them only to return results to us and doesn't use them to train its models under our agreement. Your videos are processed on our own infrastructure.</p>
+      <p className="mt-3">If you connect your own AI account (for example to make explainer videos), the material you give us for that feature is sent to that provider under your account and your agreement with them, and usage is billed to that account. Your API key is stored encrypted and is never placed inside the workspace where the video is made.</p>
+    </>
   )],
   ["sharing", "When we share information", (
     <>
@@ -174,6 +177,20 @@ const TERMS = [
     <p>{JURISDICTION
       ? <>These Terms are governed by the laws of {JURISDICTION}, without regard to conflict-of-law rules. Disputes will be resolved in the courts of that jurisdiction, unless the law where you live gives you the right to bring a claim there.</>
       : <>These Terms are governed by the laws of the jurisdiction where {ENTITY} is established, without regard to conflict-of-law rules, unless the law where you live gives you the right to bring a claim there.</>}</p>
+  )],
+  ["open-source", "Open-source software", (
+    <>
+      <p>RinDrow is built with open-source software. We're grateful to its authors. Each component remains under its own licence, which applies to that component only:</p>
+      <ul className="mt-3 list-disc space-y-1.5 pl-5">
+        <li>video-explainer by Peter Yang: MIT License (explainer videos).</li>
+        <li>HyperFrames by HeyGen: Apache License 2.0 (rendering animated scenes to video).</li>
+        <li>FFmpeg: LGPL or GPL, depending on the build (video and audio processing).</li>
+        <li>Whisper models and faster-whisper: MIT License (speech transcription).</li>
+        <li>yt-dlp: The Unlicense (downloading videos from links you provide).</li>
+        <li>Inter typeface by Rasmus Andersson: SIL Open Font License 1.1.</li>
+      </ul>
+      <p className="mt-3">Licence texts are available on each project's website, and on request: <Contact />.</p>
+    </>
   )],
   ["changes", "Changes to these Terms", (
     <p>We may update these Terms. If a change is significant we'll notify you in the app or by email before it takes effect. Continuing to use the Service after that means you accept the updated Terms.</p>
