@@ -569,7 +569,12 @@ def _render_clips(
             if user_trim:
                 cand = cand.model_copy(update={"start": float(edits["start"]), "end": float(edits["end"]),
                                                "duration": float(edits["end"]) - float(edits["start"])})
-            src_words = apply_word_edits(analysis.words, edits.get("words") or {})
+            # AI caption check first (misheard names, slang), then the user's own word edits on top.
+            from .subtitle_ai import caption_fixes
+            ai_fix = caption_fixes(clips_dir, cand.id, analysis.words, cand.start, cand.end, cfg,
+                                   context=getattr(analysis.source, "title", None) or "",
+                                   log=lambda m, c=cand: log(f"[captions {c.id}] {m}"))
+            src_words = apply_word_edits(apply_word_edits(analysis.words, ai_fix), edits.get("words") or {})
             title = mapping.get(cand.suggested_title, cand.suggested_title) if (lang and cand.suggested_title) else None
             plan = build_plan(
                 cand, analysis.source.path, aspect=cfg.aspect,

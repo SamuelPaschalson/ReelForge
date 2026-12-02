@@ -164,6 +164,7 @@ def run(
     normalize: bool = typer.Option(None, "--normalize/--no-normalize", help="Loudness normalisation (default on)"),
     sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
     mirror: bool = typer.Option(None, "--mirror/--no-mirror", help="Flip the picture left-right"),
+    ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions", help="AI fixes misheard caption words"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
     borders: str = typer.Option(None, "--borders", help="Smart framing: none|line|gap"),
@@ -209,6 +210,8 @@ def run(
     _apply_overlays(cfg, overlays)
     if mirror is not None:
         cfg.mirror = mirror
+    if ai_captions is not None:
+        cfg.ai_captions = ai_captions
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
@@ -260,6 +263,7 @@ def rerender(
     normalize: bool = typer.Option(None, "--normalize/--no-normalize"),
     sfx: str = typer.Option(None, "--sfx"),
     mirror: bool = typer.Option(None, "--mirror/--no-mirror"),
+    ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
     borders: str = typer.Option(None, "--borders"),
@@ -278,6 +282,8 @@ def rerender(
     _apply_overlays(cfg, overlays)
     if mirror is not None:
         cfg.mirror = mirror
+    if ai_captions is not None:
+        cfg.ai_captions = ai_captions
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:

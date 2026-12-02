@@ -77,6 +77,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.fadeOut === false ? "--no-fade" : "--fade");
   args.push(o.denoise ? "--denoise" : "--no-denoise");
   args.push(o.mirror ? "--mirror" : "--no-mirror");
+  if (o.aiCaptions === false) args.push("--no-ai-captions");
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");
   args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");

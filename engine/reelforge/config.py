@@ -96,6 +96,7 @@ class Config:
     burn_captions: bool = True
     sfx: str = "off"                       # off | subtle | punchy
     mirror: bool = False                   # flip the picture left-right (captions stay readable)
+    ai_captions: bool = True               # AI checks captions for misheard words (needs an AI key)
     vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, RinDrow")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)
     caption_animation: str | None = None   # pop|bounce|flip|fade|karaoke|typewriter|none (None: the style's)
@@ -138,6 +139,7 @@ class Config:
             whisper_compute_type=os.environ.get("REELFORGE_WHISPER_COMPUTE", "int8"),
             language=os.environ.get("REELFORGE_LANGUAGE") or None,
             face_model=os.environ.get("REELFORGE_FACE_MODEL", "auto"),
+            ai_captions=_env_bool("REELFORGE_AI_CAPTIONS", True),
             max_source_s=_env_float("REELFORGE_MAX_SOURCE_S", 4 * 3600.0),
             max_download_mb=_env_int("REELFORGE_MAX_DOWNLOAD_MB", 4096),
             max_download_height=_env_int("REELFORGE_MAX_DOWNLOAD_HEIGHT", 1080),

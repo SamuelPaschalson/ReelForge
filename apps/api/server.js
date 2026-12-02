@@ -201,6 +201,7 @@ function parseOptions(body, plan) {
     fadeOut: boolOf(b.fadeOut, true),
     denoise: boolOf(b.denoise, false),
     mirror: boolOf(b.mirror, false),
+    aiCaptions: boolOf(b.aiCaptions, true),
     // smart framing: which layouts (auto mixes them) and what sits between panels
     layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",
     borders: ["none", "line", "gap"].includes(b.borders) ? b.borders : "none",
