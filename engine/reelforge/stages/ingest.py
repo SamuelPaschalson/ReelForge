@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import io
 import os
+import re
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -83,8 +85,13 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
         "noplaylist": True,
         "restrictfilenames": True,
         "socket_timeout": 30,
-        "retries": 5,
-        "fragment_retries": 5,
+        # Connections to YouTube drop mid-download (WinError 10054, resets):
+        # retry patiently with growing pauses, and always continue the .part file.
+        "retries": 15,
+        "fragment_retries": 15,
+        "file_access_retries": 5,
+        "retry_sleep_functions": {"http": _backoff, "fragment": _backoff, "file_access": _backoff},
+        "continuedl": True,
     }
     # yt-dlp needs FFmpeg to merge video+audio but only looks on PATH. Point it
     # at the FFmpeg the engine already resolved (e.g. a WinGet install).
@@ -144,8 +151,20 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     opts["progress_hooks"] = [tracker.hook]
     if progress:
         progress(f"downloading: {(info.get('title') or url)[:80]}")
-    with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
-        ydl.download([url])
+    # If yt-dlp still gives up on a dropped connection, resume the partial
+    # file a few more times before failing the job.
+    for attempt in range(4):
+        try:
+            with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
+                ydl.download([url])
+            break
+        except yt_dlp.utils.DownloadError as exc:
+            if attempt == 3 or not _is_network_drop(str(exc)):
+                raise
+            wait = (10, 30, 60)[attempt]
+            if progress:
+                progress(f"downloading: connection dropped, resuming in {wait}s")
+            time.sleep(wait)
 
     downloaded = _find_downloaded(project_dir)
     if downloaded is None:
@@ -159,6 +178,19 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     source.source_url = url
     source.title = info.get("title")
     return source
+
+
+_NET_DROP = re.compile(r"10054|10053|10060|forcibly closed|Connection reset|Connection aborted|timed out|"
+                       r"IncompleteRead|RemoteDisconnected|Broken pipe|EOF occurred|Temporary failure", re.I)
+
+
+def _is_network_drop(msg: str) -> bool:
+    return bool(_NET_DROP.search(msg))
+
+
+def _backoff(n: int) -> float:
+    """Pause before retry n: 2, 4, 8 ... up to 30 seconds."""
+    return float(min(30, 2 ** max(1, n)))
 
 
 def _with_cookies(opts: dict, cookies: str) -> dict:

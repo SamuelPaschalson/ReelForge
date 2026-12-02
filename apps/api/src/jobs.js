@@ -170,6 +170,8 @@ function killTree(child) {
 
 // Raw engine errors -> plain language. The original text stays in errorDetail.
 const FRIENDLY = [
+  [/WinError 1005[34]|forcibly closed by the remote host|Connection reset by peer|Connection aborted|IncompleteRead|RemoteDisconnected/i,
+    "The connection to the video site kept dropping, so the download stopped. Press Try again: it continues from where it stopped."],
   [/getaddrinfo|ConnectError|Name or service not known|Temporary failure in name resolution|Network is unreachable|timed out/i,
     "We couldn't reach the video's website. Check your internet connection and try again."],
   [/WinError (5|32)|Access is denied|being used by another process/i,
