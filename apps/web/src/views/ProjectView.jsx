@@ -573,6 +573,16 @@ export default function ProjectView({ projectId }) {
                 <h2 className="mt-1.5 font-display text-2xl font-bold">{project.interrupted ? "The server restarted mid-job" : "Something went wrong"}</h2>
                 <p className="mt-3 text-[15px] text-ink-600">{project.error}</p>
                 <p className="mt-2 text-sm text-ink-400">Trying again resumes from where it stopped. Finished steps like transcription are reused.</p>
+                {/* The site blocked the link (bot check, age limit, private): uploading the file always works. */}
+                {/prove it isn't a bot|age-restricted|can't be downloaded/i.test(project.error || "") && (
+                  <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-clay/20 bg-clay-100/40 p-4 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1 text-sm text-ink-600">
+                      <p className="font-semibold text-ink">Have the video file? Upload it instead.</p>
+                      <p className="mt-0.5">Uploads skip the site's download limits and give the best quality. On a VPN, turning it off and trying again can also help.</p>
+                    </div>
+                    <a href="#/new" className="btn-primary shrink-0 justify-center px-5 py-2.5 text-sm"><PlusIcon width="15" height="15" /> Upload the file</a>
+                  </div>
+                )}
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <RetryButton big busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />
                   <a href="#/" className="btn-ghost"><PlusIcon width="16" height="16" /> New project</a>
