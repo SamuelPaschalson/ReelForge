@@ -98,7 +98,7 @@ def ensure_setup(client, cache_path: Path, fingerprint: str, progress: ProgressF
     if all(entry.get(k) == v for k, v in want.items()) and entry.get("agent_id"):
         return entry
 
-    progress("Setting up the explainer studio in your Anthropic account (first time only)")
+    progress("Setting up your explainer studio (first time only)")
     entry = {**entry, **want}
     if entry.get("skill_hash_uploaded") != want["skill_hash"] or not entry.get("skill_id"):
         files = [(name, data, "application/octet-stream") for name, data in skill_files()]

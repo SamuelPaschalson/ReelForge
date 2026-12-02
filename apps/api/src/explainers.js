@@ -115,7 +115,7 @@ export async function createExplainer(user, body = {}) {
   if (today >= PER_DAY) throw new ExplainerError(429, `You can make ${PER_DAY} explainers a day during the pilot.`);
   if (running.size >= MAX_RUNNING) throw new ExplainerError(429, "The explainer studio is busy. Try again in a few minutes.");
   const key = await keyFor(user);
-  if (!key) throw new ExplainerError(400, "Add your Anthropic API key in Account settings to make explainers. It's billed to your Anthropic account.");
+  if (!key) throw new ExplainerError(400, "Connect your AI account in Account settings (AI providers) to make explainers.");
 
   const id = `ex_${crypto.randomBytes(8).toString("hex")}`;
   const title = topic.split(/\r?\n/)[0].slice(0, 90);

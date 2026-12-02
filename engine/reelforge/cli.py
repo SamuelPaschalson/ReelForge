@@ -363,7 +363,7 @@ def explainer(
             raise ValueError("Budget or time limit out of range.")
         key = os.environ.get("ANTHROPIC_API_KEY") or ""
         if not key:
-            raise RuntimeError("Add your Anthropic API key in Account settings to make explainers.")
+            raise RuntimeError("Connect your AI account in Account settings to make explainers.")
         topic = topic_file.read_text("utf-8")[:12000]
         if len(topic.strip()) < 3:
             raise ValueError("Tell us what the explainer should be about.")
@@ -381,11 +381,11 @@ def explainer(
         ex.sanitize_video(raw, out_dir / "explainer.mp4", aspect)
         _echo("DONE explainer.mp4")
     except anthropic.AuthenticationError:
-        _fail(RuntimeError("Your Anthropic API key was rejected. Check it in Account settings."))
+        _fail(RuntimeError("Your connected AI key was rejected. Check it in Account settings."))
     except anthropic.PermissionDeniedError:
-        _fail(RuntimeError("Your Anthropic account can't use Managed Agents yet. Check access in the Claude Console."))
+        _fail(RuntimeError("Your connected AI account doesn't have access to the explainer studio yet (it needs Managed Agents access in the Anthropic Console)."))
     except anthropic.RateLimitError:
-        _fail(RuntimeError("Your Anthropic account hit a rate limit. Try again in a few minutes."))
+        _fail(RuntimeError("Your connected AI account hit a rate limit. Try again in a few minutes."))
     except Exception as exc:  # noqa: BLE001
         _fail(exc)
 
