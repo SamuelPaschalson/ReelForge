@@ -103,6 +103,20 @@ Licences checked on GitHub. Re-check before shipping, and keep each project's li
 
 **Effect on the plan:** everyday formats (story, faceless, kinetic-caption videos) use **AI-written scene plans that fill ready-made HyperFrames scene templates** (title cards, kinetic captions, image pan and zoom, charts, lower thirds), not an agent per video. That keeps them fast, cheap, consistent and brand-kit aware. Agent-made videos (explainer pilot) stay as the premium option. rea-video enables "remake this style"; OpenMotion's guides inform brand-kit motion.
 
+## 4c. Build order (agreed 2026-12-02)
+
+1. **HyperFrames** in the engine: three starter scene templates (title card, kinetic captions, image pan and zoom) and a sample render. Foundation for everything below.
+2. **Voiceover:** Kokoro (open source, local, near-zero cost; confirm licence) and Gemini TTS (more voices and languages); word timings from our Whisper step.
+3. **Story videos** (section 5) built on 1 and 2, with an image model (Google's via the Gemini key first; open models only after a per-model licence check).
+4. **rea-video: "remake this style"** (original video with a reference's structure; never its footage, words or faces).
+5. **OpenMotion guides:** brand-kit motion in every generated video.
+6. **Shotcraft-style recipes** rebuilt on HyperFrames: product promo and ad formats for a higher tier.
+7. **awesome-opus5-5-videos:** ongoing test prompts and inspiration.
+
+Right after step 3: **autopilot series** (section 6). Never: hypit (licence).
+
+**Growth alongside:** creator/affiliate programme on the existing `?ref=` waitlist tracking, gifted credits for showcase creators (Admin > Users > Add), optional "made with RinDrow" watermark on free plans.
+
 ## 5. Next build: story videos (fixed pipeline)
 
 The everyday faceless format. Target: a finished 30 to 90 second vertical video in a few minutes at a predictable cost.
