@@ -357,7 +357,7 @@ function GuestBanner({ hours = 24 }) {
 }
 
 export default function ProjectView({ projectId }) {
-  const { isGuest, workspace } = useAuth();
+  const { isGuest, workspace, isAdmin } = useAuth();
   const [project, setProject] = useState(null);
   const [missing, setMissing] = useState(false);
   const [openClip, setOpenClip] = useState(null);
@@ -566,7 +566,7 @@ export default function ProjectView({ projectId }) {
       {/* ------------------------------------------------ error / canceled */}
       {(project.status === "error" || (project.status === "canceled" && !clips.length)) && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
-          <div className="card animate-fade-up p-6 sm:p-8">
+          <div className="card animate-fade-up self-start p-6 sm:p-8">
             {project.status === "error" ? (
               <>
                 <p className="kicker text-magenta">{project.interrupted ? "Interrupted" : "Failed"}</p>
@@ -587,7 +587,8 @@ export default function ProjectView({ projectId }) {
                   <RetryButton big busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />
                   <a href="#/" className="btn-ghost"><PlusIcon width="16" height="16" /> New project</a>
                 </div>
-                {project.errorDetail && (
+                {/* Raw engine output is for staff only; users get the plain message above. */}
+                {isAdmin && project.errorDetail && (
                   <details className="mt-5">
                     <summary className="cursor-pointer text-xs font-semibold text-ink-400 hover:text-ink">Technical details</summary>
                     <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-line bg-cream-50 p-4 text-xs text-ink-500">{project.errorDetail}</pre>
