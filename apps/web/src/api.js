@@ -84,6 +84,7 @@ export const api = {
   clipEditor: (id, clipId) => call(`/api/projects/${id}/clips/${clipId}/editor`),
   editClip: (id, clipId, body) => call(`/api/projects/${id}/clips/${clipId}/edit`, { method: "POST", body }),
   more: (id, n) => call(`/api/projects/${id}/more`, { method: "POST", body: n ? { n } : {} }),
+  aiCopy: (id, clipId, body) => call(`/api/projects/${id}/clips/${clipId}/ai-copy`, { method: "POST", body }),
   translate: (id, lang, clipId) => call(`/api/projects/${id}/translate`, { method: "POST", body: { lang, clipId } }),
   remove: (id) => call(`/api/projects/${id}`, { method: "DELETE" }),
   invite: () => call("/api/invite"),

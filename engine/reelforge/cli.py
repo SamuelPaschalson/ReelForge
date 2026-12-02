@@ -305,6 +305,25 @@ def rerender(
     _summary(manifest, True)
 
 
+@app.command("copy")
+def copy_cmd(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory"),
+    clip: str = typer.Option(..., "--clip", help="Clip id"),
+    platform: str = typer.Option("youtube", "--platform"),
+    out: Path = typer.Option(..., "--out", help="Where to write the JSON result"),
+):
+    """Write post copy (title, caption, hashtags, tags) for one clip with the connected AI."""
+    import json
+    try:
+        from .copywriter import write_copy
+        if platform not in {"youtube", "tiktok", "instagram", "facebook"}:
+            raise ValueError("Unknown platform.")
+        result = write_copy(project_dir, clip, platform, Config.from_env())
+        out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+
+
 @app.command()
 def translate(
     project_dir: Path = typer.Argument(..., help="An existing project output directory"),

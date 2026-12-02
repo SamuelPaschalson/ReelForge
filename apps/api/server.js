@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 
 import { config, ASPECTS, CAPTION_STYLES, MODELS, REFRAME_MODES, MEDIA_EXTS, LANGUAGES, isLanguage } from "./src/config.js";
 import { spawn } from "node:child_process";
@@ -860,7 +861,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
 // Translated subtitles (.srt) for every clip of a project, in one engine run.
 // Cached per line by the engine, so asking again is instant.
 const translating = new Map(); // `${projectId}:${lang}` -> Promise
-function runEngine(args, timeoutMs, ai) {
+function runEngine(args, timeoutMs, ai, failMessage = "We couldn't translate these subtitles. Please try again.") {
   return new Promise((resolve, reject) => {
     const child = spawn(PYTHON_BIN, ["-m", "reelforge", ...args], {
       cwd: ENGINE_DIR,
@@ -879,10 +880,37 @@ function runEngine(args, timeoutMs, ai) {
       clearTimeout(timer);
       if (code === 0) return resolve();
       const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
-      reject(new HttpError(502, line ? line.slice(6).trim() : "We couldn't translate these subtitles. Please try again."));
+      reject(new HttpError(502, line ? line.slice(6).trim() : failMessage));
     });
   });
 }
+
+// "Write with AI" in the Publish panel: title, caption, hashtags and tags for one
+// clip, from what is said in it, on the AI the user picks (Claude or Gemini).
+const aiCopyLimit = new Limiter(30, 60 * 60_000);
+app.post("/api/projects/:id/clips/:clipId/ai-copy", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const clipId = String(req.params.clipId || "");
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(400, "Unknown clip.");
+  if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "manifest.json"))) throw new HttpError(409, "This project has no clips yet.");
+  const platform = ["youtube", "tiktok", "instagram", "facebook"].includes(req.body?.platform) ? req.body.platform : "youtube";
+  aiCopyLimit.hit(`aicopy:${req.user.id}`);
+  const ai = await userAiConfig(req.user.id);
+  const has = (prov) => !!(ai.keys?.[prov] || ai.adminKeys?.[prov]);
+  const wanted = ["anthropic", "gemini"].includes(req.body?.provider) ? req.body.provider : null;
+  if (wanted && !has(wanted)) throw new HttpError(400, `Connect a ${wanted === "gemini" ? "Gemini" : "Claude"} key in Account settings to use it here.`);
+  if (!aiAvailable(ai)) throw new HttpError(400, "Connect an AI key in Account settings (AI providers) to write with AI.");
+  const cfg = wanted ? { ...ai, preferred: wanted } : ai;
+  const out = path.join(os.tmpdir(), `rf-copy-${crypto.randomBytes(6).toString("hex")}.json`);
+  try {
+    await runEngine(["copy", path.join(PROJECTS_DIR, p.id), "--clip", clipId, "--platform", platform, "--out", out], 120_000, cfg,
+      "The AI couldn't write this post. Try again.");
+    const data = JSON.parse(fs.readFileSync(out, "utf-8"));
+    res.json({ title: data.title, caption: data.caption, hashtags: data.hashtags || [], tags: data.tags || [], provider: wanted || cfg.preferred });
+  } finally {
+    fs.rmSync(out, { force: true });
+  }
+}));
 
 app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
