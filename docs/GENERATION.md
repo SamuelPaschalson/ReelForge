@@ -87,6 +87,18 @@ Topic, notes or an article becomes a 45 to 75 second animated explainer (motion 
 - The Anthropic account needs Managed Agents (beta) access.
 - Measure on the first runs: list cost per video, minutes per video, QA pass rate.
 
+### 4.1 Explainers with Gemini (built 2026-12-02, needs Docker)
+
+Gemini has no hosted agent service, so we run our own: `engine/reelforge/explainer_gemini.py` drives the same skill with Gemini function calling (tools: bash, read_file, view_image, write_file, edit_file, finish) inside a **fresh Docker container per video** built from `engine/sandbox/Dockerfile` (skill and its tools pre-installed).
+- Container: non-root user, all capabilities dropped, no-new-privileges, 2 CPUs, 4 GB memory, 512 processes, no host folders, no secrets; deleted after the run. The Gemini key never enters it.
+- Limits: 220 tool turns, wall clock (40 min), input-token cap from the spending limit (about $1.25 per million input tokens), cancel file.
+- Output: only `/work/outputs/explainer.mp4`, size-checked, then re-encoded (`sanitize_video`).
+- Engine choice: the user's Preferred AI (Account settings) decides; Gemini is offered only when the image exists (`docker image inspect rindrow-explainer:1`, checked once a minute). Same for RinDrow-paid (credits) runs with the admin Gemini key.
+- Model: `REELFORGE_EXPLAINER_GEMINI_MODEL` (default `gemini-2.5-pro`); set the newest Gemini Pro model available to your keys.
+- **Known gap:** the container has general internet egress (the renderer loads GSAP from cdn.jsdelivr.net). Next hardening step: an allow-list egress proxy (registry, jsdelivr, Wikimedia only).
+- **Server setup:** install Docker, let the API's user run it (`docker` group), then from `engine/`: `docker build -t rindrow-explainer:1 -f sandbox/Dockerfile .` (about 1.5 GB). Rebuild after updating the vendored skill.
+- Tested with a simulated model and container (tools, image viewing, thought signatures and call ids passed back, spending cap, cancel). Not yet run against real Gemini and Docker.
+
 ## 4b. Open-source building blocks (reviewed 2026-12-02)
 
 Licences checked on GitHub. Re-check before shipping, and keep each project's licence notice.

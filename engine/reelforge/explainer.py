@@ -158,15 +158,21 @@ def _summarize(ev) -> str | None:
         text = " ".join(getattr(b, "text", "") for b in (ev.content or []) if getattr(b, "type", "") == "text").strip()
         return f"note: {' '.join(text.split())[:160]}" if text else None
     if t == "agent.tool_use":
-        name = getattr(ev, "name", "tool")
-        inp = getattr(ev, "input", {}) or {}
-        cmd = str(inp.get("command") or inp.get("file_path") or inp.get("path") or "")
-        for word, label in (("render.py", "Rendering"), ("qa.py", "Checking quality"), ("build.py", "Building scenes"),
-                            ("setup.sh", "Preparing the studio"), ("narrate.py", "Timing the script"), ("sfx.py", "Adding sound")):
-            if word in cmd:
-                return label
-        return {"write": "Writing scenes", "edit": "Refining scenes", "read": "Reviewing", "bash": "Working"}.get(name, "Working")
+        return _summarize_tool(getattr(ev, "name", "tool"), getattr(ev, "input", {}) or {})
     return None
+
+
+def _summarize_tool(name: str, inp: dict) -> str | None:
+    """A short stage label for a tool call (shared by the Claude and Gemini paths)."""
+    if name == "finish":
+        return "Finishing the video"
+    cmd = str(inp.get("command") or inp.get("file_path") or inp.get("path") or "")
+    for word, label in (("render.py", "Rendering"), ("qa.py", "Checking quality"), ("build.py", "Building scenes"),
+                        ("setup.sh", "Preparing the studio"), ("narrate.py", "Timing the script"), ("sfx.py", "Adding sound")):
+        if word in cmd:
+            return label
+    return {"write": "Writing scenes", "write_file": "Writing scenes", "edit": "Refining scenes", "edit_file": "Refining scenes",
+            "read": "Reviewing", "read_file": "Reviewing", "view_image": "Checking quality", "bash": "Working"}.get(name, "Working")
 
 
 def run_session(client, entry: dict, request: str, out_dir: Path, progress: ProgressFn,

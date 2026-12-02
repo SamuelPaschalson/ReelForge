@@ -375,7 +375,7 @@ export default function ExplainersView() {
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-clay text-white"><CpuIcon width="20" height="20" /></span>
               <div className="min-w-0 flex-1 text-sm text-ink-600">
                 <p className="font-semibold text-ink">Connect your AI account to start</p>
-                <p className="mt-0.5">The explainer studio runs on your connected AI account, so generation is billed there at cost. Add an Anthropic key under AI providers; it takes a minute.</p>
+                <p className="mt-0.5">The explainer studio runs on your connected AI account, so generation is billed there at cost. Add your AI key under AI providers; it takes a minute.</p>
               </div>
               <button type="button" onClick={() => navigate("/settings")} className="btn-primary shrink-0 cursor-pointer px-5 py-2.5 text-sm">Connect <ArrowRight width="15" height="15" /></button>
             </div>

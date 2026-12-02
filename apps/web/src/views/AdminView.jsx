@@ -501,13 +501,13 @@ function ExplainerCard({ settings, onSaved }) {
             onChange={(v) => save({ EXPLAINER_ACCESS: v === "admins" ? "" : v })} />
         </div>
         <div className={row}>
-          <div><p className="font-semibold text-ink">Users' own AI keys</p><p className="text-sm text-ink-500">Users connect their own Anthropic key; usage is billed to their account, with a spending limit they choose.</p></div>
+          <div><p className="font-semibold text-ink">Users' own AI keys</p><p className="text-sm text-ink-500">Users connect their own AI key (Claude, or Gemini once the explainer sandbox is installed); usage is billed to their account, with a spending limit they choose.</p></div>
           <Toggle label="Users' own AI keys" on={own} disabled={busy} onChange={(on) => save({ EXPLAINER_OWN_KEY: on ? "" : "off" })} />
         </div>
         <div className={row}>
           <div className="min-w-0">
             <p className="font-semibold text-ink">RinDrow's key, paid with credits</p>
-            <p className="text-sm text-ink-500">Runs on the AI: Claude key below and charges RinDrow credits. Credits come back automatically if a run fails.</p>
+            <p className="text-sm text-ink-500">Runs on the AI keys below (Claude, or Gemini once the explainer sandbox is installed) and charges RinDrow credits. Credits come back automatically if a run fails.</p>
             {!hasRinDrowKey && <p className="mt-1 text-xs font-semibold text-[#b86e00]">Add the AI: Claude (Anthropic) key below first; until then this stays off for users.</p>}
           </div>
           <Toggle label="RinDrow's key, paid with credits" on={managed} disabled={busy} onChange={(on) => save({ EXPLAINER_MANAGED: on ? "on" : "" })} />

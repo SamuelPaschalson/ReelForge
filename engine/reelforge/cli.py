@@ -349,12 +349,40 @@ def explainer(
     audience: str = typer.Option("general", "--audience"),
     budget: float = typer.Option(3.0, "--budget", help="Hard spending cap in USD on the user's key"),
     max_minutes: float = typer.Option(40.0, "--max-minutes"),
+    provider: str = typer.Option("claude", "--provider", help="claude (Managed Agents) or gemini (our Docker sandbox)"),
 ):
-    """Make an animated explainer on Claude Managed Agents with ANTHROPIC_API_KEY."""
+    """Make an animated explainer: Claude Managed Agents (ANTHROPIC_API_KEY) or
+    Gemini in a local Docker sandbox (GEMINI_API_KEY)."""
     import os
     import anthropic
     from . import explainer as ex
     try:
+        if provider == "gemini":
+            from . import explainer_gemini as gx
+            if aspect not in {"9:16", "16:9", "1:1"} or style not in {"default", "paper", "blueprint"} \
+                    or audience not in {"general", "eli5", "technical"}:
+                raise ValueError("Unsupported explainer option.")
+            if not 0.5 <= budget <= 25 or not 5 <= max_minutes <= 90:
+                raise ValueError("Budget or time limit out of range.")
+            key = os.environ.pop("GEMINI_API_KEY", "") or ""
+            if not key:
+                raise RuntimeError("Connect your AI account in Account settings to make explainers.")
+            if not gx.docker_available():
+                raise RuntimeError("The explainer studio for this AI isn't installed on the server yet.")
+            topic = topic_file.read_text("utf-8")[:12000]
+            if len(topic.strip()) < 3:
+                raise ValueError("Tell us what the explainer should be about.")
+            progress = lambda m: _echo(f"PROGRESS explainer: {m}")  # noqa: E731
+            progress("Preparing the studio")
+            # Spending limit as an input-token cap (about $1.25 per million input tokens).
+            token_cap = int(budget / 1.25 * 1_000_000)
+            raw = gx.run_gemini(key, ex.build_request(topic, aspect, style, audience).replace("/mnt/session/outputs/", "/work/outputs/"),
+                                out_dir, progress, max_minutes, token_cap, cancel_file=out_dir / "cancel")
+            del key
+            progress("Finishing the video")
+            ex.sanitize_video(raw, out_dir / "explainer.mp4", aspect)
+            _echo("DONE explainer.mp4")
+            return
 
         if aspect not in {"9:16", "16:9", "1:1"} or style not in {"default", "paper", "blueprint"} \
                 or audience not in {"general", "eli5", "technical"}:

@@ -84,8 +84,31 @@ export function getFor(user, id) {
 // Admin switches (Admin > Platforms & keys > Explainer videos). Two ways to pay,
 // each on or off: users' own AI keys, and RinDrow's key paid with credits.
 const flag = (name, dflt) => (getSetting(name) || dflt).toLowerCase() === "on";
+// Gemini explainers run in our own Docker sandbox (engine/sandbox/Dockerfile);
+// offered only when the image is installed. Checked at most once a minute.
+const SANDBOX_IMAGE = process.env.REELFORGE_EXPLAINER_IMAGE || "rindrow-explainer:1";
+let sandboxCache = { at: 0, ok: false };
+export function sandboxReady() {
+  if (Date.now() - sandboxCache.at < 60_000) return sandboxCache.ok;
+  let ok = false;
+  try { ok = spawnSync("docker", ["image", "inspect", SANDBOX_IMAGE], { stdio: "ignore", timeout: 15_000, windowsHide: true }).status === 0; } catch { ok = false; }
+  sandboxCache = { at: Date.now(), ok };
+  return ok;
+}
+
+// Usable keys by provider. Claude runs on Managed Agents; Gemini needs the sandbox.
+function usable(keys) {
+  return {
+    anthropic: keys?.anthropic || null,
+    gemini: keys?.gemini && sandboxReady() ? keys.gemini : null,
+  };
+}
+// The user's Preferred AI first, then the other one.
+const order = (preferred) => (preferred === "gemini" ? ["gemini", "anthropic"] : ["anthropic", "gemini"]);
+
 export function payModes() {
-  const managedKey = !!getSetting("ANTHROPIC_API_KEY");
+  const admin = usable({ anthropic: getSetting("ANTHROPIC_API_KEY"), gemini: getSetting("GEMINI_API_KEY") });
+  const managedKey = !!(admin.anthropic || admin.gemini);
   return {
     own: flag("EXPLAINER_OWN_KEY", "on"),
     credits: flag("EXPLAINER_MANAGED", "off") && managedKey,
@@ -108,21 +131,27 @@ export async function clientInfo(user) {
   if (!canUse(user)) return false;
   const m = payModes();
   const ai = await userAiConfig(user.id);
-  return { own: m.own, credits: m.credits, cost: m.cost, hasOwnKey: m.own && !!ai.keys?.anthropic };
+  const own = usable(ai.keys);
+  return { own: m.own, credits: m.credits, cost: m.cost, hasOwnKey: m.own && !!(own.anthropic || own.gemini) };
 }
 
 // Decide how this run is paid: { key, payWith }.
 async function resolvePayment(user, wanted) {
   const m = payModes();
   const ai = await userAiConfig(user.id);
-  const own = m.own && ai.keys?.anthropic ? ai.keys.anthropic : null;
-  const managed = m.credits ? getSetting("ANTHROPIC_API_KEY") : null;
+  const choose = (keys) => {
+    const u = usable(keys);
+    const provider = order(ai.preferred).find((p) => u[p]);
+    return provider ? { key: u[provider], provider } : null;
+  };
+  const own = m.own ? choose(ai.keys) : null;
+  const managed = m.credits ? choose({ anthropic: getSetting("ANTHROPIC_API_KEY"), gemini: getSetting("GEMINI_API_KEY") }) : null;
   let pick;
   if (wanted === "credits") pick = managed ? "credits" : own ? "own" : null;
   else if (wanted === "own") pick = own ? "own" : managed ? "credits" : null;
   else pick = own ? "own" : managed ? "credits" : null;
-  if (pick === "own") return { key: own, payWith: "own" };
-  if (pick === "credits") return { key: managed, payWith: "credits" };
+  if (pick === "own") return { ...own, payWith: "own" };
+  if (pick === "credits") return { ...managed, payWith: "credits" };
   throw new ExplainerError(400, m.own
     ? "Connect your AI account in Account settings (AI providers) to make explainers."
     : "Explainers aren't available right now.");
@@ -161,8 +190,9 @@ export async function createExplainer(user, body = {}) {
     if (!allowed.includes(v)) throw new ExplainerError(400, `Unsupported ${k}.`);
     options[k] = v;
   }
-  const { key, payWith } = await resolvePayment(user, body.payWith);
+  const { key, payWith, provider } = await resolvePayment(user, body.payWith);
   options.payWith = payWith;
+  options.provider = provider;
   if (payWith === "own") {
     const budget = Number(body.budget ?? 3);
     if (!BUDGETS.includes(budget)) throw new ExplainerError(400, "Pick a spending limit.");
@@ -188,21 +218,27 @@ export async function createExplainer(user, body = {}) {
 
 // Only what Python and FFmpeg need to run, plus the user's key. Nothing else
 // from the server's environment reaches this process.
-function childEnv(key) {
+function childEnv(key, provider) {
   const pass = ["PATH", "Path", "SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE",
     "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL", "REELFORGE_FFMPEG", "REELFORGE_FFPROBE", "REELFORGE_EXPLAINER_MODEL",
     "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
   const env = {};
   for (const k of pass) if (process.env[k]) env[k] = process.env[k];
-  return { ...env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", ANTHROPIC_API_KEY: key };
+  const keyVar = provider === "gemini" ? "GEMINI_API_KEY" : "ANTHROPIC_API_KEY";
+  // DOCKER_HOST and friends let the engine reach Docker for the Gemini sandbox.
+  for (const k of ["DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "REELFORGE_EXPLAINER_IMAGE", "REELFORGE_EXPLAINER_GEMINI_MODEL", "ProgramFiles", "ProgramData"]) {
+    if (process.env[k]) env[k] = process.env[k];
+  }
+  return { ...env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", [keyVar]: key };
 }
 
 function start(meta, key) {
   const dir = dirOf(meta.id);
-  const { aspect, style, audience, budget } = meta.options;
+  const { aspect, style, audience, budget, provider = "anthropic" } = meta.options;
   const child = spawn(PYTHON_BIN, ["-m", "reelforge", "explainer", "--out-dir", dir, "--topic-file", path.join(dir, "topic.txt"),
-    "--cache", CACHE_FILE, "--aspect", aspect, "--style", style, "--audience", audience, "--budget", String(budget), "--max-minutes", "40"], {
-    cwd: ENGINE_DIR, env: childEnv(key), windowsHide: true,
+    "--cache", CACHE_FILE, "--aspect", aspect, "--style", style, "--audience", audience, "--budget", String(budget), "--max-minutes", "40",
+    "--provider", provider === "gemini" ? "gemini" : "claude"], {
+    cwd: ENGINE_DIR, env: childEnv(key, provider), windowsHide: true,
   });
   running.set(meta.id, child);
   let errText = "";
