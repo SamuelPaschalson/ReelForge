@@ -27,7 +27,7 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
-import { ExplainerError, canUse as canUseExplainers, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
+import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
@@ -618,7 +618,7 @@ app.get("/api/workspace", wrap(async (req, res) => {
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     freeWatermark: freeWatermarkForced(),
-    explainers: process.env.DESKTOP_MODE !== "1" && canUseExplainers(req.user),
+    explainers: process.env.DESKTOP_MODE !== "1" && req.user ? await explainerInfo(req.user) : false,
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
   });

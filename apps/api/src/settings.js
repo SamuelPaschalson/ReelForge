@@ -24,6 +24,10 @@ export const SETTING_DEFS = {
   YTDLP_PROXY:           { group: "ytdl", label: "Proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
   // Explainer videos pilot: "admins" (default) or "everyone".
   EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },
+  EXPLAINER_OWN_KEY:     { group: "explainer", label: "Users' own AI keys", secret: false, placeholder: "on" },
+  EXPLAINER_MANAGED:     { group: "explainer", label: "RinDrow key, paid with credits", secret: false, placeholder: "off" },
+  EXPLAINER_CREDITS:     { group: "explainer", label: "Credits per explainer", secret: false, placeholder: "200" },
+  EXPLAINER_MANAGED_CAP: { group: "explainer", label: "Spending cap per video on RinDrow's key (USD)", secret: false, placeholder: "3" },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
@@ -89,6 +93,11 @@ export async function updateSettings(patch, userId) {
     if (name === "YTDLP_COOKIES" && value && !/youtube\.com\t/i.test(value)) {
       throw new Error("That doesn't look like a cookies.txt with YouTube cookies. Export it in Netscape format while signed in to youtube.com.");
     }
+    if (["EXPLAINER_OWN_KEY", "EXPLAINER_MANAGED"].includes(name) && value && !["on", "off"].includes(value.toLowerCase())) {
+      throw new Error("Use on or off.");
+    }
+    if (name === "EXPLAINER_CREDITS" && value && !(/^\d{1,6}$/.test(value) && Number(value) >= 1)) throw new Error("Credits must be a whole number from 1.");
+    if (name === "EXPLAINER_MANAGED_CAP" && value && !(Number(value) >= 0.5 && Number(value) <= 25)) throw new Error("Cap must be between 0.5 and 25 USD.");
     if (name === "EXPLAINER_ACCESS" && value && !["admins", "everyone"].includes(value.toLowerCase())) {
       throw new Error("Type admins or everyone.");
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { useAuth } from "../auth.js";
+import { refreshAuth, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import { timeAgo } from "../components/ProjectTile.jsx";
 import { SpotlightArea, reducedMotion } from "../components/motion.jsx";
@@ -171,7 +171,7 @@ function ExplainerCard({ ex, index, onChange, onRemove, onReuse, highlight }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="line-clamp-2 font-display text-lg font-bold leading-snug">{ex.title}</p>
-            <p className="mt-0.5 text-xs text-ink-400">{ex.options?.aspect} · {timeAgo(ex.createdAt)} · cap ${ex.options?.budget}</p>
+            <p className="mt-0.5 text-xs text-ink-400">{ex.options?.aspect} · {timeAgo(ex.createdAt)} · {ex.options?.payWith === "credits" ? `${(ex.charged || 0).toLocaleString()} credits${ex.refunded ? " (refunded)" : ""}` : `limit $${ex.options?.budget}`}</p>
           </div>
           <span className={`badge shrink-0 ${tone}`}>{label}</span>
         </div>
@@ -213,7 +213,7 @@ export default function ExplainersView() {
   const { user, workspace } = useAuth();
   const [list, setList] = useState(null);
   const [error, setError] = useState(null);
-  const [form, setForm] = useState({ topic: "", aspect: "9:16", style: "default", audience: "general", budget: 3 });
+  const [form, setForm] = useState({ topic: "", aspect: "9:16", style: "default", audience: "general", budget: 3, payWith: "credits" });
   const [showOptions, setShowOptions] = useState(false);
   const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -223,9 +223,13 @@ export default function ExplainersView() {
   const topicRef = useRef(null);
   const placeholder = useTypingPlaceholder(!form.topic && !focused);
 
-  const staff = user?.role === "superadmin" || user?.role === "staff";
-  const anth = workspace?.ai?.providers?.anthropic || {};
-  const connected = anth.personal || (staff && anth.managed);
+  // How this account can pay (admin switches): RinDrow credits, its own AI key, or both.
+  const pay = workspace?.explainers || {};
+  const both = pay.credits && pay.hasOwnKey;
+  const payWith = both ? form.payWith : pay.hasOwnKey ? "own" : pay.credits ? "credits" : null;
+  const connected = !!payWith;
+  const credits = user?.credits ?? 0;
+  const short = payWith === "credits" && credits < (pay.cost || 0);
 
   const load = () => api.explainers().then((d) => { setList(d.explainers); return d.explainers; }).catch((e) => { setError(e.message); return null; });
   useEffect(() => {
@@ -244,7 +248,7 @@ export default function ExplainersView() {
 
   const running = list?.find((x) => x.status === "running");
   const tooShort = form.topic.trim().length < 10;
-  const summary = `${ASPECTS.find((a) => a[0] === form.aspect)[1]} · ${STYLES.find((s) => s[0] === form.style)[1]} · ${AUDIENCES.find((a) => a[0] === form.audience)[1]} · up to $${form.budget}`;
+  const summary = `${ASPECTS.find((a) => a[0] === form.aspect)[1]} · ${STYLES.find((s) => s[0] === form.style)[1]} · ${AUDIENCES.find((a) => a[0] === form.audience)[1]}${payWith === "own" ? ` · up to $${form.budget}` : ""}`;
 
   // Clicking an example types it in, so the box feels alive.
   function typeIn(text) {
@@ -264,7 +268,8 @@ export default function ExplainersView() {
     setBusy(true);
     setError(null);
     try {
-      const { explainer } = await api.createExplainer(form);
+      const { explainer } = await api.createExplainer({ ...form, payWith });
+      if (payWith === "credits") refreshAuth();
       setList((l) => [explainer, ...(l || [])]);
       setFresh(explainer.id);
       setForm((f) => ({ ...f, topic: "" }));
@@ -279,8 +284,9 @@ export default function ExplainersView() {
 
   async function reuse(ex) {
     const { topic } = await api.explainerTopic(ex.id);
-    const { aspect, style, audience, budget } = ex.options || {};
-    setForm((f) => ({ ...f, topic, aspect: aspect || f.aspect, style: style || f.style, audience: audience || f.audience, budget: budget || f.budget }));
+    const { aspect, style, audience, budget, payWith: pw } = ex.options || {};
+    setForm((f) => ({ ...f, topic, aspect: aspect || f.aspect, style: style || f.style, audience: audience || f.audience,
+      budget: BUDGETS.some(([b]) => b === budget) ? budget : f.budget, payWith: pw || f.payWith }));
     window.scrollTo({ top: 0, behavior: "smooth" });
     setTimeout(() => topicRef.current?.focus(), 400);
   }
@@ -337,15 +343,32 @@ export default function ExplainersView() {
                     <Choice label="Look" value={form.style} options={STYLES} onChange={(style) => setForm({ ...form, style })} />
                     <Choice label="Audience" value={form.audience} options={AUDIENCES} onChange={(audience) => setForm({ ...form, audience })} />
                   </div>
-                  <div>
-                    <Choice label="Spending limit per video" value={form.budget} options={BUDGETS} onChange={(budget) => setForm({ ...form, budget })} />
-                    <p className="mt-1.5 text-xs text-ink-400">A hard limit on your connected AI account: work stops at this amount. Most explainers cost less.</p>
-                  </div>
+                  {payWith === "own" && (
+                    <div>
+                      <Choice label="Spending limit per video" value={form.budget} options={BUDGETS} onChange={(budget) => setForm({ ...form, budget })} />
+                      <p className="mt-1.5 text-xs text-ink-400">A hard limit on your connected AI account: work stops at this amount. Most explainers cost less.</p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </div>
 
+          {both && (
+            <fieldset className="mt-5">
+              <legend className="label">Pay with</legend>
+              <div role="radiogroup" aria-label="Pay with" className="grid gap-2 sm:grid-cols-2">
+                {[["credits", "RinDrow credits", `${(pay.cost || 0).toLocaleString()} credits per video, refunded if it fails`], ["own", "My AI account", "Billed to your connected account, with a spending limit"]].map(([v, t, h]) => (
+                  <button key={v} type="button" role="radio" aria-checked={form.payWith === v} onClick={() => setForm({ ...form, payWith: v })}
+                    className={`cursor-pointer rounded-2xl border p-3.5 text-left transition-all duration-200 ${form.payWith === v ? "border-clay bg-clay-100/40 ring-1 ring-clay" : "border-line bg-paper hover:border-clay/40"}`}>
+                    <span className="flex items-center justify-between gap-2 text-sm font-semibold text-ink">{t}
+                      <span className={`grid h-4 w-4 place-items-center rounded-full border-2 ${form.payWith === v ? "border-clay bg-clay" : "border-line"}`}>{form.payWith === v && <span className="h-1.5 w-1.5 rounded-full bg-white" />}</span></span>
+                    <span className="mt-0.5 block text-xs text-ink-400">{h}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {error && <p role="alert" className="mt-4 animate-slide-in rounded-xl bg-magenta-100/60 px-4 py-3 text-sm text-magenta">{error}</p>}
           {!connected ? (
             <div className="mt-5 flex flex-col gap-4 rounded-2xl border border-clay/20 bg-clay-100/40 p-4 sm:flex-row sm:items-center">
@@ -358,12 +381,14 @@ export default function ExplainersView() {
             </div>
           ) : (
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button className="btn-primary group relative cursor-pointer overflow-hidden px-6 py-3 disabled:cursor-not-allowed" disabled={busy || !!running || tooShort}>
-                {!busy && !running && !tooShort && <span aria-hidden="true" className="ex-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/25" />}
+              <button className="btn-primary group relative cursor-pointer overflow-hidden px-6 py-3 disabled:cursor-not-allowed" disabled={busy || !!running || tooShort || short}>
+                {!busy && !running && !tooShort && !short && <span aria-hidden="true" className="ex-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/25" />}
                 {busy ? <Spinner width="16" height="16" /> : <PlayIcon width="16" height="16" className="transition-transform group-hover:scale-110" />}
-                Make explainer
+                Make explainer{payWith === "credits" && <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold tabular-nums">{(pay.cost || 0).toLocaleString()} credits</span>}
               </button>
-              <span className="text-xs text-ink-400">{running ? "One explainer at a time. Wait for the current one to finish." : tooShort ? "Write at least a sentence." : "About 10 to 25 minutes. Ctrl + Enter also works."}</span>
+              <span className="text-xs text-ink-400">{running ? "One explainer at a time. Wait for the current one to finish."
+                : short ? <>You have {credits.toLocaleString()} credits. <button type="button" onClick={() => navigate("/billing")} className="font-bold text-clay-600 hover:underline">Get more</button></>
+                  : tooShort ? "Write at least a sentence." : "About 10 to 25 minutes. Ctrl + Enter also works."}</span>
             </div>
           )}
         </form>
@@ -382,7 +407,7 @@ export default function ExplainersView() {
               <p className="flex items-center gap-2 font-semibold"><LockIcon width="15" height="15" className="text-clay" /> Private and contained</p>
               <ul className="mt-3 space-y-2 text-sm text-ink-500">
                 <li>Each video is made in an isolated, private workspace.</li>
-                <li>Your key never enters it, and it can't browse the web.</li>
+                <li>No keys ever enter it, and it can't browse the web.</li>
                 <li>Only the finished video comes back, checked by us.</li>
               </ul>
             </div>

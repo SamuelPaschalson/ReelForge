@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import { DATA_DIR, ENGINE_DIR, PYTHON_BIN } from "./paths.js";
 import { getSetting } from "./settings.js";
 import { userAiConfig } from "./user-ai.js";
+import { dbEnabled, q, qOne } from "./db.js";
 
 export const EXPLAINER_DIR = path.join(DATA_DIR, "explainers");
 const CACHE_FILE = path.join(DATA_DIR, "explainer-setup.json"); // per-key IDs, no secrets
@@ -56,6 +57,7 @@ function patchMeta(id, patch) {
 
 export const view = (m) => m && ({
   id: m.id, title: m.title, status: m.status, message: m.message || "", error: m.error || null,
+  charged: m.charged || 0, refunded: !!m.refunded,
   options: m.options, createdAt: m.createdAt, finishedAt: m.finishedAt || null,
   steps: (m.steps || []).slice(-12).map((s) => s.text), note: m.status === "running" ? (m.note || "") : "",
   hasVideo: m.status === "done",
@@ -79,23 +81,77 @@ export function getFor(user, id) {
   return m;
 }
 
-// Who may use the pilot: "admins" (default) or "everyone", set in Admin.
+// Admin switches (Admin > Platforms & keys > Explainer videos). Two ways to pay,
+// each on or off: users' own AI keys, and RinDrow's key paid with credits.
+const flag = (name, dflt) => (getSetting(name) || dflt).toLowerCase() === "on";
+export function payModes() {
+  const managedKey = !!getSetting("ANTHROPIC_API_KEY");
+  return {
+    own: flag("EXPLAINER_OWN_KEY", "on"),
+    credits: flag("EXPLAINER_MANAGED", "off") && managedKey,
+    cost: Math.max(1, parseInt(getSetting("EXPLAINER_CREDITS"), 10) || 200),
+    cap: Math.min(25, Math.max(0.5, Number(getSetting("EXPLAINER_MANAGED_CAP")) || 3)),
+  };
+}
+
+// Who may use it: "admins" (default) or "everyone", and at least one way to pay is on.
 export function canUse(user) {
   if (!user || user.isGuest) return false;
   const access = (getSetting("EXPLAINER_ACCESS") || "admins").toLowerCase();
-  return access === "everyone" || ["superadmin", "staff"].includes(user.role);
+  const allowed = access === "everyone" || ["superadmin", "staff"].includes(user.role);
+  const m = payModes();
+  return allowed && (m.own || m.credits);
 }
 
-async function keyFor(user) {
+// What the page needs to show the right choices.
+export async function clientInfo(user) {
+  if (!canUse(user)) return false;
+  const m = payModes();
   const ai = await userAiConfig(user.id);
-  if (ai.keys?.anthropic) return ai.keys.anthropic;
-  // Only admins may run on the workspace key (testing); members bring their own.
-  if (["superadmin", "staff"].includes(user.role) && ai.adminKeys?.anthropic) return ai.adminKeys.anthropic;
-  return null;
+  return { own: m.own, credits: m.credits, cost: m.cost, hasOwnKey: m.own && !!ai.keys?.anthropic };
+}
+
+// Decide how this run is paid: { key, payWith }.
+async function resolvePayment(user, wanted) {
+  const m = payModes();
+  const ai = await userAiConfig(user.id);
+  const own = m.own && ai.keys?.anthropic ? ai.keys.anthropic : null;
+  const managed = m.credits ? getSetting("ANTHROPIC_API_KEY") : null;
+  let pick;
+  if (wanted === "credits") pick = managed ? "credits" : own ? "own" : null;
+  else if (wanted === "own") pick = own ? "own" : managed ? "credits" : null;
+  else pick = own ? "own" : managed ? "credits" : null;
+  if (pick === "own") return { key: own, payWith: "own" };
+  if (pick === "credits") return { key: managed, payWith: "credits" };
+  throw new ExplainerError(400, m.own
+    ? "Connect your AI account in Account settings (AI providers) to make explainers."
+    : "Explainers aren't available right now.");
+}
+
+// Credits: taken when the run starts (only if the balance covers it), given back
+// if the run fails, is canceled, or the server restarts mid-run.
+async function chargeCredits(user, id, amount) {
+  if (!dbEnabled()) return 0;
+  const r = await q(`UPDATE users SET credits = credits - ?, updated_at = ? WHERE id = ? AND credits >= ?`, [amount, Date.now(), user.id, amount]);
+  if (!r?.affectedRows) throw new ExplainerError(402, `An explainer uses ${amount.toLocaleString()} credits. Top up or upgrade your plan to make one.`);
+  const row = await qOne(`SELECT credits FROM users WHERE id = ?`, [user.id]);
+  await q(`INSERT INTO credit_transactions (user_id, project_id, amount, reason, balance_after, created_at) VALUES (?,?,?,?,?,?)`,
+    [user.id, id, -amount, "explainer", Number(row?.credits ?? 0), Date.now()]);
+  return amount;
+}
+async function refundCredits(meta) {
+  if (!meta?.charged || meta.refunded || !dbEnabled()) return;
+  try {
+    patchMeta(meta.id, { refunded: true }); // mark first so a retry can never refund twice
+    await q(`UPDATE users SET credits = credits + ?, updated_at = ? WHERE id = ?`, [meta.charged, Date.now(), meta.ownerId]);
+    const row = await qOne(`SELECT credits FROM users WHERE id = ?`, [meta.ownerId]);
+    await q(`INSERT INTO credit_transactions (user_id, project_id, amount, reason, balance_after, created_at) VALUES (?,?,?,?,?,?)`,
+      [meta.ownerId, meta.id, meta.charged, "explainer_refund", Number(row?.credits ?? 0), Date.now()]);
+  } catch (e) { console.warn(`[explainers] refund ${meta.id}: ${e.message}`); }
 }
 
 export async function createExplainer(user, body = {}) {
-  if (!canUse(user)) throw new ExplainerError(403, "Explainers are in a private pilot right now.");
+  if (!canUse(user)) throw new ExplainerError(403, "Explainers aren't available on your account right now.");
   const topic = String(body.topic || "").replace(/\u0000/g, "").trim();
   if (topic.length < 10) throw new ExplainerError(400, "Describe the topic in at least a sentence.");
   if (topic.length > MAX_TOPIC) throw new ExplainerError(400, `Keep the material under ${MAX_TOPIC.toLocaleString()} characters.`);
@@ -105,21 +161,25 @@ export async function createExplainer(user, body = {}) {
     if (!allowed.includes(v)) throw new ExplainerError(400, `Unsupported ${k}.`);
     options[k] = v;
   }
-  const budget = Number(body.budget ?? 3);
-  if (!BUDGETS.includes(budget)) throw new ExplainerError(400, "Pick a spending cap.");
-  options.budget = budget;
+  const { key, payWith } = await resolvePayment(user, body.payWith);
+  options.payWith = payWith;
+  if (payWith === "own") {
+    const budget = Number(body.budget ?? 3);
+    if (!BUDGETS.includes(budget)) throw new ExplainerError(400, "Pick a spending limit.");
+    options.budget = budget;
+  } else {
+    options.budget = payModes().cap; // RinDrow's money: the admin's cap, not the user's choice
+  }
 
   const mine = listFor(user.id);
   if (mine.some((m) => m.status === "running" || m.status === "queued")) throw new ExplainerError(429, "You already have an explainer in progress. Wait for it to finish.");
   const today = mine.filter((m) => Date.now() - m.createdAt < 24 * 3600_000).length;
   if (today >= PER_DAY) throw new ExplainerError(429, `You can make ${PER_DAY} explainers a day during the pilot.`);
   if (running.size >= MAX_RUNNING) throw new ExplainerError(429, "The explainer studio is busy. Try again in a few minutes.");
-  const key = await keyFor(user);
-  if (!key) throw new ExplainerError(400, "Connect your AI account in Account settings (AI providers) to make explainers.");
-
   const id = `ex_${crypto.randomBytes(8).toString("hex")}`;
+  const charged = payWith === "credits" ? await chargeCredits(user, id, payModes().cost) : 0;
   const title = topic.split(/\r?\n/)[0].slice(0, 90);
-  const meta = { id, ownerId: user.id, title, status: "running", message: "Starting", options, createdAt: Date.now(), steps: [] };
+  const meta = { id, ownerId: user.id, title, status: "running", message: "Starting", options, charged, createdAt: Date.now(), steps: [] };
   writeMeta(meta);
   fs.writeFileSync(path.join(dirOf(id), "topic.txt"), topic, { encoding: "utf8", mode: 0o600 });
   start(meta, key);
@@ -177,6 +237,7 @@ function start(meta, key) {
       ? { status: "done", message: "Ready", finishedAt: Date.now() }
       : { status: canceled ? "canceled" : "error", message: "", finishedAt: Date.now(),
           error: canceled ? "Canceled." : (errLine ? errLine.slice(6).trim().slice(0, 300) : "The explainer couldn't be made. Try again.") });
+    if (!done) refundCredits(readMeta(meta.id));
     try { fs.rmSync(path.join(dir, "agent-output.bin"), { force: true }); } catch { /* ignore */ }
   });
 }
@@ -212,7 +273,7 @@ export function videoPath(user, id) {
 export function recoverExplainers() {
   for (const m of listAll()) {
     if (m.status === "running" || m.status === "queued") {
-      patchMeta(m.id, { status: "error", message: "", error: "The server restarted while this was being made. Try again.", finishedAt: Date.now() });
+      refundCredits(patchMeta(m.id, { status: "error", message: "", error: "The server restarted while this was being made. Try again.", finishedAt: Date.now() }));
     }
   }
 }
