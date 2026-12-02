@@ -159,11 +159,43 @@ def _gemini_schema(schema: dict) -> dict:
     return schema
 
 
+# Google retires models for new users (gemini-2.5-flash went this way) and its
+# newest ones are sometimes overloaded. So: the configured model first, then the
+# rolling "latest" alias, then current models, skipping any that are retired
+# (404) or busy (429/503).
+GEMINI_FALLBACK_MODELS = ("gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest")
+
+
+def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 180) -> dict:
+    """POST generateContent, trying fallback models when one is retired or busy."""
+    tried, last = [], ""
+    for name in dict.fromkeys([model, *GEMINI_FALLBACK_MODELS]):
+        tried.append(name)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(name, safe='-.')}:generateContent"
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", "x-goog-api-key": api_key,
+        }, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            # Never include request headers or key in the error returned to logs.
+            detail = exc.read(2048).decode("utf-8", errors="replace")
+            last = f"({exc.code}): {detail[:300]}"
+            if exc.code in (404, 429, 500, 503):
+                continue  # retired or busy: next model
+            if exc.code in (401, 403) or "API key not valid" in detail:
+                raise RuntimeError("Your Gemini key was rejected. Check it in Account settings.") from None
+            raise RuntimeError(f"Gemini request failed {last}") from None
+        except (urllib.error.URLError, TimeoutError):
+            last = "(network)"
+            continue
+    raise RuntimeError("Gemini is busy or unavailable right now. Try again in a few minutes.")
+
+
 def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int) -> dict:
     if not cfg.gemini_api_key:
         raise RuntimeError("Gemini API key is not configured")
-    model = urllib.parse.quote(cfg.llm_model, safe="-")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -173,16 +205,7 @@ def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens
             "maxOutputTokens": max_tokens,
         },
     }
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
-        "Content-Type": "application/json", "x-goog-api-key": cfg.gemini_api_key,
-    }, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=180) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        # Never include request headers or key in the error returned to logs.
-        detail = exc.read(2048).decode("utf-8", errors="replace")
-        raise RuntimeError(f"Gemini request failed ({exc.code}): {detail[:500]}") from None
+    result = gemini_generate(body, cfg.gemini_api_key, cfg.llm_model)
     candidates = result.get("candidates") or []
     if not candidates:
         raise RuntimeError("Gemini returned no candidate")
@@ -200,7 +223,7 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
         plan.append((cfg.llm_provider, cfg.llm_model))
     fb = cfg.llm_fallback
     if fb and fb != cfg.llm_provider and cfg.has_key(fb):
-        default = "gemini-2.5-flash" if fb == "gemini" else "claude-haiku-5-5"
+        default = "gemini-flash-latest" if fb == "gemini" else "claude-haiku-5-5"
         plan.append((fb, cfg.llm_fallback_model or default))
     if not plan:
         return _generate_with(prompt, cfg, system, schema, max_tokens)  # raises the clear "not configured" error

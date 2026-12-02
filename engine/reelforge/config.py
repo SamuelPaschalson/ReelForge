@@ -154,7 +154,7 @@ class Config:
             watermark=os.environ.get("REELFORGE_WATERMARK") or None,
             llm_provider=os.environ.get("REELFORGE_LLM_PROVIDER", "claude").lower(),
             llm_model=os.environ.get("REELFORGE_LLM_MODEL") or (
-                os.environ.get("REELFORGE_GEMINI_MODEL", "gemini-2.5-flash")
+                os.environ.get("REELFORGE_GEMINI_MODEL", "gemini-flash-latest")
                 if os.environ.get("REELFORGE_LLM_PROVIDER", "claude").lower() == "gemini"
                 else os.environ.get("REELFORGE_CLAUDE_MODEL", "claude-haiku-5-5")
             ),

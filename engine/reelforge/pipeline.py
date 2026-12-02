@@ -478,6 +478,15 @@ def load_edits(clips_dir: Path, clip_id: str) -> dict:
         return {}
 
 
+def _caption_audio(project_dir: Path, analysis) -> Path | None:
+    """Audio for the listening caption check: the extracted track, else the source."""
+    wav = Path(project_dir) / "audio.wav"
+    if wav.exists():
+        return wav
+    src = getattr(getattr(analysis, "source", None), "path", None)
+    return Path(src) if src and Path(src).exists() else None
+
+
 def apply_word_edits(words: list, overrides: dict) -> list:
     """Replace edited words; an empty replacement removes the word."""
     if not overrides:
@@ -573,7 +582,8 @@ def _render_clips(
             from .subtitle_ai import caption_fixes
             ai_fix = caption_fixes(clips_dir, cand.id, analysis.words, cand.start, cand.end, cfg,
                                    context=getattr(analysis.source, "title", None) or "",
-                                   log=lambda m, c=cand: log(f"[captions {c.id}] {m}"))
+                                   log=lambda m, c=cand: log(f"[captions {c.id}] {m}"),
+                                   audio_path=_caption_audio(project_dir, analysis))
             src_words = apply_word_edits(apply_word_edits(analysis.words, ai_fix), edits.get("words") or {})
             title = mapping.get(cand.suggested_title, cand.suggested_title) if (lang and cand.suggested_title) else None
             plan = build_plan(

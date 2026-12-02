@@ -79,7 +79,7 @@ export async function updateUserAiKeys(userId, body = {}) {
 }
 
 const keyFor = (cfg, p) => cfg.keys?.[p] || cfg.adminKeys?.[p] || "";
-const modelFor = (p) => (p === "gemini" ? (process.env.REELFORGE_GEMINI_MODEL || "gemini-2.5-flash") : (process.env.REELFORGE_CLAUDE_MODEL || "claude-haiku-5-5"));
+const modelFor = (p) => (p === "gemini" ? (process.env.REELFORGE_GEMINI_MODEL || "gemini-flash-latest") : (process.env.REELFORGE_CLAUDE_MODEL || "claude-haiku-5-5"));
 const engineName = (p) => (p === "gemini" ? "gemini" : "claude");
 
 // The provider a job really uses: the user's choice when it has a key (theirs or

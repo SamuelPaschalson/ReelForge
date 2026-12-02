@@ -880,7 +880,7 @@ function runEngine(args, timeoutMs, ai, failMessage = "We couldn't translate the
       clearTimeout(timer);
       if (code === 0) return resolve();
       const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
-      reject(new HttpError(502, line ? line.slice(6).trim() : failMessage));
+      reject(new HttpError(422, line ? line.slice(6).trim() : failMessage));
     });
   });
 }

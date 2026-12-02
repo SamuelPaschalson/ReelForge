@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 IMAGE = os.environ.get("REELFORGE_EXPLAINER_IMAGE", "rindrow-explainer:1")
-MODEL = os.environ.get("REELFORGE_EXPLAINER_GEMINI_MODEL", "gemini-2.5-pro")
+MODEL = os.environ.get("REELFORGE_EXPLAINER_GEMINI_MODEL", "gemini-pro-latest")
 MAX_TURNS = 220
 MAX_OUTPUT_MB = 300
 OUT_PATH = "/work/outputs/explainer.mp4"
