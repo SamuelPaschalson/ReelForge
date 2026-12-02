@@ -19,22 +19,12 @@ export const SETTING_DEFS = {
   META_GRAPH_VERSION:    { group: "meta", label: "Graph API version", secret: false, placeholder: "v23.0" },
   ANTHROPIC_API_KEY:     { group: "ai", label: "Anthropic API key", secret: true },
   GEMINI_API_KEY:        { group: "gemini", label: "Gemini API key", secret: true },
-  // YouTube blocks many server IPs ("Sign in to confirm you're not a bot").
-  YTDLP_COOKIES:         { group: "ytdl", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLength: 40000, placeholder: "Paste the whole cookies.txt file" },
-  YTDLP_PROXY:           { group: "ytdl", label: "Proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
-  // Explainer videos pilot: "admins" (default) or "everyone".
-  EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },
-  EXPLAINER_OWN_KEY:     { group: "explainer", label: "Users' own AI keys", secret: false, placeholder: "on" },
-  EXPLAINER_MANAGED:     { group: "explainer", label: "RinDrow key, paid with credits", secret: false, placeholder: "off" },
-  EXPLAINER_CREDITS:     { group: "explainer", label: "Credits per explainer", secret: false, placeholder: "200" },
-  EXPLAINER_MANAGED_CAP: { group: "explainer", label: "Spending cap per video on RinDrow's key (USD)", secret: false, placeholder: "3" },
-  // Invite friends: credits rewards (on by default).
-  INVITES:               { group: "invites", label: "Invite friends", secret: false, placeholder: "on" },
-  INVITE_WELCOME:        { group: "invites", label: "Welcome credits for the invited friend", secret: false, placeholder: "50" },
-  INVITE_REWARD_SIGNUP:  { group: "invites", label: "Credits to the inviter per friend who signs up", secret: false, placeholder: "0" },
-  INVITE_REWARD_PAID:    { group: "invites", label: "Credits to the inviter per friend who pays", secret: false, placeholder: "100" },
-  INVITE_MONTHLY_CAP:    { group: "invites", label: "Rewarded friends per inviter per 30 days", secret: false, placeholder: "20" },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
+  // YouTube link downloads: get past the "confirm you're not a bot" block on
+  // server IPs. Cookies are a full cookies.txt paste (large, multiline).
+  YTDLP_COOKIES:         { group: "ytdlp", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLen: 40000 },
+  YTDLP_PROXY:           { group: "ytdlp", label: "Residential proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
+  YTDLP_PLAYER_CLIENT:   { group: "ytdlp", label: "Player client override (optional)", secret: false, placeholder: "default,android,web_safari,tv" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
   STRIPE_SECRET_KEY:     { group: "stripe", label: "Secret key", secret: true, placeholder: "sk_live_..." },
@@ -93,26 +83,14 @@ export function settingsView() {
 export async function updateSettings(patch, userId) {
   const now = Date.now();
   for (const [name, raw] of Object.entries(patch || {})) {
-    if (!SETTING_DEFS[name]) throw new Error(`Unknown setting ${name}`);
+    const def = SETTING_DEFS[name];
+    if (!def) throw new Error(`Unknown setting ${name}`);
     const value = String(raw ?? "").trim();
-    if (value.length > (SETTING_DEFS[name].maxLength || 4000)) throw new Error(`${SETTING_DEFS[name].label} is too long`);
-    if (name === "YTDLP_COOKIES" && value && !/youtube\.com\t/i.test(value)) {
-      throw new Error("That doesn't look like a cookies.txt with YouTube cookies. Export it in Netscape format while signed in to youtube.com.");
-    }
-    if (["EXPLAINER_OWN_KEY", "EXPLAINER_MANAGED"].includes(name) && value && !["on", "off"].includes(value.toLowerCase())) {
-      throw new Error("Use on or off.");
-    }
-    if (name === "INVITES" && value && !["on", "off"].includes(value.toLowerCase())) throw new Error("Use on or off.");
-    if (["INVITE_WELCOME", "INVITE_REWARD_SIGNUP", "INVITE_REWARD_PAID", "INVITE_MONTHLY_CAP"].includes(name) && value && !/^\d{1,6}$/.test(value)) {
-      throw new Error("Use a whole number (0 or more).");
-    }
-    if (name === "EXPLAINER_CREDITS" && value && !(/^\d{1,6}$/.test(value) && Number(value) >= 1)) throw new Error("Credits must be a whole number from 1.");
-    if (name === "EXPLAINER_MANAGED_CAP" && value && !(Number(value) >= 0.5 && Number(value) <= 25)) throw new Error("Cap must be between 0.5 and 25 USD.");
-    if (name === "EXPLAINER_ACCESS" && value && !["admins", "everyone"].includes(value.toLowerCase())) {
-      throw new Error("Type admins or everyone.");
-    }
-    if (name === "YTDLP_PROXY" && value && !/^(https?|socks5h?):\/\/\S+$/i.test(value)) {
-      throw new Error("Proxy must look like http://user:pass@host:port or socks5://host:port.");
+    if (value.length > (def.maxLen || 4000)) throw new Error(`${name} is too long`);
+    // A cookies.txt must actually carry youtube.com cookies, or the download
+    // will still be blocked — reject an empty/wrong paste early.
+    if (name === "YTDLP_COOKIES" && value && !/youtube\.com/i.test(value)) {
+      throw new Error("That cookies.txt has no youtube.com lines. Export cookies for youtube.com (see the steps) and paste again.");
     }
     if (!value) {
       await q(`DELETE FROM settings WHERE name = ?`, [name]);

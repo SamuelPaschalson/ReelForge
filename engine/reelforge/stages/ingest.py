@@ -11,10 +11,6 @@ streams / playlists are refused.
 
 from __future__ import annotations
 
-import io
-import os
-import re
-import time
 from pathlib import Path
 from typing import Callable
 
@@ -85,13 +81,8 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
         "noplaylist": True,
         "restrictfilenames": True,
         "socket_timeout": 30,
-        # Connections to YouTube drop mid-download (WinError 10054, resets):
-        # retry patiently with growing pauses, and always continue the .part file.
-        "retries": 15,
-        "fragment_retries": 15,
-        "file_access_retries": 5,
-        "retry_sleep_functions": {"http": _backoff, "fragment": _backoff, "file_access": _backoff},
-        "continuedl": True,
+        "retries": 5,
+        "fragment_retries": 5,
     }
     # yt-dlp needs FFmpeg to merge video+audio but only looks on PATH. Point it
     # at the FFmpeg the engine already resolved (e.g. a WinGet install).
@@ -101,6 +92,23 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
         base_opts["ffmpeg_location"] = str(Path(ffmpeg_bin()).parent)
     except Exception:
         pass  # fall back to PATH
+
+    # Get past YouTube's "Sign in to confirm you're not a bot" block on server
+    # IPs: cookies from a logged-in account, an optional residential proxy, and
+    # an optional player-client override. Cookies are written to a temp file
+    # (yt-dlp needs a path) and deleted in the finally below.
+    cookie_path = None
+    if cfg.ytdlp_cookies:
+        cookie_path = project_dir / ".yt_cookies.txt"
+        cookie_path.write_text(cfg.ytdlp_cookies, encoding="utf-8")
+        base_opts["cookiefile"] = str(cookie_path)
+    if cfg.ytdlp_proxy:
+        base_opts["proxy"] = cfg.ytdlp_proxy
+    if cfg.ytdlp_player_client:
+        clients = [c.strip() for c in cfg.ytdlp_player_client.split(",") if c.strip()]
+        if clients:
+            base_opts["extractor_args"] = {"youtube": {"player_client": clients}}
+
     opts = {
         **base_opts,
         "outtmpl": str(project_dir / "source.%(ext)s"),
@@ -112,59 +120,47 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
         "http_chunk_size": 10 * 1024 * 1024,
         "concurrent_fragment_downloads": 4,
     }
-    # One metadata request: checks the link and resolves which streams will
-    # be fetched (and their sizes) before a single byte is downloaded.
-    # Server IPs get YouTube's "confirm you're not a bot" check. An admin can
-    # add a proxy and/or a cookies.txt (Admin > Platforms); cookies are handed
-    # over in memory only, never written to disk.
-    proxy = (os.environ.get("REELFORGE_YTDLP_PROXY") or "").strip()
-    if proxy:
-        opts["proxy"] = proxy
-    cookies = os.environ.get("REELFORGE_YTDLP_COOKIES") or ""
-    with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
-        info = ydl.extract_info(url, download=False)
-    if info is None:
-        raise RuntimeError("Could not read that link.")
-    if info.get("_type") == "playlist":
-        raise ValueError("Playlists aren't supported. Paste a link to a single video.")
-    if info.get("is_live"):
-        raise ValueError("Live streams can't be clipped until they've finished.")
-    duration = info.get("duration") or 0
-    if duration and duration > cfg.max_source_s:
-        raise ValueError(
-            f"That video is {duration / 3600:.1f} h; the limit is {cfg.max_source_s / 3600:.1f} h."
-        )
+    try:
+        # One metadata request: checks the link and resolves which streams will
+        # be fetched (and their sizes) before a single byte is downloaded.
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if info is None:
+            raise RuntimeError("Could not read that link.")
+        if info.get("_type") == "playlist":
+            raise ValueError("Playlists aren't supported. Paste a link to a single video.")
+        if info.get("is_live"):
+            raise ValueError("Live streams can't be clipped until they've finished.")
+        duration = info.get("duration") or 0
+        if duration and duration > cfg.max_source_s:
+            raise ValueError(
+                f"That video is {duration / 3600:.1f} h; the limit is {cfg.max_source_s / 3600:.1f} h."
+            )
 
-    # Progress covers video + audio as one bar; half-downloads of a stream we
-    # no longer pick are removed (they can be GBs).
-    parts = info.get("requested_formats") or [info]
-    sizes = [f.get("filesize") or f.get("filesize_approx") or 0 for f in parts]
-    total = sum(sizes) if all(sizes) else 0
-    if total > cfg.max_download_mb * 1024 * 1024:
-        raise ValueError(
-            f"That video is about {_fmt_bytes(total)} to download; the limit is "
-            f"{_fmt_bytes(cfg.max_download_mb * 1024 * 1024)}."
-        )
-    _drop_stale_partials(project_dir, {str(f.get("format_id")) for f in parts})
+        # Progress covers video + audio as one bar; half-downloads of a stream we
+        # no longer pick are removed (they can be GBs).
+        parts = info.get("requested_formats") or [info]
+        sizes = [f.get("filesize") or f.get("filesize_approx") or 0 for f in parts]
+        total = sum(sizes) if all(sizes) else 0
+        if total > cfg.max_download_mb * 1024 * 1024:
+            raise ValueError(
+                f"That video is about {_fmt_bytes(total)} to download; the limit is "
+                f"{_fmt_bytes(cfg.max_download_mb * 1024 * 1024)}."
+            )
+        _drop_stale_partials(project_dir, {str(f.get("format_id")) for f in parts})
 
-    tracker = DownloadProgress(total, progress)
-    opts["progress_hooks"] = [tracker.hook]
-    if progress:
-        progress(f"downloading: {(info.get('title') or url)[:80]}")
-    # If yt-dlp still gives up on a dropped connection, resume the partial
-    # file a few more times before failing the job.
-    for attempt in range(4):
-        try:
-            with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
-                ydl.download([url])
-            break
-        except yt_dlp.utils.DownloadError as exc:
-            if attempt == 3 or not _is_network_drop(str(exc)):
-                raise
-            wait = (10, 30, 60)[attempt]
-            if progress:
-                progress(f"downloading: connection dropped, resuming in {wait}s")
-            time.sleep(wait)
+        tracker = DownloadProgress(total, progress)
+        opts["progress_hooks"] = [tracker.hook]
+        if progress:
+            progress(f"downloading: {(info.get('title') or url)[:80]}")
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+    finally:
+        if cookie_path is not None:  # never leave session cookies on disk
+            try:
+                cookie_path.unlink()
+            except OSError:
+                pass
 
     downloaded = _find_downloaded(project_dir)
     if downloaded is None:
@@ -178,29 +174,6 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     source.source_url = url
     source.title = info.get("title")
     return source
-
-
-_NET_DROP = re.compile(r"10054|10053|10060|forcibly closed|Connection reset|Connection aborted|timed out|"
-                       r"IncompleteRead|RemoteDisconnected|Broken pipe|EOF occurred|Temporary failure", re.I)
-
-
-def _is_network_drop(msg: str) -> bool:
-    return bool(_NET_DROP.search(msg))
-
-
-def _backoff(n: int) -> float:
-    """Pause before retry n: 2, 4, 8 ... up to 30 seconds."""
-    return float(min(30, 2 ** max(1, n)))
-
-
-def _with_cookies(opts: dict, cookies: str) -> dict:
-    """A fresh in-memory cookie file per yt-dlp instance (it reads from the start)."""
-    if not cookies.strip():
-        return opts
-    text = cookies.replace("\r\n", "\n")
-    if not text.lstrip().startswith("# "):
-        text = "# Netscape HTTP Cookie File\n" + text
-    return {**opts, "cookiefile": io.StringIO(text)}
 
 
 def download_format(h: int) -> str:
@@ -305,15 +278,10 @@ class DownloadProgress:
         self.progress(f"download progress {min(pct, 99)}% " + ", ".join(bits))
 
 
-_STREAM_PIECE = re.compile(r"^source\.f[\w-]+\.", re.I)
-
-
 def _find_downloaded(project_dir: Path) -> Path | None:
-    """The finished download: source.<ext>. Never a per-stream piece such as
-    source.f136.mp4 (video only, waiting to be joined with its audio)."""
     candidates = sorted(
         (p for p in project_dir.glob("source.*")
-         if p.suffix.lower() in MEDIA_EXTS and ".part" not in p.name and not _STREAM_PIECE.match(p.name)),
+         if p.suffix.lower() in MEDIA_EXTS and ".part" not in p.name),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
