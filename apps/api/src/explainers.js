@@ -165,7 +165,13 @@ function start(meta, key) {
   child.on("close", (code) => {
     running.delete(meta.id);
     const done = code === 0 && fs.existsSync(path.join(dir, "explainer.mp4"));
-    const errLine = errText.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+    let errLine = errText.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+    // Safety net: never show raw API output (JSON, request IDs, tracebacks) to users.
+    if (errLine && /request_id|\{'type'|"type":|Traceback|Error code: \d/.test(errLine)) {
+      errLine = /credit balance/i.test(errLine)
+        ? "ERROR: Your connected AI account has no balance left. Add funds in your AI provider's billing settings, then press Try again."
+        : "ERROR: The explainer couldn't be made. Try again.";
+    }
     const canceled = fs.existsSync(path.join(dir, "cancel"));
     patchMeta(meta.id, done
       ? { status: "done", message: "Ready", finishedAt: Date.now() }
