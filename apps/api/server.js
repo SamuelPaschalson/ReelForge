@@ -28,6 +28,7 @@ import { publisher, providersView, startOAuth, finishOAuth, providerFor, compose
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
+import { ReferralError, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
 import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
@@ -468,6 +469,7 @@ app.post("/api/waitlist", wrap(async (req, res) => {
     name = COALESCE(NULLIF(VALUES(name), ''), name), source = VALUES(source), consent_at = VALUES(consent_at),
     status = IF(status = 'unsubscribed', 'waiting', status), updated_at = VALUES(created_at)`,
   [email, name || null, source || "landing", now, now]);
+  await trackWaitlist(req, email, source).catch((e) => console.warn("[referrals] waitlist:", e.message));
   // Only link an existing account after its owner has authenticated. A public
   // visitor must not be able to grant an account plan by submitting its email.
   if (req.user && req.user.email === email) {
@@ -534,8 +536,9 @@ if (process.env.DESKTOP_MODE === "1") {
 // ---------------------------------------------------------------- auth
 mountAuthRoutes(app, {
   wrap,
-  onUserCreated: async (user) => {
+  onUserCreated: async (user, req) => {
     if (user.role === "superadmin") claimLegacyProjects(user.id);
+    if (req) await trackSignup(req, user).catch((e) => console.warn("[referrals] signup:", e.message));
   },
   onSignedIn: async (user, guestId) => claimProjects(guestId, user.id),
   onUserDeleted: async (user) => {
@@ -553,6 +556,7 @@ mountAuthRoutes(app, {
 // (download, publish, channels) and everything else needs an account.
 const GUEST_OK = [
   /^\/waitlist$/,
+  /^\/ref\/visit$/,
   /^\/downloads\/windows$/,
   /^\/workspace$/,
   /^\/events$/,
@@ -1011,6 +1015,32 @@ app.get("/api/downloads/windows", (req, res) => {
   if (!file || !fs.existsSync(file)) return res.status(404).json({ error: "The Windows installer isn't available yet." });
   res.download(file, "RinDrow-Setup.exe");
 });
+
+// ---------------------------------------------------------------- partner referrals
+// A visit with ?ref=CODE (any page): remembers the partner for 60 days.
+const refVisitLimit = new Limiter(60, 60 * 60_000);
+const partnerAdmin = requireRole("superadmin", "staff");
+app.post("/api/ref/visit", wrap(async (req, res) => {
+  refVisitLimit.hit(`ref:${req.ip}`);
+  res.json({ ok: await trackVisit(req, res, req.body?.code) });
+}));
+app.get("/api/admin/partners", partnerAdmin, wrap(async (_req, res) => {
+  res.set("Cache-Control", "no-store").json({ partners: await listPartners(), kinds: PARTNER_KINDS, baseUrl: config.webBaseUrl });
+}));
+app.post("/api/admin/partners", partnerAdmin, wrap(async (req, res) => {
+  await createPartner(req.body || {});
+  res.status(201).json({ partners: await listPartners() });
+}));
+app.patch("/api/admin/partners/:id", partnerAdmin, wrap(async (req, res) => {
+  await updatePartner(String(req.params.id), req.body || {});
+  res.json({ partners: await listPartners() });
+}));
+app.get("/api/admin/partners/:id/events", partnerAdmin, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json({ events: await partnerEvents(String(req.params.id)) });
+}));
+app.get("/api/admin/referrals.csv", partnerAdmin, wrap(async (_req, res) => {
+  res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="rindrow-referrals-${new Date().toISOString().slice(0, 10)}.csv"`).send(await referralsCsv());
+}));
 
 // ---------------------------------------------------------------- explainers (pilot)
 // Topic -> animated explainer on Claude Managed Agents, billed to the user's own key.
@@ -1657,6 +1687,7 @@ function claimLegacyProjects(ownerId) {
 
 try {
   await initDb();
+  await initReferralTables();
 } catch (e) {
   if (process.env.DESKTOP_MODE === "1") {
     console.warn(`[db] MySQL offline: ${e.message} (desktop mode: running in standalone local mode)`);

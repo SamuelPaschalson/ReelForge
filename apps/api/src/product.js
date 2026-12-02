@@ -1,5 +1,6 @@
 // Product features: Brand Kits (caption designer), Analytics, Billing.
 import crypto from "node:crypto";
+import { trackPayment } from "./referrals.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -174,10 +175,17 @@ export async function applyStripeEvent(event) {
       await q(`UPDATE users SET plan = ?, credits = GREATEST(credits, ?), desktop_credits = GREATEST(desktop_credits, ?), stripe_customer_id = COALESCE(?, stripe_customer_id), updated_at = ? WHERE id = ?`,
         [plan, PLANS[plan].credits, PLANS[plan].desktopCredits, obj.customer || null, Date.now(), userId]);
       await q(`UPDATE billing_events SET user_id = ? WHERE id = ?`, [userId, event.id]);
+      await trackPayment({ userId, kind: "paid", plan, amountCents: Number(obj.amount_total), currency: obj.currency, eventId: event.id }).catch(() => {});
       return `upgraded ${userId} to ${plan}`;
     }
   }
+  // Renewals (optional webhook event invoice.paid): counted for partner commissions.
+  if (event.type === "invoice.paid" && obj.billing_reason === "subscription_cycle" && obj.customer) {
+    await trackPayment({ customerId: obj.customer, kind: "renewal", amountCents: Number(obj.amount_paid), currency: obj.currency, eventId: event.id }).catch(() => {});
+    return "renewal recorded";
+  }
   if (event.type === "customer.subscription.deleted" && obj.customer) {
+    await trackPayment({ customerId: obj.customer, kind: "churn", eventId: event.id }).catch(() => {});
     await q(`UPDATE users SET plan = 'free', updated_at = ? WHERE stripe_customer_id = ?`, [Date.now(), obj.customer]);
     return "downgraded to free";
   }

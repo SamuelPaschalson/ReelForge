@@ -572,7 +572,7 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted, onSig
   app.post("/api/auth/signup", wrap(async (req, res) => {
     limits.signupIp.hit(`signup:${req.ip}`);
     const user = await createUser(req.body || {});
-    await onUserCreated?.(user);
+    await onUserCreated?.(user, req);
     await startSession(res, user, req);
     await signedIn(user, req, res);
     res.status(201).json({ user: userView(user) });
@@ -689,7 +689,7 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted, onSig
       }
       if (!user) {
         user = await createUser({ name: profile.name, email: profile.email, googleId: profile.sub });
-        await onUserCreated?.(user);
+        await onUserCreated?.(user, req);
       }
       assertActive(user);
       await q(`UPDATE users SET last_login_at = ? WHERE id = ?`, [Date.now(), user.id]);

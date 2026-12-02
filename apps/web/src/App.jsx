@@ -130,6 +130,16 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
+  // Partner links: ?ref=CODE on any page (before or after the #) remembers the
+  // partner for 60 days, so a later waitlist join, sign-up or upgrade counts for them.
+  useEffect(() => {
+    const hashQuery = window.location.hash.includes("?") ? window.location.hash.split("?")[1] : "";
+    const ref = new URLSearchParams(window.location.search).get("ref") || new URLSearchParams(hashQuery).get("ref");
+    if (ref && /^[A-Za-z0-9_-]{3,40}$/.test(ref)) {
+      fetch("/api/ref/visit", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: ref }) }).catch(() => {});
+    }
+  }, []);
+
   // A 401 anywhere means the session ended (logout elsewhere, suspension, expiry).
   useEffect(() => {
     const on = async (e) => {

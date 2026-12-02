@@ -117,6 +117,28 @@ Right after step 3: **autopilot series** (section 6). Never: hypit (licence).
 
 **Growth alongside:** creator/affiliate programme on the existing `?ref=` waitlist tracking, gifted credits for showcase creators (Admin > Users > Add), optional "made with RinDrow" watermark on free plans.
 
+## 4d. Partner programme (tracking built 2026-12-02; rewards to decide)
+
+**Built:** Admin > Partners. Each partner (creator, promoter, collaborator, affiliate) gets a code and a link `rindrow.com/?ref=CODE` (works on any page, including `/waitlist?ref=CODE`).
+- Recorded per partner: visits (once per visitor per day), waitlist joins, sign-ups (email and Google), paid upgrades with amount, renewals with amount (Stripe `invoice.paid`, add it to the webhook events), cancellations.
+- Attribution: last partner link clicked within 60 days (cookie `rf_ref`); an account keeps the partner it signed up with (`users.referred_by`). Waitlist leads who sign up later on another device are still attributed through their waitlist source.
+- Guards: no self-referral (partner email), paused partners stop collecting, each Stripe event counted once.
+- Files: `apps/api/src/referrals.js` (tables `partners`, `referral_events`), routes in `apps/api/server.js`, hooks in `apps/api/src/product.js` (Stripe) and the sign-up hook, UI `apps/web/src/views/AdminPartners.jsx`, link capture in `apps/web/src/App.jsx`.
+- Export: "Export for payouts" (CSV of every event with amounts).
+
+**Reward options to decide (pick one or combine):**
+| Model | How it works | Good for | Watch out |
+|---|---|---|---|
+| Revenue share | e.g. 20 to 30% of what referred users pay, for 12 months (or lifetime) | Promoters and affiliates who bring paying users | Needs renewals tracked (done) and monthly payouts |
+| Bounty per paid sign-up | Fixed amount when a referred user first pays | Simple deals with creators | Pay only after the refund window |
+| Credits | RinDrow credits per sign-up or per paid user | Creators who use RinDrow themselves; costs us little | Not cash, so less motivating for big promoters |
+| Tiered | Higher share after N paid users | Rewarding top partners | More admin |
+| Discount for the referred user | e.g. first month cheaper with the code | Conversion boost | Needs Stripe coupons |
+
+**Rules to set before paying anyone:** hold period (for example 30 days after payment, to cover refunds and chargebacks); claw back on refunds; minimum payout (for example $50); payout method (Stripe Connect, PayPal or bank transfer); no paid ads on our brand name; no spam or fake accounts (pause and forfeit); a short partner agreement and tax details (W-8/W-9 or local equivalent).
+
+**Later automation:** a partner dashboard (partners see their own stats), automatic credit rewards, Stripe coupons per code, Stripe Connect payouts.
+
 ## 5. Next build: story videos (fixed pipeline)
 
 The everyday faceless format. Target: a finished 30 to 90 second vertical video in a few minutes at a predictable cost.

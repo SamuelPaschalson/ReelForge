@@ -5,6 +5,7 @@ import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
 import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
 import AdminAnalytics from "./AdminAnalytics.jsx";
 import AdminWaitlist from "./AdminWaitlist.jsx";
+import AdminPartners from "./AdminPartners.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
 import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon } from "../components/Icons.jsx";
 
@@ -296,7 +297,7 @@ const GROUPS = [
     steps: "Create a Business app with Facebook Login + Instagram Graph API, then submit for App Review." },
   { id: "stripe", title: "Payments (Stripe)", desc: "Lets users upgrade to Creator or Pro with card payments.",
     icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#635BFF] font-display text-lg font-extrabold text-white">S</span>,
-    console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted)",
+    console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted, invoice.paid)",
     steps: "Create two recurring prices (Creator, Pro) in Stripe, paste their price IDs, then add the webhook endpoint below and paste its signing secret." },
   { id: "ytdl", title: "YouTube link downloads", anyField: true,
     desc: "Fixes \u201cSign in to confirm you\u2019re not a bot\u201d when users paste YouTube links.",
@@ -563,7 +564,7 @@ function Platforms() {
 export default function AdminView({ params, basePath = "/admin" }) {
   const { user, isSuperAdmin } = useAuth();
   const tabs = useMemo(() => [
-    ["overview", "Overview"], ["analytics", "Analytics"], ["waitlist", "Waitlist"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
+    ["overview", "Overview"], ["analytics", "Analytics"], ["waitlist", "Waitlist"], ["partners", "Partners"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
   ], [isSuperAdmin]);
   const requested = params?.get("tab");
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
@@ -588,6 +589,7 @@ export default function AdminView({ params, basePath = "/admin" }) {
       {tab === "overview" && <Overview basePath={basePath} />}
       {tab === "analytics" && <AdminAnalytics />}
       {tab === "waitlist" && <AdminWaitlist />}
+      {tab === "partners" && <AdminPartners />}
       {tab === "users" && <Users me={user} />}
       {tab === "platforms" && isSuperAdmin && <Platforms />}
     </div>

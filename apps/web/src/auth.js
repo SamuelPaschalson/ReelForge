@@ -129,6 +129,10 @@ export const authApi = {
     updateUser: (id, patch) => post(`/api/admin/users/${id}`, patch, "PATCH"),
     settings: () => json("/api/admin/settings"),
     saveSettings: (patch) => post("/api/admin/settings", patch, "PUT"),
+    partners: () => json("/api/admin/partners"),
+    createPartner: (body) => post("/api/admin/partners", body),
+    updatePartner: (id, body) => post(`/api/admin/partners/${id}`, body, "PATCH"),
+    partnerEvents: (id) => json(`/api/admin/partners/${id}/events`),
   },
 };
 
