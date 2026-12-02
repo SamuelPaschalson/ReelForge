@@ -12,11 +12,12 @@
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import { dbEnabled, q, qOne } from "./db.js";
+import { getSetting } from "./settings.js";
 
 export const REF_COOKIE = "rf_ref";
 const WINDOW_MS = 60 * 24 * 3600_000;
 export const CODE_RE = /^[A-Za-z0-9_-]{3,40}$/;
-export const KINDS = ["creator", "promoter", "collaborator", "affiliate"];
+export const KINDS = ["creator", "promoter", "collaborator", "affiliate"]; // "friend" = a user's personal invite link
 
 export class ReferralError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -52,10 +53,12 @@ export async function initReferralTables() {
       INDEX idx_user (user_id),
       UNIQUE KEY uq_source (source_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  const has = async (table, col) => Number((await qOne(`SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`, [table, col]))?.n);
   for (const [col, ddl] of [["referred_by", "ADD COLUMN referred_by VARCHAR(40) NULL"], ["referred_at", "ADD COLUMN referred_at BIGINT NULL"]]) {
-    const row = await qOne(`SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = ?`, [col]);
-    if (!Number(row?.n)) await q(`ALTER TABLE users ${ddl}`);
+    if (!(await has("users", col))) await q(`ALTER TABLE users ${ddl}`);
   }
+  // Personal invite links: a "friend" partner row owned by a user.
+  if (!(await has("partners", "owner_user_id"))) await q(`ALTER TABLE partners ADD COLUMN owner_user_id VARCHAR(32) NULL, ADD UNIQUE KEY uq_owner (owner_user_id)`);
 }
 
 const secure = () => config.webBaseUrl.startsWith("https://") || config.publicBaseUrl.startsWith("https://");
@@ -73,14 +76,88 @@ export const cleanCode = (c) => {
 export async function activePartner(code) {
   const c = cleanCode(code);
   if (!c || !dbEnabled()) return null;
-  return qOne(`SELECT * FROM partners WHERE code = ? AND status = 'active'`, [c]);
+  const p = await qOne(`SELECT * FROM partners WHERE code = ? AND status = 'active'`, [c]);
+  if (p?.kind === "friend" && !inviteSettings().on) return null; // invites switched off in Admin
+  return p;
+}
+
+// ---------------------------------------------------------------- invite friends
+// Every user can share a personal link. Rewards are RinDrow credits, set in
+// Admin: a welcome bonus for the friend, and a reward for the inviter when the
+// friend becomes a paying user (sign-up rewards default to 0: easy to farm).
+const intSetting = (name, dflt) => {
+  const n = parseInt(getSetting(name), 10);
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
+};
+export function inviteSettings() {
+  return {
+    on: (getSetting("INVITES") || "on").toLowerCase() === "on",
+    welcome: intSetting("INVITE_WELCOME", 50),
+    rewardSignup: intSetting("INVITE_REWARD_SIGNUP", 0),
+    rewardPaid: intSetting("INVITE_REWARD_PAID", 500),
+    monthlyCap: intSetting("INVITE_MONTHLY_CAP", 20),
+  };
+}
+
+async function grantCredits(userId, amount, reason, ref) {
+  if (!amount) return 0;
+  const r = await q(`UPDATE users SET credits = LEAST(10000000, credits + ?), updated_at = ? WHERE id = ? AND status = 'active'`, [amount, Date.now(), userId]);
+  if (!r.affectedRows) return 0;
+  const row = await qOne(`SELECT credits FROM users WHERE id = ?`, [userId]);
+  await q(`INSERT INTO credit_transactions (user_id, project_id, amount, reason, balance_after, created_at) VALUES (?,?,?,?,?,?)`,
+    [userId, ref || null, amount, reason, Number(row?.credits ?? 0), Date.now()]);
+  return amount;
+}
+
+// The inviter's reward, at most `monthlyCap` rewarded friends per 30 days.
+async function rewardInviter(p, friendId, amount, sourceId) {
+  if (!amount || !p.owner_user_id) return;
+  const s = inviteSettings();
+  const recent = await qOne(`SELECT COUNT(*) n FROM credit_transactions WHERE user_id = ? AND reason = 'invite_reward' AND created_at > ?`, [p.owner_user_id, Date.now() - 30 * 24 * 3600_000]);
+  if (Number(recent?.n) >= s.monthlyCap) return;
+  if (!(await record(p.code, "reward", { userId: friendId, amountCents: null, sourceId }))) return; // once per friend and event
+  await grantCredits(p.owner_user_id, amount, "invite_reward", friendId);
+}
+
+function newInviteCode(name) {
+  const base = String(name || "").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 5);
+  const rand = crypto.randomBytes(4).toString("base64url").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 4);
+  return `${base || "RD"}${rand}`.slice(0, 12).padEnd(4, "X");
+}
+
+// The signed-in user's link and results (the link is created on first visit).
+export async function myInvite(user) {
+  const s = inviteSettings();
+  if (!s.on || !dbEnabled()) return { on: false };
+  let p = await qOne(`SELECT * FROM partners WHERE owner_user_id = ?`, [user.id]);
+  if (!p) {
+    for (let i = 0; i < 5 && !p; i += 1) {
+      const code = newInviteCode(user.name || user.email);
+      if (await qOne(`SELECT id FROM partners WHERE code = ?`, [code])) continue;
+      const now = Date.now();
+      await q(`INSERT INTO partners (id, code, name, email, kind, status, notes, owner_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [`pt_${crypto.randomBytes(8).toString("hex")}`, code, String(user.name || user.email).slice(0, 120), user.email, "friend", "active", null, user.id, now, now]);
+      p = await qOne(`SELECT * FROM partners WHERE owner_user_id = ?`, [user.id]);
+    }
+  }
+  if (!p) throw new ReferralError(500, "Couldn't create your invite link. Try again.");
+  const stats = await q(`SELECT kind, COUNT(DISTINCT user_id) n FROM referral_events WHERE partner_code = ? AND kind IN ('signup','paid') GROUP BY kind`, [p.code]);
+  const earned = await qOne(`SELECT COALESCE(SUM(amount), 0) c FROM credit_transactions WHERE user_id = ? AND reason = 'invite_reward'`, [user.id]);
+  return {
+    on: true, code: p.code, link: `${config.webBaseUrl.replace(/\/$/, "")}/?ref=${p.code}`,
+    joined: Number(stats.find((x) => x.kind === "signup")?.n || 0),
+    paid: Number(stats.find((x) => x.kind === "paid")?.n || 0),
+    earned: Number(earned?.c || 0),
+    welcome: s.welcome, rewardSignup: s.rewardSignup, rewardPaid: s.rewardPaid, monthlyCap: s.monthlyCap,
+  };
 }
 
 async function record(partnerCode, kind, extra = {}) {
-  await q(`INSERT IGNORE INTO referral_events (partner_code, kind, user_id, email, plan, amount_cents, currency, source_id, created_at)
+  const r = await q(`INSERT IGNORE INTO referral_events (partner_code, kind, user_id, email, plan, amount_cents, currency, source_id, created_at)
     VALUES (?,?,?,?,?,?,?,?,?)`,
   [partnerCode, kind, extra.userId || null, extra.email || null, extra.plan || null,
     Number.isFinite(extra.amountCents) ? extra.amountCents : null, extra.currency || null, extra.sourceId || null, Date.now()]);
+  return r?.affectedRows || 0;
 }
 
 // A visit with ?ref=CODE: remember the partner (cookie) and count the visit
@@ -123,8 +200,14 @@ export async function trackSignup(req, user) {
     if (w?.source?.startsWith("link_")) p = await activePartner(w.source.slice(5));
   }
   if (!p || (p.email && p.email.toLowerCase() === String(user.email).toLowerCase())) return;
-  await q(`UPDATE users SET referred_by = ?, referred_at = ? WHERE id = ? AND referred_by IS NULL`, [p.code, Date.now(), user.id]);
+  const set = await q(`UPDATE users SET referred_by = ?, referred_at = ? WHERE id = ? AND referred_by IS NULL`, [p.code, Date.now(), user.id]);
+  if (!set.affectedRows) return;
   await record(p.code, "signup", { userId: user.id, email: user.email, plan: user.plan, sourceId: `signup:${user.id}` });
+  if (p.kind === "friend") {
+    const s = inviteSettings();
+    await grantCredits(user.id, s.welcome, "invite_welcome", p.code);
+    await rewardInviter(p, user.id, s.rewardSignup, `invite_signup:${user.id}`);
+  }
 }
 
 // Money events from the Stripe webhook (each Stripe event id counted once).
@@ -135,11 +218,15 @@ export async function trackPayment({ userId, customerId, kind, plan, amountCents
     : customerId ? await qOne(`SELECT id, email, referred_by FROM users WHERE stripe_customer_id = ?`, [customerId]) : null;
   if (!u?.referred_by) return;
   await record(u.referred_by, kind, { userId: u.id, email: u.email, plan, amountCents, currency, sourceId: `stripe:${eventId}` });
+  if (kind === "paid") {
+    const p = await activePartner(u.referred_by);
+    if (p?.kind === "friend") await rewardInviter(p, u.id, inviteSettings().rewardPaid, `invite_paid:${u.id}`);
+  }
 }
 
 // ---------------------------------------------------------------- admin
 export async function listPartners() {
-  const partners = await q(`SELECT * FROM partners ORDER BY created_at DESC`);
+  const partners = await q(`SELECT * FROM partners WHERE kind <> 'friend' ORDER BY created_at DESC`);
   const stats = await q(`SELECT partner_code, kind, COUNT(*) n, COUNT(DISTINCT user_id) users, COALESCE(SUM(amount_cents), 0) cents, MAX(created_at) last_at
     FROM referral_events GROUP BY partner_code, kind`);
   const by = {};

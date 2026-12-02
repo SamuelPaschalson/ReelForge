@@ -28,7 +28,7 @@ import { publisher, providersView, startOAuth, finishOAuth, providerFor, compose
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
-import { ReferralError, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
+import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
 import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
@@ -1023,6 +1023,10 @@ const partnerAdmin = requireRole("superadmin", "staff");
 app.post("/api/ref/visit", wrap(async (req, res) => {
   refVisitLimit.hit(`ref:${req.ip}`);
   res.json({ ok: await trackVisit(req, res, req.body?.code) });
+}));
+// The signed-in user's personal invite link and results.
+app.get("/api/invite", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json(await myInvite(req.user));
 }));
 app.get("/api/admin/partners", partnerAdmin, wrap(async (_req, res) => {
   res.set("Cache-Control", "no-store").json({ partners: await listPartners(), kinds: PARTNER_KINDS, baseUrl: config.webBaseUrl });

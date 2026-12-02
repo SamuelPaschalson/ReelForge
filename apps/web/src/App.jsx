@@ -7,6 +7,7 @@ import NewProjectView from "./views/NewProjectView.jsx";
 import AppShell from "./components/AppShell.jsx";
 import AccountsView from "./views/AccountsView.jsx";
 import ExplainersView from "./views/ExplainersView.jsx";
+import InviteView from "./views/InviteView.jsx";
 import PublishingView from "./views/PublishingView.jsx";
 import AuthView from "./views/AuthView.jsx";
 import SettingsView from "./views/SettingsView.jsx";
@@ -85,12 +86,12 @@ const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms", "/deskto
 const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
 // Pages that need an account. Anything not listed anywhere is checked against
 // the server's secret ADMIN_PATH (admin entrance) and otherwise is a 404.
-const PROTECTED = new Set(["/explainers", "/publishing", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
+const PROTECTED = new Set(["/invite", "/explainers", "/publishing", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
 const KNOWN = (p) => GUEST_OK(p) || PROTECTED.has(p);
 // Signed-in app routes render inside the dashboard shell (sidebar + header).
 const APP_ROUTE = (p) =>
   p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p) ||
-  ["/explainers", "/publishing", "/accounts", "/settings", "/brand", "/analytics", "/billing"].includes(p);
+  ["/invite", "/explainers", "/publishing", "/accounts", "/settings", "/brand", "/analytics", "/billing"].includes(p);
 
 // Ask the server whether an unknown path is the admin entrance (cached).
 const gateCache = new Map();
@@ -210,6 +211,7 @@ export default function App() {
   else if (path === "/publishing") view = <PublishingView />;
   else if (path === "/accounts") view = <AccountsView params={params} />;
   else if (path === "/explainers") view = <ExplainersView />;
+  else if (path === "/invite") view = <InviteView />;
   else if (path === "/settings") view = <SettingsView />;
   else if (path === "/brand") view = <BrandKitView />;
   else if (path === "/analytics") view = <AnalyticsView />;

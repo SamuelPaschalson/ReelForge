@@ -137,7 +137,11 @@ Right after step 3: **autopilot series** (section 6). Never: hypit (licence).
 
 **Rules to set before paying anyone:** hold period (for example 30 days after payment, to cover refunds and chargebacks); claw back on refunds; minimum payout (for example $50); payout method (Stripe Connect, PayPal or bank transfer); no paid ads on our brand name; no spam or fake accounts (pause and forfeit); a short partner agreement and tax details (W-8/W-9 or local equivalent).
 
-**Later automation:** a partner dashboard (partners see their own stats), automatic credit rewards, Stripe coupons per code, Stripe Connect payouts.
+**How partners join:** invite-only for now. We recruit creators and promoters directly and add them in Admin > Partners (no public application page).
+
+**Invite friends (built 2026-12-02):** every user has a personal link on the Invite friends page (sidebar and account menu), stored as a `friend` partner row owned by the user (hidden from Admin > Partners). Rewards are RinDrow credits, set in Admin > Platforms & keys > Invite friends: welcome credits for the friend (default 50), credits to the inviter when the friend first pays (default 500), optional credits per sign-up (default 0, easy to farm), and a cap of rewarded friends per inviter per 30 days (default 20). Each reward is granted once (unique event), suspended accounts get nothing, self-invites are ignored. Tested end to end against MySQL.
+
+**Later automation:** a partner dashboard (partners see their own stats), Stripe coupons per code, Stripe Connect payouts.
 
 ## 5. Next build: story videos (fixed pipeline)
 

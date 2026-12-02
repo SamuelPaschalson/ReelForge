@@ -28,6 +28,7 @@ const TITLES = {
   "/brand": "Brand kit",
   "/analytics": "Analytics",
   "/explainers": "Explainers",
+  "/invite": "Invite friends",
   "/billing": "Plan & billing",
   "/settings": "Account settings",
 };
@@ -142,6 +143,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
 
       <nav className="grid gap-1">
         <NavLink to="/billing" label="Plan & billing" Icon={BoltIcon} active={isActive("/billing")} onClick={onNavigate} compact={compact} />
+        <NavLink to="/invite" label="Invite friends" Icon={ShareIcon} active={isActive("/invite")} onClick={onNavigate} compact={compact} />
         <NavLink to="/settings" label="Account settings" Icon={UserIcon} active={isActive("/settings")} onClick={onNavigate} compact={compact} />
         {isAdmin && compact && <NavLink to={`/${adminPath}`} label="Admin portal" Icon={LayersIcon} active={false} onClick={onNavigate} compact />}
         {isAdmin && !compact && (

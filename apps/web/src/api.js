@@ -86,6 +86,7 @@ export const api = {
   more: (id, n) => call(`/api/projects/${id}/more`, { method: "POST", body: n ? { n } : {} }),
   translate: (id, lang, clipId) => call(`/api/projects/${id}/translate`, { method: "POST", body: { lang, clipId } }),
   remove: (id) => call(`/api/projects/${id}`, { method: "DELETE" }),
+  invite: () => call("/api/invite"),
   explainers: () => call("/api/explainers"),
   explainer: (id) => call(`/api/explainers/${id}`),
   createExplainer: (body) => call("/api/explainers", { method: "POST", body }),

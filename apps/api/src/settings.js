@@ -28,6 +28,12 @@ export const SETTING_DEFS = {
   EXPLAINER_MANAGED:     { group: "explainer", label: "RinDrow key, paid with credits", secret: false, placeholder: "off" },
   EXPLAINER_CREDITS:     { group: "explainer", label: "Credits per explainer", secret: false, placeholder: "200" },
   EXPLAINER_MANAGED_CAP: { group: "explainer", label: "Spending cap per video on RinDrow's key (USD)", secret: false, placeholder: "3" },
+  // Invite friends: credits rewards (on by default).
+  INVITES:               { group: "invites", label: "Invite friends", secret: false, placeholder: "on" },
+  INVITE_WELCOME:        { group: "invites", label: "Welcome credits for the invited friend", secret: false, placeholder: "50" },
+  INVITE_REWARD_SIGNUP:  { group: "invites", label: "Credits to the inviter per friend who signs up", secret: false, placeholder: "0" },
+  INVITE_REWARD_PAID:    { group: "invites", label: "Credits to the inviter per friend who pays", secret: false, placeholder: "500" },
+  INVITE_MONTHLY_CAP:    { group: "invites", label: "Rewarded friends per inviter per 30 days", secret: false, placeholder: "20" },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
@@ -95,6 +101,10 @@ export async function updateSettings(patch, userId) {
     }
     if (["EXPLAINER_OWN_KEY", "EXPLAINER_MANAGED"].includes(name) && value && !["on", "off"].includes(value.toLowerCase())) {
       throw new Error("Use on or off.");
+    }
+    if (name === "INVITES" && value && !["on", "off"].includes(value.toLowerCase())) throw new Error("Use on or off.");
+    if (["INVITE_WELCOME", "INVITE_REWARD_SIGNUP", "INVITE_REWARD_PAID", "INVITE_MONTHLY_CAP"].includes(name) && value && !/^\d{1,6}$/.test(value)) {
+      throw new Error("Use a whole number (0 or more).");
     }
     if (name === "EXPLAINER_CREDITS" && value && !(/^\d{1,6}$/.test(value) && Number(value) >= 1)) throw new Error("Credits must be a whole number from 1.");
     if (name === "EXPLAINER_MANAGED_CAP" && value && !(Number(value) >= 0.5 && Number(value) <= 25)) throw new Error("Cap must be between 0.5 and 25 USD.");

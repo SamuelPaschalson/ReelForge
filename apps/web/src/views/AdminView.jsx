@@ -527,6 +527,56 @@ function ExplainerCard({ settings, onSaved }) {
   );
 }
 
+// Invite friends: credit rewards, on or off.
+function InvitesCard({ settings, onSaved }) {
+  const val = (n, d) => settings.find((s) => s.name === n)?.value || d;
+  const on = val("INVITES", "on") === "on";
+  const [f, setF] = useState({ INVITE_WELCOME: val("INVITE_WELCOME", "50"), INVITE_REWARD_SIGNUP: val("INVITE_REWARD_SIGNUP", "0"), INVITE_REWARD_PAID: val("INVITE_REWARD_PAID", "500"), INVITE_MONTHLY_CAP: val("INVITE_MONTHLY_CAP", "20") });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function save(patch) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { settings: next } = await authApi.admin.saveSettings(patch);
+      onSaved(next);
+      setMsg({ ok: true, text: "Saved" });
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 2500);
+    }
+  }
+  const fields = [
+    ["INVITE_WELCOME", "Welcome credits for the friend", "50"],
+    ["INVITE_REWARD_PAID", "Credits to the inviter when a friend pays", "500"],
+    ["INVITE_REWARD_SIGNUP", "Credits to the inviter per sign-up", "0"],
+    ["INVITE_MONTHLY_CAP", "Rewarded friends per inviter per 30 days", "20"],
+  ];
+  return (
+    <div className="card mb-5 p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="font-display text-lg font-bold">Invite friends</h3>
+          <p className="mt-1 text-sm text-ink-500">Every user gets a personal link (Invite friends page). Rewards are RinDrow credits, added automatically, each counted once. Rewarding sign-ups alone invites fake accounts, so it starts at 0.</p>
+        </div>
+        <Toggle label="Invite friends" on={on} disabled={busy} onChange={(v) => save({ INVITES: v ? "" : "off" })} />
+      </div>
+      {on && (
+        <form className="mt-4 grid gap-3 rounded-2xl bg-cream-50 p-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(Object.fromEntries(fields.map(([k, , d]) => [k, String(f[k]).trim() === d ? "" : String(f[k]).trim()]))); }}>
+          {fields.map(([k, label]) => (
+            <label key={k} className="text-sm"><span className="label">{label}</span>
+              <input className="input py-2.5 tabular-nums" inputMode="numeric" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+          ))}
+          <div className="sm:col-span-2"><button className="btn-primary px-5 py-2.5 text-sm" disabled={busy}>{busy && <Spinner width="16" height="16" />} Save rewards</button></div>
+        </form>
+      )}
+      {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
 function FreeWatermarkCard() {
   return (
     <div className="card mb-5 p-5"><h3 className="font-display text-lg font-bold">Watermark policy</h3><p className="mt-1 text-sm text-ink-500">Watermarks are optional for every plan during launch. Users can choose their own logo or no watermark.</p></div>
@@ -546,6 +596,7 @@ function Platforms() {
       <SignupDefaultCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <FreeWatermarkCard />
       <ExplainerCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
+      <InvitesCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">
         <LockIcon width="18" height="18" className="mt-0.5 shrink-0 text-clay" />
         <p>These are <b>your</b> developer app keys. Users never see them; they just click <b>Connect</b>. Keys are encrypted in the database (AES-256-GCM) and secrets are never sent back to the browser.</p>
