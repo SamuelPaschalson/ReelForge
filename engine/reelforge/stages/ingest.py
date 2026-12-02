@@ -305,10 +305,15 @@ class DownloadProgress:
         self.progress(f"download progress {min(pct, 99)}% " + ", ".join(bits))
 
 
+_STREAM_PIECE = re.compile(r"^source\.f[\w-]+\.", re.I)
+
+
 def _find_downloaded(project_dir: Path) -> Path | None:
+    """The finished download: source.<ext>. Never a per-stream piece such as
+    source.f136.mp4 (video only, waiting to be joined with its audio)."""
     candidates = sorted(
         (p for p in project_dir.glob("source.*")
-         if p.suffix.lower() in MEDIA_EXTS and ".part" not in p.name),
+         if p.suffix.lower() in MEDIA_EXTS and ".part" not in p.name and not _STREAM_PIECE.match(p.name)),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
