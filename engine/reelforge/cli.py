@@ -386,6 +386,18 @@ def explainer(
         _fail(RuntimeError("Your connected AI account doesn't have access to the explainer studio yet (it needs Managed Agents access in the Anthropic Console)."))
     except anthropic.RateLimitError:
         _fail(RuntimeError("Your connected AI account hit a rate limit. Try again in a few minutes."))
+    except anthropic.APIStatusError as exc:
+        # Never show raw API errors (JSON, request IDs) to users.
+        text = str(getattr(exc, "message", "") or exc).lower()
+        if "credit balance" in text or "billing" in text or "insufficient" in text:
+            _fail(RuntimeError("Your connected AI account has no balance left. Add funds in your AI provider's billing settings (for Anthropic: Claude Console, Billing), then press Try again."))
+        elif exc.status_code >= 500 or exc.status_code == 529:
+            _fail(RuntimeError("The AI service is busy right now. Try again in a few minutes."))
+        else:
+            print(f"[explainer] API error {exc.status_code}: {str(exc)[:300]}", file=__import__("sys").stderr)
+            _fail(RuntimeError("Your connected AI account couldn't start the explainer. Check its access and billing, then try again."))
+    except anthropic.APIConnectionError:
+        _fail(RuntimeError("Couldn't reach the AI service. Check the connection and try again."))
     except Exception as exc:  # noqa: BLE001
         _fail(exc)
 
