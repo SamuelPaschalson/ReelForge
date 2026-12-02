@@ -43,7 +43,7 @@ from .stages.caption import build_ass
 from .stages.ingest import ingest, is_url
 from .stages.plan import build_plan
 from .stages.qa import qa_clip
-from .stages.reframe import reframe
+from .stages.reframe import reframe, resolve_face_model
 from .stages.render import render_clip
 from .stages.select import (
     apply_llm_scores, filler_candidates, generate_candidates, part_candidates, select_clips,
@@ -64,21 +64,47 @@ _HOOK_WORDS = ("how ", "why ", "the secret", "most people", "nobody", "the truth
                "here's", "here is", "stop ", "never ", "imagine", "the reason", "what if")
 
 
-def _heuristic_reason(text: str, duration: float) -> str:
-    """A plain-language "why this could go viral" when there's no LLM reason,
-    built from signals we can measure: a question or hook opener, a tight length,
-    otherwise a self-contained moment. So the viral reasoning always shows."""
+def _clip_summary(text: str, description: str | None) -> str:
+    """What the clip is about, in one line: the AI caption when we have one,
+    else the first complete sentence of the transcript, trimmed."""
+    if description and description.strip():
+        return description.strip()[:200]
+    t = (text or "").strip()
+    if not t:
+        return ""
+    first = re.split(r"(?<=[.!?])\s", t, maxsplit=1)[0].strip() or t
+    words = first.split()
+    if len(words) > 24:
+        first = " ".join(words[:24]) + "…"
+    return first[:200]
+
+
+def _why_chosen(text: str, duration: float, scores) -> str:
+    """Why the model picked this clip: the strongest signals it actually scored
+    on (hook, a complete thought, speech density, length, clean cuts) plus the
+    virality score — so the reason reflects the real selection, not boilerplate."""
+    h = getattr(scores, "heuristic", None)
     head = (text or "").lower()[:90]
-    signals = []
-    if "?" in (text or "")[:90]:
-        signals.append("opens with a question that pulls viewers in")
-    if any(h in head for h in _HOOK_WORDS):
-        signals.append("leads with a strong hook")
-    if 12 <= (duration or 0) <= 60:
-        signals.append("a tight, self-contained length made for Shorts and Reels")
-    if not signals:
-        signals.append("a complete, self-contained moment that stands on its own")
-    return "Could go viral: " + "; ".join(signals[:2]) + "."
+    hook_kw = "?" in (text or "")[:90] or any(w in head for w in _HOOK_WORDS)
+    # (signal value, phrase) — ranked so we cite the two that stood out most.
+    comps = [
+        (max(getattr(h, "hook", 0.0), 0.7 if hook_kw else 0.0), "a strong hook in the opening seconds"),
+        (getattr(h, "sentence_complete", 0.0), "a complete thought with a clean start and finish"),
+        (getattr(h, "speech_density", 0.0), "packed with talking, almost no dead air"),
+        (getattr(h, "duration_fit", 0.0), "an ideal length for Shorts and Reels"),
+        (getattr(h, "boundary", 0.0), "clean cut points, so nothing feels chopped"),
+    ] if h else []
+    phrases = [p for v, p in sorted(comps, key=lambda c: c[0], reverse=True) if v >= 0.5][:2]
+    if not phrases:
+        if hook_kw:
+            phrases.append("a strong hook in the opening seconds")
+        if 12 <= (duration or 0) <= 60:
+            phrases.append("a tight, self-contained length made for Shorts and Reels")
+    if not phrases:
+        phrases.append("it stands on its own as a self-contained moment")
+    final = int(round((getattr(scores, "final", 0.0) or 0.0) * 100))
+    lead = f"Scored {final}/100 for virality. " if final else "Could go viral. "
+    return lead + "Chosen for " + "; ".join(phrases[:2]) + "."
 
 
 def _slugify(value: str) -> str:
@@ -600,7 +626,8 @@ def _render_clips(
                     progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech,
                     layout_lock=clip_layout or cfg.layout_lock, border=cfg.borders,
                     # a layout locked on one clip in the editor stays; a project choice is a preference
-                    layout_strict=bool(clip_layout) or cfg.layout_strict)
+                    layout_strict=bool(clip_layout) or cfg.layout_strict,
+                    face_model=resolve_face_model(cfg.face_model, cfg.whisper_model))
 
             # Split screen: captions sit on the seam between speakers, never over a face.
             cap_style = style
@@ -669,9 +696,10 @@ def _render_clips(
             out.hashtags = cand.hashtags
             out.transcript = (" ".join(w.text for w in src_words if w.end > plan.in_ and w.start < plan.out)
                               if edits.get("words") else cand.transcript)[:1200]
+            out.summary = _clip_summary(out.transcript, cand.description)
             out.reason = (cand.scores.llm.reason if cand.scores.llm
                           else FILLER_REASON if cand.filler
-                          else _heuristic_reason(out.transcript, plan.out - plan.in_))
+                          else _why_chosen(out.transcript, plan.out - plan.in_, cand.scores))
             out.start = plan.in_
             out.end = plan.out
             out.score = cand.scores.final

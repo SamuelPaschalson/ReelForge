@@ -80,7 +80,13 @@ export const config = {
 
 export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
 export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed", "bold_yellow", "neon", "minimal", "impact"]);
-export const MODELS = new Set(["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "large-v3"]);
+// Speech models (faster-whisper / CTranslate2, int8 on CPU). large-v3-turbo and
+// distil-large-v3.5 are multilingual, near-large-v3 quality, far faster and
+// lighter than "medium" — the right "best" tier for a small (2 GB) VPS.
+export const MODELS = new Set([
+  "tiny", "tiny.en", "base", "base.en", "small", "small.en",
+  "medium", "large-v3", "large-v3-turbo", "distil-large-v3.5",
+]);
 export const REFRAME_MODES = new Set(["auto", "crop", "fit", "split", "smart"]);
 export const SMART_LAYOUTS = new Set(["auto", "solo", "duo", "reaction", "context", "trio"]);
 // Subtitle / caption translation targets (mirror of engine/reelforge/translate.py).

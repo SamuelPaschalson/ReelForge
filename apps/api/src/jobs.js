@@ -126,6 +126,7 @@ export function readManifestClips(id) {
       description: c.description || null,
       hashtags: c.hashtags || [],
       transcript: c.transcript || null,
+      summary: c.summary || null,
       reason: c.reason || null,
       start: c.start,
       end: c.end,

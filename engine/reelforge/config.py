@@ -61,6 +61,9 @@ class Config:
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"    # int8 is the good CPU default
     language: str | None = None           # None = auto-detect
+    # Face detector: auto (SCRFD tier matched to the speech model) | yunet |
+    # scrfd_500m | scrfd_2.5g | scrfd_10g.
+    face_model: str = "auto"
 
     # --- ingest limits (URL downloads) ---
     max_source_s: float = 4 * 3600.0      # refuse sources longer than this
@@ -134,6 +137,7 @@ class Config:
             whisper_device=os.environ.get("REELFORGE_WHISPER_DEVICE", "cpu"),
             whisper_compute_type=os.environ.get("REELFORGE_WHISPER_COMPUTE", "int8"),
             language=os.environ.get("REELFORGE_LANGUAGE") or None,
+            face_model=os.environ.get("REELFORGE_FACE_MODEL", "auto"),
             max_source_s=_env_float("REELFORGE_MAX_SOURCE_S", 4 * 3600.0),
             max_download_mb=_env_int("REELFORGE_MAX_DOWNLOAD_MB", 4096),
             max_download_height=_env_int("REELFORGE_MAX_DOWNLOAD_HEIGHT", 1080),

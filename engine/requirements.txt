@@ -6,5 +6,6 @@ yt-dlp>=2025.1.0          # URL ingestion (keep current: sites change often)
 pydantic>=2.6             # typed stage contracts
 typer>=0.12               # CLI
 opencv-python>=4.10       # reframe face detection (YuNet DNN / Haar) + QA frame checks
+onnxruntime>=1.17         # SCRFD face detection (stronger, tiered by model); falls back to YuNet if absent
 scenedetect>=0.6.4        # scene-change detection (video sources)
 anthropic>=0.75           # optional: LLM clip scoring (structured outputs); only used with a key

@@ -261,7 +261,8 @@ class ClipOutput(BaseModel):
     description: Optional[str] = None
     hashtags: list[str] = Field(default_factory=list)
     transcript: Optional[str] = None
-    reason: Optional[str] = None
+    summary: Optional[str] = None    # what the clip is about (one line)
+    reason: Optional[str] = None     # why the model chose it
     start: Optional[float] = None
     end: Optional[float] = None
     score: Optional[float] = None

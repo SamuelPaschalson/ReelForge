@@ -658,7 +658,7 @@ export default function Uploader({ onCreated, preset = null }) {
             )}
           </Field>
           <Field label="Transcription">
-            {[["base", "Flash"], ["small", "Pro"], ["medium", "Max"]].map(([m, label]) => {
+            {[["base", "Flash"], ["small", "Pro"], ["large-v3-turbo", "Max"]].map(([m, label]) => {
               const allowed = !user || allowedModels.includes(m);
               return (
                 <Chip key={m} active={model === m} title={allowed ? undefined : "Upgrade your plan to use this model"}

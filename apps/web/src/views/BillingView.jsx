@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { refreshAuth } from "../auth.js";
 import { CheckIcon, Spinner, ArrowUpIcon, ArrowRight } from "../components/Icons.jsx";
 
-const MODEL_LABEL = { base: "Flash", small: "Pro", medium: "Max" };
+const MODEL_LABEL = { base: "Flash", small: "Pro", medium: "Max", "large-v3-turbo": "Max" };
 const FEATURES = {
   free: ["Unlimited projects", "Face-tracked vertical clips", "Animated captions", "Flash transcription"],
   creator: ["Everything in Free", "Pro transcription (sharper)", "Brand kits & caption designer", "Scheduling to every platform"],

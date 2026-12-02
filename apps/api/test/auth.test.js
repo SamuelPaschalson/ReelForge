@@ -71,7 +71,9 @@ test("plans gate transcription models", () => {
   assert.deepEqual(allowedModels("free"), ["base"]);
   assert.equal(clampModel("medium", "free"), "base");
   assert.equal(clampModel("small", "creator"), "small");
-  assert.equal(clampModel("medium", "pro"), "medium");
+  // Max moved from "medium" to "large-v3-turbo"; older clients asking for "medium" get the new Max.
+  assert.equal(clampModel("large-v3-turbo", "pro"), "large-v3-turbo");
+  assert.equal(clampModel("medium", "pro"), "large-v3-turbo");
   assert.equal(clampModel("medium", "unknown-plan"), "base");
 });
 
