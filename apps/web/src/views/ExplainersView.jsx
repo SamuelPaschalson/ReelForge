@@ -417,7 +417,6 @@ export default function ExplainersView() {
           </ul>
         </SpotlightArea>
       )}
-      <p className="mt-8 text-xs text-ink-400">Built with the open-source video-explainer project (MIT licence).</p>
     </div>
   );
 }
