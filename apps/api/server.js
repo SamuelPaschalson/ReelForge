@@ -1105,7 +1105,7 @@ app.delete("/api/explainers/:id", requireUser, explainerGate, (req, res) => {
 app.get("/api/explainers/:id/video", requireUser, explainerGate, (req, res) => {
   const { file, title } = explainerVideo(req.user, req.params.id);
   res.set("Cache-Control", "private, no-store");
-  if (req.query.download === "1") return res.download(file, `${title.replace(/[^\w\- ]+/g, "").trim().slice(0, 60) || "explainer"}.mp4`);
+  if (req.query.download === "1") return res.download(file, `RinDrow - ${title.replace(/[^\w\- ]+/g, "").trim().slice(0, 60) || "Explainer"}.mp4`);
   res.sendFile(file);
 });
 
@@ -1270,6 +1270,18 @@ app.get("/api/projects/:id/source", wrap(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- clip files
+// "RinDrow - How much time - Clip 06.mp4": brand, the clip's title, its number.
+function clipDownloadName(p, clipId, ext) {
+  const clip = (readJson(path.join(PROJECTS_DIR, p.id, "manifest.json"))?.clips || []).find((c) => c.id === clipId);
+  const title = String(clip?.title || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ") // characters filesystems reject
+    .replace(/[^\p{L}\p{N}'’!,.&() -]+/gu, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 60).replace(/[ .]+$/, "");
+  const num = (clipId.match(/(\d+)$/) || [])[1];
+  const label = num ? `Clip ${num}` : clipId;
+  return `${["RinDrow", title, label].filter(Boolean).join(" - ")}${ext}`;
+}
+
 function sendClip(ext, { download = false, type } = {}) {
   return wrap(async (req, res) => {
     const p = await findProject(req, req.params.id);
@@ -1278,7 +1290,7 @@ function sendClip(ext, { download = false, type } = {}) {
     if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
     res.set("Cache-Control", "private, max-age=604800");
     if (type) res.type(type);
-    if (download) return res.download(file, `reelforge-${p.id}-${req.params.clipId}${ext}`);
+    if (download) return res.download(file, clipDownloadName(p, req.params.clipId, ext));
     res.sendFile(file); // Range requests for seeking
   });
 }
