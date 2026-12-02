@@ -101,9 +101,9 @@ function Chip({ active, onClick, children, title }) {
   );
 }
 
-function Field({ label, children }) {
+function Field({ label, children, className = "" }) {
   return (
-    <div>
+    <div className={className}>
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-400">{label}</p>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
@@ -635,12 +635,14 @@ export default function Uploader({ onCreated, preset = null }) {
           </div>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Framing">
+          {/* With smart framing, its options need the whole row (no empty half on the right). */}
+          <Field label="Framing" className={reframe === "smart" ? "sm:col-span-2" : ""}>
             {FRAMING.map(([id, label, hint]) => (
               <Chip key={id} title={hint} active={reframe === id} onClick={() => setReframe(id)}>{label}</Chip>
             ))}
             {reframe === "smart" && (
-              <div className="mt-3 w-full space-y-2 rounded-xl border border-line bg-cream-50 p-3">
+              <div className="mt-3 grid w-full gap-4 rounded-xl border border-line bg-cream-50 p-3 sm:p-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                <div className="space-y-2">
                 <p className="text-xs font-bold text-ink-500">Layouts</p>
                 <div className="flex flex-wrap gap-1.5">
                   {SMART_LAYOUTS.map(([id, label, hint]) => (
@@ -655,11 +657,15 @@ export default function Uploader({ onCreated, preset = null }) {
                     <span className="font-normal text-ink-400">{layoutStay ? "Used wherever it fits." : "Off: we prefer it, and still switch when another layout plays better."}</span>
                   </label>
                 )}
-                <p className="pt-1 text-xs font-bold text-ink-500">Between panels</p>
+                </div>
+                <div className="space-y-2 lg:border-l lg:border-line lg:pl-4">
+                <p className="text-xs font-bold text-ink-500">Between panels</p>
                 <div className="flex flex-wrap gap-1.5">
                   {[["none", "Seamless"], ["line", "Thin line"], ["gap", "Gap"]].map(([id, label]) => (
                     <Chip key={id} active={borders === id} onClick={() => setBorders(id)}>{label}</Chip>
                   ))}
+                </div>
+                <p className="text-xs text-ink-400">{{ none: "Panels meet edge to edge.", line: "A thin divider between panels.", gap: "A small gap shows the background." }[borders]}</p>
                 </div>
               </div>
             )}
