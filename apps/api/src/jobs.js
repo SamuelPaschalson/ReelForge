@@ -304,6 +304,7 @@ class JobRunner {
         ...engineAiEnv(ai),
         REELFORGE_YTDLP_COOKIES: getSetting("YTDLP_COOKIES") || "",
         REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
+        REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") || "",
       },
       detached: process.platform !== "win32",
       windowsHide: true,

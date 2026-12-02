@@ -20,8 +20,9 @@ export const SETTING_DEFS = {
   ANTHROPIC_API_KEY:     { group: "ai", label: "Anthropic API key", secret: true },
   GEMINI_API_KEY:        { group: "gemini", label: "Gemini API key", secret: true },
   // YouTube blocks many server IPs ("Sign in to confirm you're not a bot").
-  YTDLP_COOKIES:         { group: "ytdl", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLength: 40000, placeholder: "Paste the whole cookies.txt file" },
-  YTDLP_PROXY:           { group: "ytdl", label: "Proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
+  YTDLP_COOKIES:         { group: "ytdlp", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLength: 40000, placeholder: "Paste the whole cookies.txt file" },
+  YTDLP_PROXY:           { group: "ytdlp", label: "Residential proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
+  YTDLP_PLAYER_CLIENT:   { group: "ytdlp", label: "Player client override (optional)", secret: false, placeholder: "default,android,web_safari,tv" },
   // Explainer videos pilot: "admins" (default) or "everyone".
   EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },
   EXPLAINER_OWN_KEY:     { group: "explainer", label: "Users' own AI keys", secret: false, placeholder: "on" },
@@ -110,6 +111,9 @@ export async function updateSettings(patch, userId) {
     if (name === "EXPLAINER_MANAGED_CAP" && value && !(Number(value) >= 0.5 && Number(value) <= 25)) throw new Error("Cap must be between 0.5 and 25 USD.");
     if (name === "EXPLAINER_ACCESS" && value && !["admins", "everyone"].includes(value.toLowerCase())) {
       throw new Error("Type admins or everyone.");
+    }
+    if (name === "YTDLP_PLAYER_CLIENT" && value && !/^[a-z_]+(,[a-z_]+)*$/i.test(value.replace(/\s+/g, ""))) {
+      throw new Error("Use client names separated by commas, like default,android,web_safari,tv.");
     }
     if (name === "YTDLP_PROXY" && value && !/^(https?|socks5h?):\/\/\S+$/i.test(value)) {
       throw new Error("Proxy must look like http://user:pass@host:port or socks5://host:port.");

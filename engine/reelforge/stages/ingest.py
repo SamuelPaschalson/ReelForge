@@ -120,6 +120,10 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     proxy = (os.environ.get("REELFORGE_YTDLP_PROXY") or "").strip()
     if proxy:
         opts["proxy"] = proxy
+    # Optional YouTube player-client override (Admin), e.g. "default,android,web_safari,tv".
+    clients = [c.strip() for c in (os.environ.get("REELFORGE_YTDLP_PLAYER_CLIENT") or "").split(",") if c.strip()]
+    if clients:
+        opts["extractor_args"] = {"youtube": {"player_client": clients}}
     cookies = os.environ.get("REELFORGE_YTDLP_COOKIES") or ""
     with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
         info = ydl.extract_info(url, download=False)
