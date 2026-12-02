@@ -78,17 +78,19 @@ export default function CookieConsent() {
       className="fixed inset-x-3 bottom-3 z-[60] animate-fade-up sm:inset-x-auto sm:bottom-5 sm:left-5 sm:w-[420px]">
       <div className="relative overflow-hidden rounded-[24px] border border-white/20 bg-night/80 text-cream-50 shadow-[0_30px_80px_-24px_rgba(11,7,32,0.75),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl backdrop-saturate-150">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_0%_0%,rgba(108,71,255,0.28),transparent_60%),radial-gradient(90%_70%_at_100%_100%,rgba(255,45,122,0.16),transparent_60%)]" />
-        <div className="relative p-5">
+        <div className="relative p-4 sm:p-5">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10" aria-hidden="true">
+            <span className="hidden h-10 w-10 shrink-0 sm:grid place-items-center rounded-xl border border-white/15 bg-white/10" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 12.5A9 9 0 1 1 11.5 3a3 3 0 0 0 3.5 3.5 3 3 0 0 0 3.5 3.5 3 3 0 0 0 2.5 2.5Z" />
                 <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="16" r="1" fill="currentColor" /><circle cx="15.5" cy="12.5" r="0.8" fill="currentColor" />
               </svg>
             </span>
             <div className="min-w-0">
-              <h2 id="cookie-title" className="font-display text-lg font-extrabold leading-tight">Cookies, kept simple</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-cream-100/70">
+              <h2 id="cookie-title" className="font-display text-base font-extrabold leading-tight sm:text-lg">Cookies, kept simple</h2>
+              {/* Phones get the short version; the full text shows on larger screens. */}
+              <p className="mt-1 text-xs leading-relaxed text-cream-100/70 sm:hidden">Essential cookies run RinDrow; analytics are first-party only. No ads or tracking.</p>
+              <p className="mt-1.5 hidden text-sm leading-relaxed text-cream-100/70 sm:block">
                 We use essential cookies to run RinDrow. First-party product analytics are on by default; choose Essential only to turn them off.
                 No ads or cross-site tracking.
               </p>
@@ -118,7 +120,7 @@ export default function CookieConsent() {
             </div>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2 sm:mt-5">
             {details ? (
               <button type="button" onClick={() => save(analytics)} className="btn-accent flex-1 justify-center px-5 py-2.5 text-sm">Save choices</button>
             ) : (

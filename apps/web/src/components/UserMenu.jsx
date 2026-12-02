@@ -90,6 +90,7 @@ export default function UserMenu({ user, dark = false }) {
           <button role="menuitem" className={item} onClick={() => go("/billing")}>
             Plan & billing {user.plan === "free" && <span className="rounded-full bg-magenta px-2 py-0.5 text-[10px] font-bold text-white">Upgrade</span>}
           </button>
+          <button role="menuitem" className={item} onClick={() => go("/invite")}>Invite friends</button>
           <button role="menuitem" className={item} onClick={() => go("/settings")}>Account settings</button>
           {isStaff && (
             <button role="menuitem" className={item} onClick={() => go(`/${workspace?.adminPath || "admin"}`)}>

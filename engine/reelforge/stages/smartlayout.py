@@ -26,6 +26,7 @@ MIN_HOLD_S = 2.5       # never switch layouts faster than this
 VARY_EVERY_S = 7.0     # in auto, long shots change layout about this often
 GAP_PX_FRAC = 0.008    # gap border, as a share of the output height
 _HEAD_SCALE = 3.4
+MAX_UPSCALE = 2.0   # a panel's source window is at least 1/2 of its on-screen size
 _FACE_Y = 0.40
 _SPEAK_MIN = 1.6       # mouth-motion level that counts as talking (as in reframe)
 
@@ -37,6 +38,9 @@ def _even(n: float) -> int:
 def _face_panel(person: dict, src_w: int, src_h: int, dx: int, dy: int, dw: int, dh: int) -> Panel:
     par = dw / dh
     ch = min(src_h, _even(person["h"] * _HEAD_SCALE))
+    # Never enlarge a face panel more than MAX_UPSCALE times: past that, a
+    # 720p source turns soft. Frame a little wider instead (more shoulders).
+    ch = max(ch, min(src_h, _even(dh / MAX_UPSCALE)))
     cw = _even(ch * par)
     if cw > src_w:
         cw = _even(src_w)

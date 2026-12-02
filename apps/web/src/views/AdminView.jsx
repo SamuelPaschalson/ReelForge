@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import { authApi, refreshWorkspace, useAuth } from "../auth.js";
 import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
 import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
 import AdminAnalytics from "./AdminAnalytics.jsx";
 import AdminWaitlist from "./AdminWaitlist.jsx";
+import AdminPartners from "./AdminPartners.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
 import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon } from "../components/Icons.jsx";
 
@@ -215,10 +217,11 @@ function UserRow({ u, me, onChange }) {
       <td className="px-3 text-xs text-ink-500">{timeAgo(u.createdAt)}<br />{u.lastLoginAt ? `seen ${timeAgo(u.lastLoginAt)}` : "never logged in"}</td>
       <td className="py-3 pl-3 pr-5 text-right">
         {u.status === "active" ? (
-          <button disabled={busy || self} onClick={() => window.confirm(`Suspend ${u.email}? They'll be signed out immediately.`) && patch({ status: "suspended" })}
-            className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-600 transition hover:border-magenta/40 hover:text-magenta disabled:opacity-40">
+          <ConfirmAction title={`Suspend ${u.name}?`} body="They'll be signed out immediately and can't sign in until you reactivate them." confirmLabel="Suspend"
+            disabled={busy || self} onConfirm={() => patch({ status: "suspended" })}
+            buttonClass="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-600 transition hover:border-magenta/40 hover:text-magenta disabled:opacity-40">
             Suspend
-          </button>
+          </ConfirmAction>
         ) : (
           <button disabled={busy} onClick={() => patch({ status: "active" })}
             className="rounded-full bg-pine px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110">
@@ -294,8 +297,13 @@ const GROUPS = [
     steps: "Create a Business app with Facebook Login + Instagram Graph API, then submit for App Review." },
   { id: "stripe", title: "Payments (Stripe)", desc: "Lets users upgrade to Creator or Pro with card payments.",
     icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#635BFF] font-display text-lg font-extrabold text-white">S</span>,
-    console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted)",
+    console: "https://dashboard.stripe.com/apikeys", redirect: "stripeWebhook", redirectLabel: "Webhook endpoint (events: checkout.session.completed, customer.subscription.deleted, invoice.paid)",
     steps: "Create two recurring prices (Creator, Pro) in Stripe, paste their price IDs, then add the webhook endpoint below and paste its signing secret." },
+  { id: "ytdl", title: "YouTube link downloads", anyField: true,
+    desc: "Fixes \u201cSign in to confirm you\u2019re not a bot\u201d when users paste YouTube links.",
+    icon: <PlatformIcon platform="youtube" size={36} />, console: "https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies",
+    consoleLabel: "How to export",
+    steps: "YouTube blocks many server IPs. Use a spare Google account (not your main one): open a private browser window, sign in to youtube.com, export cookies.txt with a cookies.txt extension, paste it here, then close that window without signing out. Cookies expire every few weeks; paste fresh ones if links start failing again. A residential proxy also helps and can be used alone." },
   { id: "ai", title: "AI: Claude (Anthropic)", desc: "Scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
     console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console. With both AI keys saved, each one backs up the other: if one fails during a job, RinDrow switches automatically." },
   { id: "gemini", title: "AI: Gemini (Google)", desc: "Same AI features, powered by Google Gemini.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#1A73E8] text-white"><CpuIcon width="18" height="18" /></span>,
@@ -320,7 +328,7 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
   const [values, setValues] = useState({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
-  const configured = fields.filter((f) => !f.placeholder).every((f) => f.set);
+  const configured = group.anyField ? fields.some((f) => f.set) : fields.filter((f) => !f.placeholder).every((f) => f.set);
   const dirty = Object.values(values).some((v) => v !== undefined && v !== "");
 
   async function save(patch) {
@@ -361,15 +369,26 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
               {f.secret && <LockIcon width="11" height="11" />} {f.label}
               {f.source === "env" && <span className="normal-case tracking-normal text-ink-400">(from .env)</span>}
             </label>
-            <input
-              className="input font-mono text-[13px]"
-              type={f.secret ? "password" : "text"}
-              autoComplete="off"
-              spellCheck="false"
-              value={values[f.name] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
-              placeholder={f.secret ? (f.set ? `Saved ${f.masked}  (type to replace)` : "Paste secret") : (f.value || f.placeholder || "Paste value")}
-            />
+            {f.multiline ? (
+              <textarea
+                className="input h-28 resize-y font-mono text-[12px] leading-snug"
+                autoComplete="off"
+                spellCheck="false"
+                value={values[f.name] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                placeholder={f.set ? `Saved ${f.masked}  (paste to replace)` : (f.placeholder || "Paste value")}
+              />
+            ) : (
+              <input
+                className="input font-mono text-[13px]"
+                type={f.secret ? "password" : "text"}
+                autoComplete="off"
+                spellCheck="false"
+                value={values[f.name] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                placeholder={f.secret ? (f.set ? `Saved ${f.masked}  (type to replace)` : (f.placeholder || "Paste secret")) : (f.value || f.placeholder || "Paste value")}
+              />
+            )}
           </div>
         ))}
         {redirectUrl && (
@@ -381,12 +400,15 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
         <p className="text-xs leading-relaxed text-ink-400">{group.steps}</p>
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
           <button className="btn-primary px-5 py-2.5 text-sm" disabled={busy || !dirty}>{busy && <Spinner width="16" height="16" />} Save</button>
-          <a href={group.console} target="_blank" rel="noreferrer" className="btn-ghost">Open console <ExternalIcon width="14" height="14" /></a>
+          <a href={group.console} target="_blank" rel="noreferrer" className="btn-ghost">{group.consoleLabel || "Open console"} <ExternalIcon width="14" height="14" /></a>
           {fields.some((f) => f.source === "saved") && (
-            <button type="button" className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta" disabled={busy}
-              onClick={() => window.confirm(`Remove the saved ${group.title} keys?`) && save(Object.fromEntries(fields.map((f) => [f.name, ""])))}>
-              Remove keys
-            </button>
+            <span className="ml-auto">
+              <ConfirmAction title={`Remove the ${group.title} keys?`} body="Features that rely on them stop working until you add keys again." confirmLabel="Remove"
+                disabled={busy} onConfirm={() => save(Object.fromEntries(fields.map((f) => [f.name, ""])))}
+                buttonClass="text-xs font-semibold text-ink-400 hover:text-magenta">
+                Remove keys
+              </ConfirmAction>
+            </span>
           )}
         </div>
         {msg && <p className={`text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
@@ -424,6 +446,133 @@ function SignupDefaultCard({ settings, onSaved }) {
         <Select value={plan} options={PLAN_OPTIONS} disabled={busy} onChange={save} />
         {msg && <span className={`text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</span>}
       </div>
+    </div>
+  );
+}
+
+function Toggle({ on, onChange, disabled, label }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
+      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${on ? "bg-clay" : "bg-cream-200"}`}>
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${on ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+    </button>
+  );
+}
+
+// Explainer videos: who can use them, and the two ways to pay (each on or off).
+function ExplainerCard({ settings, onSaved }) {
+  const val = (n, d) => settings.find((s) => s.name === n)?.value || d;
+  const hasRinDrowKey = !!settings.find((s) => s.name === "ANTHROPIC_API_KEY")?.set;
+  const [credits, setCredits] = useState(val("EXPLAINER_CREDITS", "200"));
+  const [cap, setCap] = useState(val("EXPLAINER_MANAGED_CAP", "3"));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const own = val("EXPLAINER_OWN_KEY", "on") === "on";
+  const managed = val("EXPLAINER_MANAGED", "off") === "on";
+  async function save(patch) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { settings: next } = await authApi.admin.saveSettings(patch);
+      onSaved(next);
+      setMsg({ ok: true, text: "Saved" });
+      refreshWorkspace();
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 2500);
+    }
+  }
+  const row = "flex items-start justify-between gap-4 border-t border-line py-4 first:border-t-0 first:pt-0";
+  return (
+    <div className="card mb-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-display text-lg font-bold">Explainer videos</h3>
+          <p className="mt-1 text-sm text-ink-500">Topic to animated explainer. Turn each way of paying on or off; with both off, explainers are hidden for everyone.</p>
+        </div>
+        <span className={`badge ${own || managed ? "border-pine/25 bg-pine-100 text-pine" : "border-line bg-cream-100 text-ink-500"}`}>{own || managed ? "On" : "Off"}</span>
+      </div>
+      <div className="mt-5">
+        <div className={row}>
+          <div><p className="font-semibold text-ink">Who can make explainers</p><p className="text-sm text-ink-500">Start with staff only while you test.</p></div>
+          <Select value={val("EXPLAINER_ACCESS", "admins")} options={[["admins", "Staff only"], ["everyone", "Everyone"]]} disabled={busy}
+            onChange={(v) => save({ EXPLAINER_ACCESS: v === "admins" ? "" : v })} />
+        </div>
+        <div className={row}>
+          <div><p className="font-semibold text-ink">Users' own AI keys</p><p className="text-sm text-ink-500">Users connect their own AI key (Claude, or Gemini once the explainer sandbox is installed); usage is billed to their account, with a spending limit they choose.</p></div>
+          <Toggle label="Users' own AI keys" on={own} disabled={busy} onChange={(on) => save({ EXPLAINER_OWN_KEY: on ? "" : "off" })} />
+        </div>
+        <div className={row}>
+          <div className="min-w-0">
+            <p className="font-semibold text-ink">RinDrow's key, paid with credits</p>
+            <p className="text-sm text-ink-500">Runs on the AI keys below (Claude, or Gemini once the explainer sandbox is installed) and charges RinDrow credits. Credits come back automatically if a run fails.</p>
+            {!hasRinDrowKey && <p className="mt-1 text-xs font-semibold text-[#b86e00]">Add the AI: Claude (Anthropic) key below first; until then this stays off for users.</p>}
+          </div>
+          <Toggle label="RinDrow's key, paid with credits" on={managed} disabled={busy} onChange={(on) => save({ EXPLAINER_MANAGED: on ? "on" : "" })} />
+        </div>
+        {managed && (
+          <form className="grid gap-3 rounded-2xl bg-cream-50 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save({ EXPLAINER_CREDITS: credits.trim() === "200" ? "" : credits.trim(), EXPLAINER_MANAGED_CAP: cap.trim() === "3" ? "" : cap.trim() }); }}>
+            <label className="text-sm"><span className="label">Credits per explainer</span>
+              <input className="input py-2.5 tabular-nums" inputMode="numeric" value={credits} onChange={(e) => setCredits(e.target.value)} /></label>
+            <label className="text-sm"><span className="label">Spending cap per video (USD)</span>
+              <input className="input py-2.5 tabular-nums" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
+            <button className="btn-primary px-5 py-2.5 text-sm" disabled={busy}>{busy && <Spinner width="16" height="16" />} Save</button>
+          </form>
+        )}
+      </div>
+      {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
+// Invite friends: credit rewards, on or off.
+function InvitesCard({ settings, onSaved }) {
+  const val = (n, d) => settings.find((s) => s.name === n)?.value || d;
+  const on = val("INVITES", "on") === "on";
+  const [f, setF] = useState({ INVITE_WELCOME: val("INVITE_WELCOME", "50"), INVITE_REWARD_SIGNUP: val("INVITE_REWARD_SIGNUP", "0"), INVITE_REWARD_PAID: val("INVITE_REWARD_PAID", "100"), INVITE_MONTHLY_CAP: val("INVITE_MONTHLY_CAP", "20") });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function save(patch) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { settings: next } = await authApi.admin.saveSettings(patch);
+      onSaved(next);
+      setMsg({ ok: true, text: "Saved" });
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 2500);
+    }
+  }
+  const fields = [
+    ["INVITE_WELCOME", "Welcome credits for the friend", "50"],
+    ["INVITE_REWARD_PAID", "Credits to the inviter when a friend pays", "100"],
+    ["INVITE_REWARD_SIGNUP", "Credits to the inviter per sign-up", "0"],
+    ["INVITE_MONTHLY_CAP", "Rewarded friends per inviter per 30 days", "20"],
+  ];
+  return (
+    <div className="card mb-5 p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="font-display text-lg font-bold">Invite friends</h3>
+          <p className="mt-1 text-sm text-ink-500">Every user gets a personal link (Invite friends page). Rewards are RinDrow credits, added automatically, each counted once. Rewarding sign-ups alone invites fake accounts, so it starts at 0.</p>
+        </div>
+        <Toggle label="Invite friends" on={on} disabled={busy} onChange={(v) => save({ INVITES: v ? "" : "off" })} />
+      </div>
+      {on && (
+        <form className="mt-4 grid gap-3 rounded-2xl bg-cream-50 p-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(Object.fromEntries(fields.map(([k, , d]) => [k, String(f[k]).trim() === d ? "" : String(f[k]).trim()]))); }}>
+          {fields.map(([k, label]) => (
+            <label key={k} className="text-sm"><span className="label">{label}</span>
+              <input className="input py-2.5 tabular-nums" inputMode="numeric" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+          ))}
+          <div className="sm:col-span-2"><button className="btn-primary px-5 py-2.5 text-sm" disabled={busy}>{busy && <Spinner width="16" height="16" />} Save rewards</button></div>
+        </form>
+      )}
+      {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
     </div>
   );
 }
@@ -517,6 +666,8 @@ function Platforms() {
       <SignupDefaultCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <YouTubeDownloadsCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <FreeWatermarkCard />
+      <ExplainerCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
+      <InvitesCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">
         <LockIcon width="18" height="18" className="mt-0.5 shrink-0 text-clay" />
         <p>These are <b>your</b> developer app keys. Users never see them; they just click <b>Connect</b>. Keys are encrypted in the database (AES-256-GCM) and secrets are never sent back to the browser.</p>
@@ -535,7 +686,7 @@ function Platforms() {
 export default function AdminView({ params, basePath = "/admin" }) {
   const { user, isSuperAdmin } = useAuth();
   const tabs = useMemo(() => [
-    ["overview", "Overview"], ["analytics", "Analytics"], ["waitlist", "Waitlist"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
+    ["overview", "Overview"], ["analytics", "Analytics"], ["waitlist", "Waitlist"], ["partners", "Partners"], ["users", "Users"], ...(isSuperAdmin ? [["platforms", "Platforms & keys"]] : []),
   ], [isSuperAdmin]);
   const requested = params?.get("tab");
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
@@ -560,6 +711,7 @@ export default function AdminView({ params, basePath = "/admin" }) {
       {tab === "overview" && <Overview basePath={basePath} />}
       {tab === "analytics" && <AdminAnalytics />}
       {tab === "waitlist" && <AdminWaitlist />}
+      {tab === "partners" && <AdminPartners />}
       {tab === "users" && <Users me={user} />}
       {tab === "platforms" && isSuperAdmin && <Platforms />}
     </div>

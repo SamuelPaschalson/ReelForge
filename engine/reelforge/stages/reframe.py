@@ -61,6 +61,7 @@ _MIN_HOLD_S = 1.5          # hold a speaker at least this long before switching
 _SPLIT_PRESENCE = {"auto": 0.5, "split": 0.3}  # share of a shot's samples with both speakers
 _CLUSTER_GAP = 0.12        # of source width: faces closer than this are one person
 _HEAD_SCALE = 3.4          # panel source height = face height x this
+MAX_UPSCALE = 2.0          # never enlarge a panel more than this (soft beyond it)
 _FACE_Y = 0.40             # face centre sits this far down its panel
 _TWO_SHOT_FIT = 0.85       # both faces fit one crop within this share of its width -> no split
 _MIN_SPLIT_SHOT_S = 1.0
@@ -437,6 +438,9 @@ def panel_for(person: dict, src_w: int, src_h: int, dx: int, dy: int, dw: int, d
     """Source window around one person's head with the destination's aspect."""
     par = dw / dh
     ch = min(src_h, _even(person["h"] * _HEAD_SCALE))
+    # Never enlarge a face panel more than MAX_UPSCALE times: past that, a
+    # 720p source turns soft. Frame a little wider instead (more shoulders).
+    ch = max(ch, min(src_h, _even(dh / MAX_UPSCALE)))
     cw = _even(ch * par)
     if cw > src_w:
         cw = _even(src_w)

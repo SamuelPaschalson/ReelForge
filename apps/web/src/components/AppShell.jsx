@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Logo from "./Logo.jsx";
 import { Avatar, ROLE_LABEL } from "./UserMenu.jsx";
 import {
+  PlayIcon,
   PlusIcon, FilmIcon, ShareIcon, LinkIcon, LayersIcon, GaugeIcon, BoltIcon, UserIcon, ArrowUpIcon,
 } from "./Icons.jsx";
 import { logout, useAuth } from "../auth.js";
@@ -26,6 +27,8 @@ const TITLES = {
   "/accounts": "Channels",
   "/brand": "Brand kit",
   "/analytics": "Analytics",
+  "/explainers": "Explainers",
+  "/invite": "Invite friends",
   "/billing": "Plan & billing",
   "/settings": "Account settings",
 };
@@ -133,12 +136,14 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
         {NAV.map(([label, to, Icon]) => (
           <NavLink key={to} to={to} label={label} Icon={Icon} active={isActive(to)} onClick={onNavigate} compact={compact} />
         ))}
+        {workspace?.explainers && <NavLink to="/explainers" label="Explainers" Icon={PlayIcon} active={isActive("/explainers")} onClick={onNavigate} compact={compact} />}
       </nav>
 
       <div className="my-3 h-px bg-line" />
 
       <nav className="grid gap-1">
         <NavLink to="/billing" label="Plan & billing" Icon={BoltIcon} active={isActive("/billing")} onClick={onNavigate} compact={compact} />
+        <NavLink to="/invite" label="Invite friends" Icon={ShareIcon} active={isActive("/invite")} onClick={onNavigate} compact={compact} />
         <NavLink to="/settings" label="Account settings" Icon={UserIcon} active={isActive("/settings")} onClick={onNavigate} compact={compact} />
         {isAdmin && compact && <NavLink to={`/${adminPath}`} label="Admin portal" Icon={LayersIcon} active={false} onClick={onNavigate} compact />}
         {isAdmin && !compact && (

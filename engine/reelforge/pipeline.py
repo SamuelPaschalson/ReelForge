@@ -103,8 +103,8 @@ def _why_chosen(text: str, duration: float, scores) -> str:
     if not phrases:
         phrases.append("it stands on its own as a self-contained moment")
     final = int(round((getattr(scores, "final", 0.0) or 0.0) * 100))
-    lead = f"Scored {final}/100 for virality — " if final else "Could go viral — "
-    return lead + "chosen for " + "; ".join(phrases[:2]) + "."
+    lead = f"Scored {final}/100 for virality. " if final else "Could go viral. "
+    return lead + "Chosen for " + "; ".join(phrases[:2]) + "."
 
 
 def _slugify(value: str) -> str:
@@ -398,7 +398,7 @@ def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, 
 
     # --- Stages 5-9: plan -> reframe -> caption -> render -> qa (per clip) ---
     if render and selected:
-        _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous)
+        _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous, reuse_finished=resume)
         ready = sum(1 for c in manifest.clips if c.status == "ready")
         if cfg.fill and ready < cfg.target_clips:
             extra = filler_candidates(analysis.words, analysis.speech_segments, analysis.scene_cuts,
@@ -409,7 +409,7 @@ def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, 
                     if any(o.id == c.id and o.status == "failed" for o in manifest.clips):
                         c.selected = False
                 manifest.clips = [o for o in manifest.clips if o.status != "failed"]
-                _render_clips(extra, analysis, project_dir, cfg, log, manifest, previous)
+                _render_clips(extra, analysis, project_dir, cfg, log, manifest, previous, reuse_finished=resume)
                 candidates = candidates + extra
                 selected = [c for c in selected if c.selected] + extra
                 manifest.n_selected = len(selected)
@@ -478,6 +478,15 @@ def load_edits(clips_dir: Path, clip_id: str) -> dict:
         return {}
 
 
+def _caption_audio(project_dir: Path, analysis) -> Path | None:
+    """Audio for the listening caption check: the extracted track, else the source."""
+    wav = Path(project_dir) / "audio.wav"
+    if wav.exists():
+        return wav
+    src = getattr(getattr(analysis, "source", None), "path", None)
+    return Path(src) if src and Path(src).exists() else None
+
+
 def apply_word_edits(words: list, overrides: dict) -> list:
     """Replace edited words; an empty replacement removes the word."""
     if not overrides:
@@ -503,6 +512,19 @@ def apply_word_edits(words: list, overrides: dict) -> list:
         else:
             out.append(w)
     return out
+
+
+def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None = None) -> str:
+    """What the user chose for a clip (window, format, look, layout, edits), without
+    engine internals, so engine upgrades don't make finished clips look outdated."""
+    data = {
+        "window": [round(cand.start, 2), round(cand.end, 2)],
+        "aspect": cfg.aspect, "reframe": cfg.reframe_mode,
+        "layout": [cfg.layout_lock, cfg.borders, cfg.layout_strict],
+        "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
+        "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
 def _render_key(plan, cfg: Config, style, lang: str | None, edits: dict | None = None) -> str:
@@ -546,7 +568,11 @@ def _render_clips(
     log: ProgressFn,
     manifest: Manifest,
     previous: dict[str, ClipOutput] | None = None,
+    reuse_finished: bool = False,
 ) -> None:
+    """reuse_finished: a resumed run (Try again) keeps clips already rendered with
+    the same settings and edits, even if the engine improved since. An explicit
+    re-render passes False so every clip gets the latest engine."""
     from .translate import NO_SPACE, clip_sentences, synth_words, translated_sentences
 
     clips_dir = project_dir / "clips"
@@ -569,7 +595,32 @@ def _render_clips(
             if user_trim:
                 cand = cand.model_copy(update={"start": float(edits["start"]), "end": float(edits["end"]),
                                                "duration": float(edits["end"]) - float(edits["start"])})
-            src_words = apply_word_edits(analysis.words, edits.get("words") or {})
+            # Resume: a clip already finished with the same settings and edits is kept
+            # as is (no re-render, no AI calls), so Try again continues where it stopped.
+            skey = _settings_key(cand, cfg, style, lang, edits)
+            skey_path = clips_dir / f"{cand.id}.skey"
+            prev_done = previous.get(cand.id) if previous else None
+            done_mp4 = clips_dir / f"{cand.id}.mp4"
+            if reuse_finished and prev_done and prev_done.status == "ready" and done_mp4.exists():
+                saved = skey_path.read_text(encoding="utf-8").strip() if skey_path.exists() else None
+                if saved is None or saved == skey:  # clips from before this check: same project settings
+                    if saved is None:
+                        skey_path.write_text(skey, encoding="utf-8")
+                    _upsert(manifest, prev_done.model_copy(update={
+                        "title": cand.suggested_title, "description": cand.description,
+                        "hashtags": cand.hashtags, "score": cand.scores.final, "filler": cand.filler,
+                    }))
+                    write_atomic(manifest_path, manifest.model_dump_json(indent=2))
+                    log(f"[render {cand.id}] already done, keeping it")
+                    log(f"[qa {cand.id}] OK (reused)")
+                    continue
+            # AI caption check first (misheard names, slang), then the user's own word edits on top.
+            from .subtitle_ai import caption_fixes
+            ai_fix = caption_fixes(clips_dir, cand.id, analysis.words, cand.start, cand.end, cfg,
+                                   context=getattr(analysis.source, "title", None) or "",
+                                   log=lambda m, c=cand: log(f"[captions {c.id}] {m}"),
+                                   audio_path=_caption_audio(project_dir, analysis))
+            src_words = apply_word_edits(apply_word_edits(analysis.words, ai_fix), edits.get("words") or {})
             title = mapping.get(cand.suggested_title, cand.suggested_title) if (lang and cand.suggested_title) else None
             plan = build_plan(
                 cand, analysis.source.path, aspect=cfg.aspect,
@@ -714,6 +765,7 @@ def _render_clips(
 
             if report.passed:
                 key_path.write_text(key, encoding="utf-8")
+                skey_path.write_text(skey, encoding="utf-8")
             flag = "OK" if report.passed else f"QA FAIL: {', '.join(report.reasons)}"
             if report.warnings:
                 flag += f" (warn: {', '.join(report.warnings)})"

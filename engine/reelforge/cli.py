@@ -164,6 +164,7 @@ def run(
     normalize: bool = typer.Option(None, "--normalize/--no-normalize", help="Loudness normalisation (default on)"),
     sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
     mirror: bool = typer.Option(None, "--mirror/--no-mirror", help="Flip the picture left-right"),
+    ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions", help="AI fixes misheard caption words"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
     borders: str = typer.Option(None, "--borders", help="Smart framing: none|line|gap"),
@@ -209,6 +210,8 @@ def run(
     _apply_overlays(cfg, overlays)
     if mirror is not None:
         cfg.mirror = mirror
+    if ai_captions is not None:
+        cfg.ai_captions = ai_captions
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
@@ -260,6 +263,7 @@ def rerender(
     normalize: bool = typer.Option(None, "--normalize/--no-normalize"),
     sfx: str = typer.Option(None, "--sfx"),
     mirror: bool = typer.Option(None, "--mirror/--no-mirror"),
+    ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
     borders: str = typer.Option(None, "--borders"),
@@ -278,6 +282,8 @@ def rerender(
     _apply_overlays(cfg, overlays)
     if mirror is not None:
         cfg.mirror = mirror
+    if ai_captions is not None:
+        cfg.ai_captions = ai_captions
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
@@ -297,6 +303,25 @@ def rerender(
         _fail(exc)
         return
     _summary(manifest, True)
+
+
+@app.command("copy")
+def copy_cmd(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory"),
+    clip: str = typer.Option(..., "--clip", help="Clip id"),
+    platform: str = typer.Option("youtube", "--platform"),
+    out: Path = typer.Option(..., "--out", help="Where to write the JSON result"),
+):
+    """Write post copy (title, caption, hashtags, tags) for one clip with the connected AI."""
+    import json
+    try:
+        from .copywriter import write_copy
+        if platform not in {"youtube", "tiktok", "instagram", "facebook"}:
+            raise ValueError("Unknown platform.")
+        result = write_copy(project_dir, clip, platform, Config.from_env())
+        out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
 
 
 @app.command()
@@ -337,6 +362,97 @@ def _summary(manifest, render: bool) -> None:
             reasons = f"  <- {clip.error[:80]}"
         _echo(f"  [{mark}] {clip.id}  {clip.status:<9} {clip.layout or '':<5} {clip.title or ''}{reasons}")
     _echo("=" * 64)
+
+
+@app.command()
+def explainer(
+    out_dir: Path = typer.Option(..., "--out-dir", help="Folder for the finished explainer.mp4"),
+    topic_file: Path = typer.Option(..., "--topic-file", help="UTF-8 text file with the material"),
+    cache: Path = typer.Option(..., "--cache", help="JSON file caching per-key setup IDs (no secrets)"),
+    aspect: str = typer.Option("9:16", "--aspect"),
+    style: str = typer.Option("default", "--style"),
+    audience: str = typer.Option("general", "--audience"),
+    budget: float = typer.Option(3.0, "--budget", help="Hard spending cap in USD on the user's key"),
+    max_minutes: float = typer.Option(40.0, "--max-minutes"),
+    provider: str = typer.Option("claude", "--provider", help="claude (Managed Agents) or gemini (our Docker sandbox)"),
+):
+    """Make an animated explainer: Claude Managed Agents (ANTHROPIC_API_KEY) or
+    Gemini in a local Docker sandbox (GEMINI_API_KEY)."""
+    import os
+    import anthropic
+    from . import explainer as ex
+    try:
+        if provider == "gemini":
+            from . import explainer_gemini as gx
+            if aspect not in {"9:16", "16:9", "1:1"} or style not in {"default", "paper", "blueprint"} \
+                    or audience not in {"general", "eli5", "technical"}:
+                raise ValueError("Unsupported explainer option.")
+            if not 0.5 <= budget <= 25 or not 5 <= max_minutes <= 90:
+                raise ValueError("Budget or time limit out of range.")
+            key = os.environ.pop("GEMINI_API_KEY", "") or ""
+            if not key:
+                raise RuntimeError("Connect your AI account in Account settings to make explainers.")
+            if not gx.docker_available():
+                raise RuntimeError("The explainer studio for this AI isn't installed on the server yet.")
+            topic = topic_file.read_text("utf-8")[:12000]
+            if len(topic.strip()) < 3:
+                raise ValueError("Tell us what the explainer should be about.")
+            progress = lambda m: _echo(f"PROGRESS explainer: {m}")  # noqa: E731
+            progress("Preparing the studio")
+            # Spending limit as an input-token cap (about $1.25 per million input tokens).
+            token_cap = int(budget / 1.25 * 1_000_000)
+            raw = gx.run_gemini(key, ex.build_request(topic, aspect, style, audience).replace("/mnt/session/outputs/", "/work/outputs/"),
+                                out_dir, progress, max_minutes, token_cap, cancel_file=out_dir / "cancel")
+            del key
+            progress("Finishing the video")
+            ex.sanitize_video(raw, out_dir / "explainer.mp4", aspect)
+            _echo("DONE explainer.mp4")
+            return
+
+        if aspect not in {"9:16", "16:9", "1:1"} or style not in {"default", "paper", "blueprint"} \
+                or audience not in {"general", "eli5", "technical"}:
+            raise ValueError("Unsupported explainer option.")
+        if not 0.5 <= budget <= 25 or not 5 <= max_minutes <= 90:
+            raise ValueError("Budget or time limit out of range.")
+        key = os.environ.get("ANTHROPIC_API_KEY") or ""
+        if not key:
+            raise RuntimeError("Connect your AI account in Account settings to make explainers.")
+        topic = topic_file.read_text("utf-8")[:12000]
+        if len(topic.strip()) < 3:
+            raise ValueError("Tell us what the explainer should be about.")
+        # The key lives only in this client; it is never put into the sandbox or logged.
+        client = anthropic.Anthropic(api_key=key, max_retries=4, timeout=120)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        progress = lambda m: _echo(f"PROGRESS explainer: {m}")  # noqa: E731
+        entry = ex.ensure_setup(client, cache, ex.key_fingerprint(key), progress)
+        del key
+        progress("Writing the script and building scenes")
+        raw = ex.run_session(client, entry, ex.build_request(topic, aspect, style, audience),
+                             out_dir, progress, budget, max_minutes,
+                             cancel_file=out_dir / "cancel")
+        progress("Finishing the video")
+        ex.sanitize_video(raw, out_dir / "explainer.mp4", aspect)
+        _echo("DONE explainer.mp4")
+    except anthropic.AuthenticationError:
+        _fail(RuntimeError("Your connected AI key was rejected. Check it in Account settings."))
+    except anthropic.PermissionDeniedError:
+        _fail(RuntimeError("Your connected AI account doesn't have access to the explainer studio yet (it needs Managed Agents access in the Anthropic Console)."))
+    except anthropic.RateLimitError:
+        _fail(RuntimeError("Your connected AI account hit a rate limit. Try again in a few minutes."))
+    except anthropic.APIStatusError as exc:
+        # Never show raw API errors (JSON, request IDs) to users.
+        text = str(getattr(exc, "message", "") or exc).lower()
+        if "credit balance" in text or "billing" in text or "insufficient" in text:
+            _fail(RuntimeError("Your connected AI account has no balance left. Add funds in your AI provider's billing settings (for Anthropic: Claude Console, Billing), then press Try again."))
+        elif exc.status_code >= 500 or exc.status_code == 529:
+            _fail(RuntimeError("The AI service is busy right now. Try again in a few minutes."))
+        else:
+            print(f"[explainer] API error {exc.status_code}: {str(exc)[:300]}", file=__import__("sys").stderr)
+            _fail(RuntimeError("Your connected AI account couldn't start the explainer. Check its access and billing, then try again."))
+    except anthropic.APIConnectionError:
+        _fail(RuntimeError("Couldn't reach the AI service. Check the connection and try again."))
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
 
 
 @app.command()

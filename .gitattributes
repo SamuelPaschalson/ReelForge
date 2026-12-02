@@ -1,0 +1,4 @@
+# Shell scripts run inside the Linux explainer sandbox: always LF.
+engine/vendor/video-explainer/scripts/py text eol=lf
+engine/vendor/video-explainer/scripts/*.sh text eol=lf
+engine/sandbox/Dockerfile text eol=lf
