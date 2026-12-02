@@ -170,7 +170,7 @@ def build_filtergraph(
         parts.append(f"color=c=black:s={W}x{H}:r=30:d={dur:.3f}[cv0]")
         canvas = "[cv0]"
         for i, p in enumerate(plan.panels):
-            parts.append(f"{labels[i]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,setsar=1[pn{i}]")
+            parts.append(f"{labels[i]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[pn{i}]")
             parts.append(f"{canvas}[pn{i}]overlay={p.dx}:{p.dy}:shortest=1[cv{i + 1}]")
             canvas = f"[cv{i + 1}]"
         # Thin divider lines where panels meet.
@@ -183,7 +183,7 @@ def build_filtergraph(
         parts.append(f"{canvas}{','.join(boxes) if boxes else 'null'}{split_label}")
         if need_crop:
             parts.append(
-                f"{labels[-1]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[trk]"
+                f"{labels[-1]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[trk]"
             )
             parts.append(f"[trk]{split_label}overlay=0:0:enable='{enable_expr(plan.split_ranges)}'[base]")
         else:
@@ -194,7 +194,7 @@ def build_filtergraph(
         n = 1 + sum(len(sg.panels) for sg in segs)
         labels = [f"[sm{i}]" for i in range(n)]
         parts.append(f"[0:v]split={n}{''.join(labels)}")
-        parts.append(f"{labels[0]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[smb]")
+        parts.append(f"{labels[0]}{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[smb]")
         cur, k = "[smb]", 1
         bg = BACKGROUND if plan.border == "gap" else "black"
         line = max(2, H // 400) // 2 * 2
@@ -202,7 +202,7 @@ def build_filtergraph(
             parts.append(f"color=c={bg}:s={W}x{H}:r=30:d={dur:.3f}[sc{si}x0]")
             canvas = f"[sc{si}x0]"
             for pi, p in enumerate(sg.panels):
-                parts.append(f"{labels[k]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,setsar=1[sp{si}x{pi}]")
+                parts.append(f"{labels[k]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[sp{si}x{pi}]")
                 k += 1
                 parts.append(f"{canvas}[sp{si}x{pi}]overlay={p.dx}:{p.dy}:shortest=1[sc{si}x{pi + 1}]")
                 canvas = f"[sc{si}x{pi + 1}]"
@@ -219,7 +219,7 @@ def build_filtergraph(
         if not plan.crop_keyframes:
             raise RuntimeError("EditPlan has no crop keyframes. Run reframe first.")
         parts.append(
-            f"[0:v]{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,setsar=1[base]"
+            f"[0:v]{crop_filter(plan.crop_keyframes)},scale={W}:{H}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[base]"
         )
 
     current = "[base]"

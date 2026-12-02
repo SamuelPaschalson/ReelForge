@@ -434,6 +434,12 @@ export default function Uploader({ onCreated, preset = null }) {
           <p className="mt-2 text-xs text-ink-400">
             {QUALITIES.find(([q]) => q === quality)?.[2]} Only use links you have the rights to.
           </p>
+          {Number(quality) < 1080 && ["smart", "split", "auto"].includes(reframe) && (
+            <p className="mt-2 flex items-start gap-1.5 rounded-xl bg-honey/10 px-3 py-2 text-xs text-ink-600">
+              <InfoIcon width="13" height="13" className="mt-0.5 shrink-0 text-[#b86e00]" />
+              Smart framing zooms into faces, so lower quality can look soft. Pick 1080p for the sharpest clips.
+            </p>
+          )}
         </div>
       )}
 
