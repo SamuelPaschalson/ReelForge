@@ -4,6 +4,7 @@ import { useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import { timeAgo } from "../components/ProjectTile.jsx";
 import { SpotlightArea, reducedMotion } from "../components/motion.jsx";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import {
   CheckIcon, CpuIcon, DownloadIcon, LockIcon, Spinner, StopIcon, TrashIcon, InfoIcon, RefreshIcon, PlayIcon, ArrowRight,
 } from "../components/Icons.jsx";
@@ -152,16 +153,17 @@ const BADGE = {
 
 function ExplainerCard({ ex, index, onChange, onRemove, onReuse, highlight }) {
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
   const ref = useRef(null);
   const [label, tone] = BADGE[ex.status] || BADGE.error;
   useEffect(() => { if (highlight) ref.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [highlight]);
-  const act = async (fn) => { setBusy(true); try { await fn(); } catch (e) { window.alert(e.message); } finally { setBusy(false); } };
+  const act = async (fn) => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const shape = ex.options?.aspect === "9:16" ? "aspect-[9/16] max-h-[70vh]" : ex.options?.aspect === "1:1" ? "aspect-square" : "aspect-video";
   return (
     <li ref={ref} style={{ animationDelay: `${Math.min(index, 6) * 60}ms` }}
-      className={`spotlight card animate-rise overflow-hidden transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lift ${highlight ? "ring-2 ring-clay/40" : ""}`}>
+      className={`spotlight card animate-rise transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lift ${highlight ? "ring-2 ring-clay/40" : ""}`}>
       {ex.hasVideo && (
-        <div className="grid place-items-center bg-night">
+        <div className="grid place-items-center overflow-hidden rounded-t-[inherit] bg-night">
           <video controls preload="metadata" playsInline src={`/api/explainers/${ex.id}/video`} className={`w-full cursor-pointer ${shape} object-contain`} />
         </div>
       )}
@@ -176,19 +178,29 @@ function ExplainerCard({ ex, index, onChange, onRemove, onReuse, highlight }) {
 
         {ex.status === "running" && <Progress ex={ex} />}
         {ex.status === "error" && <p className="mt-3 rounded-xl bg-magenta-100/60 px-3 py-2 text-sm text-magenta">{ex.error}</p>}
+        {err && <p role="alert" className="mt-3 animate-slide-in rounded-xl bg-magenta-100/60 px-3 py-2 text-sm text-magenta">{err}</p>}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {ex.hasVideo && <a href={`/api/explainers/${ex.id}/video?download=1`} className="btn-primary cursor-pointer px-4 py-2 text-sm"><DownloadIcon width="15" height="15" /> Download</a>}
           {ex.status === "running" ? (
-            <button type="button" disabled={busy || ex.message === "Stopping"} onClick={() => window.confirm("Stop making this explainer? Spending stops too.") && act(async () => onChange((await api.cancelExplainer(ex.id)).explainer))}
-              className="btn-ghost cursor-pointer px-4 py-2 text-sm disabled:cursor-not-allowed"><StopIcon width="14" height="14" /> {ex.message === "Stopping" ? "Stopping" : "Cancel"}</button>
+            <ConfirmAction align="left" title="Stop this explainer?" body="Work stops right away and nothing more is spent on your AI account."
+              confirmLabel="Stop it" cancelLabel="Keep going" busy={busy} disabled={ex.message === "Stopping"}
+              onConfirm={() => act(async () => onChange((await api.cancelExplainer(ex.id)).explainer))}
+              buttonClass="btn-ghost cursor-pointer px-4 py-2 text-sm disabled:cursor-not-allowed">
+              {!busy && <StopIcon width="14" height="14" />} {ex.message === "Stopping" ? "Stopping" : "Cancel"}
+            </ConfirmAction>
           ) : (
             <>
               <button type="button" disabled={busy} onClick={() => act(() => onReuse(ex))} className="btn-ghost cursor-pointer px-4 py-2 text-sm">
                 <RefreshIcon width="14" height="14" /> {ex.status === "done" ? "Make another like this" : "Try again"}
               </button>
-              <button type="button" disabled={busy} onClick={() => window.confirm("Delete this explainer?") && act(async () => { await api.deleteExplainer(ex.id); onRemove(ex.id); })}
-                className="ml-auto inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-ink-400 transition-colors hover:text-magenta"><TrashIcon width="13" height="13" />Delete</button>
+              <span className="ml-auto">
+                <ConfirmAction title="Delete this explainer?" body="The video is removed for good." confirmLabel="Delete" busy={busy}
+                  onConfirm={() => act(async () => { await api.deleteExplainer(ex.id); onRemove(ex.id); })}
+                  buttonClass="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-ink-400 transition-colors hover:text-magenta">
+                  {!busy && <TrashIcon width="13" height="13" />}Delete
+                </ConfirmAction>
+              </span>
             </>
           )}
         </div>

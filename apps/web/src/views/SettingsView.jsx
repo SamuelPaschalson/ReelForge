@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import { authApi, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
@@ -78,7 +79,7 @@ function AIKeysSection() {
     setDrafts({ anthropic: "", gemini: "" });
     setOpen({});
   }, "Saved. Your keys are encrypted.");
-  const remove = (p) => window.confirm(`Remove your saved ${p.name} key?`) && run(async () => {
+  const remove = (p) => run(async () => {
     setStatus(await authApi.saveAiKeys({ [p.field]: null }));
   }, "Key removed.");
 
@@ -151,7 +152,10 @@ function AIKeysSection() {
                     <span className="text-ink-400">{i.personal ? "· saved" : "· optional"}</span>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-bold">
-                    {i.personal && <button type="button" className="text-magenta hover:underline" onClick={() => remove(p)} disabled={action.busy}>Remove</button>}
+                    {i.personal && (
+                      <ConfirmAction title={`Remove your ${p.name} key?`} body="RinDrow's own key (if available) or your other key is used instead." confirmLabel="Remove"
+                        disabled={action.busy} onConfirm={() => remove(p)} buttonClass="text-magenta hover:underline">Remove</ConfirmAction>
+                    )}
                     <button type="button" className="text-clay-600 hover:underline" onClick={() => setOpen((o) => ({ ...o, [p.id]: !expanded }))} aria-expanded={expanded}>
                       {expanded ? "Hide" : i.personal ? "Replace key" : "Add key"}
                     </button>
@@ -257,14 +261,12 @@ export default function SettingsView() {
               <input type={user.hasPassword ? "password" : "email"} className="input py-3" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </div>
             <div>
-              <button
-                className="inline-flex items-center gap-2 rounded-full bg-magenta px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
-                disabled={del.busy || !confirm}
-                onClick={() => window.confirm("Delete your RinDrow account and everything in it?") &&
-                  runDel(async () => { await authApi.deleteAccount(user.hasPassword ? { password: confirm } : { email: confirm }); navigate("/"); }, "Deleted")}
-              >
-                {del.busy && <Spinner width="16" height="16" />} Delete my account
-              </button>
+              <ConfirmAction align="left" title="Delete your account for good?" body="Your projects, clips, brand kits and connected channels are deleted. This can't be undone."
+                confirmLabel="Delete everything" cancelLabel="Keep my account" busy={del.busy} disabled={!confirm}
+                onConfirm={() => runDel(async () => { await authApi.deleteAccount(user.hasPassword ? { password: confirm } : { email: confirm }); navigate("/"); }, "Deleted")}
+                buttonClass="inline-flex items-center gap-2 rounded-full bg-magenta px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#e8206a] disabled:opacity-50">
+                Delete my account
+              </ConfirmAction>
             </div>
             <Feedback state={del} />
           </div>

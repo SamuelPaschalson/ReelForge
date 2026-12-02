@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ConfirmAction from "../components/ConfirmAction.jsx";
 import { authApi, refreshWorkspace, useAuth } from "../auth.js";
 import { Avatar, ROLE_LABEL } from "../components/UserMenu.jsx";
 import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
@@ -215,10 +216,11 @@ function UserRow({ u, me, onChange }) {
       <td className="px-3 text-xs text-ink-500">{timeAgo(u.createdAt)}<br />{u.lastLoginAt ? `seen ${timeAgo(u.lastLoginAt)}` : "never logged in"}</td>
       <td className="py-3 pl-3 pr-5 text-right">
         {u.status === "active" ? (
-          <button disabled={busy || self} onClick={() => window.confirm(`Suspend ${u.email}? They'll be signed out immediately.`) && patch({ status: "suspended" })}
-            className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-600 transition hover:border-magenta/40 hover:text-magenta disabled:opacity-40">
+          <ConfirmAction title={`Suspend ${u.name}?`} body="They'll be signed out immediately and can't sign in until you reactivate them." confirmLabel="Suspend"
+            disabled={busy || self} onConfirm={() => patch({ status: "suspended" })}
+            buttonClass="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-600 transition hover:border-magenta/40 hover:text-magenta disabled:opacity-40">
             Suspend
-          </button>
+          </ConfirmAction>
         ) : (
           <button disabled={busy} onClick={() => patch({ status: "active" })}
             className="rounded-full bg-pine px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110">
@@ -404,10 +406,13 @@ function PlatformCard({ group, settings, redirectUrl, onSaved }) {
           <button className="btn-primary px-5 py-2.5 text-sm" disabled={busy || !dirty}>{busy && <Spinner width="16" height="16" />} Save</button>
           <a href={group.console} target="_blank" rel="noreferrer" className="btn-ghost">{group.consoleLabel || "Open console"} <ExternalIcon width="14" height="14" /></a>
           {fields.some((f) => f.source === "saved") && (
-            <button type="button" className="ml-auto text-xs font-semibold text-ink-400 hover:text-magenta" disabled={busy}
-              onClick={() => window.confirm(`Remove the saved ${group.title} keys?`) && save(Object.fromEntries(fields.map((f) => [f.name, ""])))}>
-              Remove keys
-            </button>
+            <span className="ml-auto">
+              <ConfirmAction title={`Remove the ${group.title} keys?`} body="Features that rely on them stop working until you add keys again." confirmLabel="Remove"
+                disabled={busy} onConfirm={() => save(Object.fromEntries(fields.map((f) => [f.name, ""])))}
+                buttonClass="text-xs font-semibold text-ink-400 hover:text-magenta">
+                Remove keys
+              </ConfirmAction>
+            </span>
           )}
         </div>
         {msg && <p className={`text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
