@@ -89,6 +89,7 @@ export const api = {
   explainers: () => call("/api/explainers"),
   explainer: (id) => call(`/api/explainers/${id}`),
   createExplainer: (body) => call("/api/explainers", { method: "POST", body }),
+  explainerTopic: (id) => call(`/api/explainers/${id}/topic`),
   cancelExplainer: (id) => call(`/api/explainers/${id}/cancel`, { method: "POST" }),
   deleteExplainer: (id) => call(`/api/explainers/${id}`, { method: "DELETE" }),
   accounts: () => call("/api/accounts"),

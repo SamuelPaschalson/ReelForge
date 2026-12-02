@@ -156,7 +156,7 @@ def _summarize(ev) -> str | None:
     t = getattr(ev, "type", "")
     if t == "agent.message":
         text = " ".join(getattr(b, "text", "") for b in (ev.content or []) if getattr(b, "type", "") == "text").strip()
-        return text[:200] if text else None
+        return f"note: {' '.join(text.split())[:160]}" if text else None
     if t == "agent.tool_use":
         name = getattr(ev, "name", "tool")
         inp = getattr(ev, "input", {}) or {}

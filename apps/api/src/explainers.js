@@ -57,7 +57,8 @@ function patchMeta(id, patch) {
 export const view = (m) => m && ({
   id: m.id, title: m.title, status: m.status, message: m.message || "", error: m.error || null,
   options: m.options, createdAt: m.createdAt, finishedAt: m.finishedAt || null,
-  steps: (m.steps || []).slice(-12), hasVideo: m.status === "done",
+  steps: (m.steps || []).slice(-12).map((s) => s.text), note: m.status === "running" ? (m.note || "") : "",
+  hasVideo: m.status === "done",
 });
 
 function listAll() {
@@ -65,6 +66,12 @@ function listAll() {
   return fs.readdirSync(EXPLAINER_DIR).filter((d) => ID_RE.test(d)).map(readMeta).filter(Boolean);
 }
 export const listFor = (userId) => listAll().filter((m) => m.ownerId === userId).sort((a, b) => b.createdAt - a.createdAt);
+
+// The owner's own material, for "Try again" and "Make another like this".
+export function topicFor(user, id) {
+  getFor(user, id);
+  try { return fs.readFileSync(path.join(dirOf(id), "topic.txt"), "utf8"); } catch { return ""; }
+}
 
 export function getFor(user, id) {
   const m = readMeta(id);
@@ -149,6 +156,7 @@ function start(meta, key) {
       const m = line.match(/^PROGRESS explainer: (.{1,240})/);
       if (!m) continue;
       if (m[1].startsWith("session ")) { patchMeta(meta.id, { sessionId: m[1].slice(8, 80) }); continue; }
+      if (m[1].startsWith("note: ")) { patchMeta(meta.id, { note: m[1].slice(6, 170) }); continue; }
       const cur = readMeta(meta.id);
       if (cur) patchMeta(meta.id, { message: m[1], steps: [...(cur.steps || []), { t: Date.now(), text: m[1] }].slice(-40) });
     }
