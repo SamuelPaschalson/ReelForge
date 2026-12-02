@@ -27,6 +27,7 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
+import { ExplainerError, canUse as canUseExplainers, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
@@ -617,6 +618,7 @@ app.get("/api/workspace", wrap(async (req, res) => {
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     freeWatermark: freeWatermarkForced(),
+    explainers: process.env.DESKTOP_MODE !== "1" && canUseExplainers(req.user),
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
   });
@@ -1008,6 +1010,37 @@ app.get("/api/downloads/windows", (req, res) => {
   }
   if (!file || !fs.existsSync(file)) return res.status(404).json({ error: "The Windows installer isn't available yet." });
   res.download(file, "RinDrow-Setup.exe");
+});
+
+// ---------------------------------------------------------------- explainers (pilot)
+// Topic -> animated explainer on Claude Managed Agents, billed to the user's own key.
+const explainerCreateLimit = new Limiter(10, 60 * 60_000);
+const explainerGate = (req, _res, next) => {
+  if (process.env.DESKTOP_MODE === "1" || !canUseExplainers(req.user)) return next(new ExplainerError(404, "Not found."));
+  next();
+};
+app.get("/api/explainers", requireUser, explainerGate, (req, res) => {
+  res.set("Cache-Control", "no-store").json({ explainers: listExplainers(req.user.id).map(explainerView) });
+});
+app.post("/api/explainers", requireUser, explainerGate, wrap(async (req, res) => {
+  explainerCreateLimit.hit(req.user.id);
+  res.status(201).json({ explainer: explainerView(await createExplainer(req.user, req.body || {})) });
+}));
+app.get("/api/explainers/:id", requireUser, explainerGate, (req, res) => {
+  res.set("Cache-Control", "no-store").json({ explainer: explainerView(getExplainer(req.user, req.params.id)) });
+});
+app.post("/api/explainers/:id/cancel", requireUser, explainerGate, (req, res) => {
+  res.json({ explainer: explainerView(cancelExplainer(req.user, req.params.id)) });
+});
+app.delete("/api/explainers/:id", requireUser, explainerGate, (req, res) => {
+  deleteExplainer(req.user, req.params.id);
+  res.json({ ok: true });
+});
+app.get("/api/explainers/:id/video", requireUser, explainerGate, (req, res) => {
+  const { file, title } = explainerVideo(req.user, req.params.id);
+  res.set("Cache-Control", "private, no-store");
+  if (req.query.download === "1") return res.download(file, `${title.replace(/[^\w\- ]+/g, "").trim().slice(0, 60) || "explainer"}.mp4`);
+  res.sendFile(file);
 });
 
 // ---------------------------------------------------------------- clip editor
@@ -1646,6 +1679,7 @@ if (dbEnabled()) {
   setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
 }
 
+try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
   console.log(`RinDrow API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);

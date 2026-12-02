@@ -340,6 +340,57 @@ def _summary(manifest, render: bool) -> None:
 
 
 @app.command()
+def explainer(
+    out_dir: Path = typer.Option(..., "--out-dir", help="Folder for the finished explainer.mp4"),
+    topic_file: Path = typer.Option(..., "--topic-file", help="UTF-8 text file with the material"),
+    cache: Path = typer.Option(..., "--cache", help="JSON file caching per-key setup IDs (no secrets)"),
+    aspect: str = typer.Option("9:16", "--aspect"),
+    style: str = typer.Option("default", "--style"),
+    audience: str = typer.Option("general", "--audience"),
+    budget: float = typer.Option(3.0, "--budget", help="Hard spending cap in USD on the user's key"),
+    max_minutes: float = typer.Option(40.0, "--max-minutes"),
+):
+    """Make an animated explainer on Claude Managed Agents with ANTHROPIC_API_KEY."""
+    import os
+    import anthropic
+    from . import explainer as ex
+    try:
+
+        if aspect not in {"9:16", "16:9", "1:1"} or style not in {"default", "paper", "blueprint"} \
+                or audience not in {"general", "eli5", "technical"}:
+            raise ValueError("Unsupported explainer option.")
+        if not 0.5 <= budget <= 25 or not 5 <= max_minutes <= 90:
+            raise ValueError("Budget or time limit out of range.")
+        key = os.environ.get("ANTHROPIC_API_KEY") or ""
+        if not key:
+            raise RuntimeError("Add your Anthropic API key in Account settings to make explainers.")
+        topic = topic_file.read_text("utf-8")[:12000]
+        if len(topic.strip()) < 3:
+            raise ValueError("Tell us what the explainer should be about.")
+        # The key lives only in this client; it is never put into the sandbox or logged.
+        client = anthropic.Anthropic(api_key=key, max_retries=4, timeout=120)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        progress = lambda m: _echo(f"PROGRESS explainer: {m}")  # noqa: E731
+        entry = ex.ensure_setup(client, cache, ex.key_fingerprint(key), progress)
+        del key
+        progress("Writing the script and building scenes")
+        raw = ex.run_session(client, entry, ex.build_request(topic, aspect, style, audience),
+                             out_dir, progress, budget, max_minutes,
+                             cancel_file=out_dir / "cancel")
+        progress("Finishing the video")
+        ex.sanitize_video(raw, out_dir / "explainer.mp4", aspect)
+        _echo("DONE explainer.mp4")
+    except anthropic.AuthenticationError:
+        _fail(RuntimeError("Your Anthropic API key was rejected. Check it in Account settings."))
+    except anthropic.PermissionDeniedError:
+        _fail(RuntimeError("Your Anthropic account can't use Managed Agents yet. Check access in the Claude Console."))
+    except anthropic.RateLimitError:
+        _fail(RuntimeError("Your Anthropic account hit a rate limit. Try again in a few minutes."))
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+
+
+@app.command()
 def probe(input: str = typer.Argument(..., help="Local media file")):
     """Print media metadata (ffprobe) for a local file."""
     from .media import probe as probe_media

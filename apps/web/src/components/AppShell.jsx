@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Logo from "./Logo.jsx";
 import { Avatar, ROLE_LABEL } from "./UserMenu.jsx";
 import {
+  PlayIcon,
   PlusIcon, FilmIcon, ShareIcon, LinkIcon, LayersIcon, GaugeIcon, BoltIcon, UserIcon, ArrowUpIcon,
 } from "./Icons.jsx";
 import { logout, useAuth } from "../auth.js";
@@ -26,6 +27,7 @@ const TITLES = {
   "/accounts": "Channels",
   "/brand": "Brand kit",
   "/analytics": "Analytics",
+  "/explainers": "Explainers",
   "/billing": "Plan & billing",
   "/settings": "Account settings",
 };
@@ -133,6 +135,7 @@ function SidebarBody({ path, user, isAdmin, workspace, onNavigate, compact = fal
         {NAV.map(([label, to, Icon]) => (
           <NavLink key={to} to={to} label={label} Icon={Icon} active={isActive(to)} onClick={onNavigate} compact={compact} />
         ))}
+        {workspace?.explainers && <NavLink to="/explainers" label="Explainers" Icon={PlayIcon} active={isActive("/explainers")} onClick={onNavigate} compact={compact} />}
       </nav>
 
       <div className="my-3 h-px bg-line" />

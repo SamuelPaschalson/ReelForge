@@ -22,6 +22,8 @@ export const SETTING_DEFS = {
   // YouTube blocks many server IPs ("Sign in to confirm you're not a bot").
   YTDLP_COOKIES:         { group: "ytdl", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLength: 40000, placeholder: "Paste the whole cookies.txt file" },
   YTDLP_PROXY:           { group: "ytdl", label: "Proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
+  // Explainer videos pilot: "admins" (default) or "everyone".
+  EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
@@ -86,6 +88,9 @@ export async function updateSettings(patch, userId) {
     if (value.length > (SETTING_DEFS[name].maxLength || 4000)) throw new Error(`${SETTING_DEFS[name].label} is too long`);
     if (name === "YTDLP_COOKIES" && value && !/youtube\.com\t/i.test(value)) {
       throw new Error("That doesn't look like a cookies.txt with YouTube cookies. Export it in Netscape format while signed in to youtube.com.");
+    }
+    if (name === "EXPLAINER_ACCESS" && value && !["admins", "everyone"].includes(value.toLowerCase())) {
+      throw new Error("Type admins or everyone.");
     }
     if (name === "YTDLP_PROXY" && value && !/^(https?|socks5h?):\/\/\S+$/i.test(value)) {
       throw new Error("Proxy must look like http://user:pass@host:port or socks5://host:port.");
