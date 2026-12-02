@@ -48,7 +48,10 @@ export function providersView() {
 }
 
 export function redirectUri(provider) {
-  return `${config.publicBaseUrl}/api/auth/${provider}/callback`;
+  // Use the web base (the domain users browse) so every OAuth redirect lives on
+  // one domain — consistent with Google sign-in, matches the Vercel /api proxy,
+  // and keeps callback cookies on the same host as the app session.
+  return `${config.webBaseUrl}/api/auth/${provider}/callback`;
 }
 
 // --- platform rules, checked before any bytes move -----------------------------
