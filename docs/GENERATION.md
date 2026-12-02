@@ -87,6 +87,22 @@ Topic, notes or an article becomes a 45 to 75 second animated explainer (motion 
 - The Anthropic account needs Managed Agents (beta) access.
 - Measure on the first runs: list cost per video, minutes per video, QA pass rate.
 
+## 4b. Open-source building blocks (reviewed 2026-12-02)
+
+Licences checked on GitHub. Re-check before shipping, and keep each project's licence notice.
+
+| Repo | Licence | Use in RinDrow |
+|---|---|---|
+| [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) | Apache-2.0 | **Our standard renderer for generated videos**: HTML, CSS and seekable animation to deterministic MP4. CLI, cloud or Lambda rendering, catalog blocks (captions, charts, maps), skills for faceless series styles and remakes. Needs Node.js 22.19+ and headless Chrome, so run renders on separate workers. Already used by the explainer skill. |
+| [nexu-io/openmotion](https://github.com/nexu-io/openmotion) | Apache-2.0 | Built on HyperFrames: reference video to editable branded motion graphics, 300+ Motion.md guides. Cherry-pick guides and brand-kit ideas; do not embed the whole studio (918 MB). |
+| [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video) | Apache-2.0 | Shot-by-shot video breakdown (VIDEO.md) and remake plans. Basis for a "remake this style" feature. Copy structure and style only, never the source's footage, words or likeness. Better with a video-capable model (Gemini works). |
+| [Vincentwei1021/video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) | Apache-2.0 code, **built on Remotion** | Ideas only (124 shot recipes, beat sync). Remotion needs a paid company licence beyond small teams; rebuild any recipe we want on HyperFrames. |
+| [hypit-ai/hypit](https://github.com/hypit-ai/hypit) | **Modified Apache** | **Do not use.** Its licence forbids multi-tenant SaaS use and commercial redistribution without a paid licence from Hypit.AI. Face-swapping viral videos also carries consent and copyright risk. |
+| [yihui-dev/awesome-opus5-5-videos](https://github.com/yihui-dev/awesome-opus5-5-videos) | MIT | Prompt collection: inspiration and test prompts for our formats. No code. |
+| [petergyang/video-explainer](https://github.com/petergyang/video-explainer) | MIT | Vendored in `engine/vendor/video-explainer` for the explainer pilot (section 4). |
+
+**Effect on the plan:** everyday formats (story, faceless, kinetic-caption videos) use **AI-written scene plans that fill ready-made HyperFrames scene templates** (title cards, kinetic captions, image pan and zoom, charts, lower thirds), not an agent per video. That keeps them fast, cheap, consistent and brand-kit aware. Agent-made videos (explainer pilot) stay as the premium option. rea-video enables "remake this style"; OpenMotion's guides inform brand-kit motion.
+
 ## 5. Next build: story videos (fixed pipeline)
 
 The everyday faceless format. Target: a finished 30 to 90 second vertical video in a few minutes at a predictable cost.
@@ -97,7 +113,7 @@ The everyday faceless format. Target: a finished 30 to 90 second vertical video 
 3. **Word timings:** run our Whisper transcription on the generated audio to get exact word times (reuses the caption pipeline, no new aligner).
 4. **Visuals:** one image per scene from an image model (start with Google's image model via the Gemini key). Consistent style through a shared style prompt per video. Slow pan and zoom (`zoompan`) so stills feel alive.
 5. **Sound:** background music by mood, sound effects on keywords (existing bank).
-6. **Assemble:** scenes, captions (existing styles), hook title, music ducking under voice, render via `render.py`.
+6. **Assemble:** fill HyperFrames scene templates (section 4b) with the plan, images, captions (word times from step 3), hook title and brand kit, render to MP4, then mix music ducked under the voice with FFmpeg. Fallback: our own `render.py` for a simple version.
 7. **Result:** lands as a normal project with one clip, so the clip editor, downloads and publishing work unchanged.
 
 **API and UI:** a "Create" entry (next to New project) with format cards: Story video, Explainer (pilot), later more. Story form: topic or script, voice, language, visual style, length, captions style, brand kit.
