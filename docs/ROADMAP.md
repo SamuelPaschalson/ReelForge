@@ -14,6 +14,7 @@ _Last updated 2026-11-24._
 | M6 | Creator workflow (see "Next") | ⏳ next |
 | **M6a** | **Multi-user SaaS foundation**: accounts (email + Google), roles, plans, admin portal, platform keys in DB, per-user isolation | ✅ done (0.3.0) |
 | M7 | Billing (Stripe), teams/workspaces, email verification + password reset, desktop app, cloud workers | 🔭 next |
+| **M8** | **Video generation + autopilot**: explainer pilot (built), story videos, autopilot series, spending safety. Full plan: [GENERATION.md](GENERATION.md) | ⏳ in progress |
 
 ## M4: what the audit found and what was fixed
 
