@@ -18,6 +18,7 @@ import { friendly, overallPct, parseLine } from "./progress.js";
 import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
 import { chargeForProject } from "./credits.js";
+import { getSetting } from "./settings.js";
 import { engineAiEnv, userAiConfig } from "./user-ai.js";
 
 const STDERR_CAP = 64 * 1024;
@@ -294,6 +295,10 @@ class JobRunner {
         // guest trial: shorter source videos
         ...(project.options?.guestLimits ? { REELFORGE_MAX_SOURCE_S: String(60 * Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30)) } : {}),
         ...engineAiEnv(ai),
+        // YouTube link downloads past the bot block (admin → Platforms & keys).
+        ...(getSetting("YTDLP_COOKIES") ? { REELFORGE_YTDLP_COOKIES: getSetting("YTDLP_COOKIES") } : {}),
+        ...(getSetting("YTDLP_PROXY") ? { REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") } : {}),
+        ...(getSetting("YTDLP_PLAYER_CLIENT") ? { REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") } : {}),
       },
       detached: process.platform !== "win32",
       windowsHide: true,

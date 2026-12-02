@@ -434,6 +434,76 @@ function FreeWatermarkCard() {
   );
 }
 
+function YouTubeDownloadsCard({ settings, onSaved }) {
+  const cookieSet = settings.find((s) => s.name === "YTDLP_COOKIES");
+  const proxySet = settings.find((s) => s.name === "YTDLP_PROXY");
+  const clientCur = settings.find((s) => s.name === "YTDLP_PLAYER_CLIENT");
+  const [cookies, setCookies] = useState("");
+  const [proxy, setProxy] = useState("");
+  const [client, setClient] = useState(clientCur?.value || "default,android,web_safari,tv");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function save(patch, after) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { settings: s } = await authApi.admin.saveSettings(patch);
+      onSaved(s);
+      setMsg({ ok: true, text: "Saved" });
+      after?.();
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 4000);
+    }
+  }
+  const saveCookies = () => {
+    if (cookies && !/youtube\.com/i.test(cookies)) { setMsg({ ok: false, text: "That paste has no youtube.com lines — export cookies for youtube.com." }); return; }
+    save({ YTDLP_COOKIES: cookies }, () => setCookies(""));
+  };
+  return (
+    <div className="card mb-5 p-5">
+      <h3 className="font-display text-lg font-bold">YouTube link downloads</h3>
+      <p className="mt-1 text-sm text-ink-500">
+        YouTube blocks server IPs (“confirm you’re not a bot”). Paste a <b>cookies.txt</b> from a signed-in Google account (use a spare one) so RinDrow can download YouTube links. Stored encrypted; handed to the downloader in memory only.
+      </p>
+      <details className="mt-2 text-xs text-ink-500">
+        <summary className="cursor-pointer font-semibold text-ink-600">How to export cookies.txt</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-4">
+          <li>Install “Get cookies.txt LOCALLY” (Chrome/Edge) or “cookies.txt” (Firefox).</li>
+          <li>In an incognito window, sign in to youtube.com with a spare account, then open youtube.com/robots.txt (stops the cookies refreshing).</li>
+          <li>Click the extension → Export for <b>youtube.com only</b>. Copy the file’s contents and paste below. Close the window <b>without signing out</b>.</li>
+        </ol>
+      </details>
+      <label className="label mt-3">Cookies {cookieSet?.set && <span className="text-pine">· saved {cookieSet.masked}</span>}</label>
+      <textarea className="input min-h-[120px] font-mono text-xs" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com  TRUE  /  ..." value={cookies} onChange={(e) => setCookies(e.target.value)} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button className="btn-primary px-4 py-2 text-sm" disabled={busy || !cookies} onClick={saveCookies}>Save cookies</button>
+        {cookieSet?.set && <button className="btn-ghost px-3 py-2 text-xs" disabled={busy} onClick={() => save({ YTDLP_COOKIES: "" })}>Remove</button>}
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="label">Residential proxy (optional) {proxySet?.set && <span className="text-pine">· set</span>}</label>
+          <div className="flex gap-2">
+            <input className="input" placeholder="http://user:pass@host:port" value={proxy} onChange={(e) => setProxy(e.target.value)} />
+            <button className="btn-ghost shrink-0 px-3 py-2 text-xs" disabled={busy || !proxy} onClick={() => save({ YTDLP_PROXY: proxy }, () => setProxy(""))}>Save</button>
+          </div>
+        </div>
+        <div>
+          <label className="label">Player client (optional)</label>
+          <div className="flex gap-2">
+            <input className="input" placeholder="default,android,web_safari,tv" value={client} onChange={(e) => setClient(e.target.value)} />
+            <button className="btn-ghost shrink-0 px-3 py-2 text-xs" disabled={busy} onClick={() => save({ YTDLP_PLAYER_CLIENT: client })}>Save</button>
+          </div>
+        </div>
+      </div>
+      {msg && <p className={`mt-2 text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
+      <p className="mt-3 text-xs text-ink-400">Also run <code className="rounded bg-cream-100 px-1">pip install -U yt-dlp</code> on the server and restart, so the extractor is current.</p>
+    </div>
+  );
+}
+
 function Platforms() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -445,6 +515,7 @@ function Platforms() {
   return (
     <div>
       <SignupDefaultCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
+      <YouTubeDownloadsCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <FreeWatermarkCard />
       <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">
         <LockIcon width="18" height="18" className="mt-0.5 shrink-0 text-clay" />

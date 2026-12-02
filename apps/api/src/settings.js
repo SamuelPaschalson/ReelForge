@@ -20,6 +20,11 @@ export const SETTING_DEFS = {
   ANTHROPIC_API_KEY:     { group: "ai", label: "Anthropic API key", secret: true },
   GEMINI_API_KEY:        { group: "gemini", label: "Gemini API key", secret: true },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
+  // YouTube link downloads: get past the "confirm you're not a bot" block on
+  // server IPs. Cookies are a full cookies.txt paste (large, multiline).
+  YTDLP_COOKIES:         { group: "ytdlp", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLen: 40000 },
+  YTDLP_PROXY:           { group: "ytdlp", label: "Residential proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
+  YTDLP_PLAYER_CLIENT:   { group: "ytdlp", label: "Player client override (optional)", secret: false, placeholder: "default,android,web_safari,tv" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
   STRIPE_SECRET_KEY:     { group: "stripe", label: "Secret key", secret: true, placeholder: "sk_live_..." },
@@ -78,9 +83,15 @@ export function settingsView() {
 export async function updateSettings(patch, userId) {
   const now = Date.now();
   for (const [name, raw] of Object.entries(patch || {})) {
-    if (!SETTING_DEFS[name]) throw new Error(`Unknown setting ${name}`);
+    const def = SETTING_DEFS[name];
+    if (!def) throw new Error(`Unknown setting ${name}`);
     const value = String(raw ?? "").trim();
-    if (value.length > 4000) throw new Error(`${name} is too long`);
+    if (value.length > (def.maxLen || 4000)) throw new Error(`${name} is too long`);
+    // A cookies.txt must actually carry youtube.com cookies, or the download
+    // will still be blocked — reject an empty/wrong paste early.
+    if (name === "YTDLP_COOKIES" && value && !/youtube\.com/i.test(value)) {
+      throw new Error("That cookies.txt has no youtube.com lines. Export cookies for youtube.com (see the steps) and paste again.");
+    }
     if (!value) {
       await q(`DELETE FROM settings WHERE name = ?`, [name]);
       cache.delete(name);

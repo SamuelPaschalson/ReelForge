@@ -69,6 +69,11 @@ class Config:
     max_source_s: float = 4 * 3600.0      # refuse sources longer than this
     max_download_mb: int = 4096
     max_download_height: int = 1080       # no point fetching 4K for 1080p output
+    # YouTube blocks datacenter/VPS IPs ("Sign in to confirm you're not a bot").
+    # Cookies from a logged-in account + an optional residential proxy get past it.
+    ytdlp_cookies: str | None = None      # Netscape cookies.txt content (in memory)
+    ytdlp_proxy: str | None = None        # e.g. http://user:pass@host:port
+    ytdlp_player_client: str | None = None  # override yt-dlp youtube player_client
 
     # --- clip selection ---
     min_clip_s: float = 15.0
@@ -138,6 +143,9 @@ class Config:
             whisper_compute_type=os.environ.get("REELFORGE_WHISPER_COMPUTE", "int8"),
             language=os.environ.get("REELFORGE_LANGUAGE") or None,
             face_model=os.environ.get("REELFORGE_FACE_MODEL", "auto"),
+            ytdlp_cookies=os.environ.get("REELFORGE_YTDLP_COOKIES") or None,
+            ytdlp_proxy=os.environ.get("REELFORGE_YTDLP_PROXY") or None,
+            ytdlp_player_client=os.environ.get("REELFORGE_YTDLP_PLAYER_CLIENT") or None,
             max_source_s=_env_float("REELFORGE_MAX_SOURCE_S", 4 * 3600.0),
             max_download_mb=_env_int("REELFORGE_MAX_DOWNLOAD_MB", 4096),
             max_download_height=_env_int("REELFORGE_MAX_DOWNLOAD_HEIGHT", 1080),
