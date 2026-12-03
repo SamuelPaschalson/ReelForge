@@ -22,6 +22,7 @@ export const SETTING_DEFS = {
   // YouTube blocks many server IPs ("Sign in to confirm you're not a bot").
   YTDLP_COOKIES:         { group: "ytdlp", label: "YouTube cookies (cookies.txt)", secret: true, multiline: true, maxLength: 40000, placeholder: "Paste the whole cookies.txt file" },
   YTDLP_PROXY:           { group: "ytdlp", label: "Residential proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
+  YTDLP_POT_URL:         { group: "ytdlp", label: "Proof-of-origin token helper URL (optional)", secret: false, placeholder: "http://127.0.0.1:4416" },
   YTDLP_PLAYER_CLIENT:   { group: "ytdlp", label: "Player client override (optional)", secret: false, placeholder: "default,android,web_safari,tv" },
   // Explainer videos pilot: "admins" (default) or "everyone".
   EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },
@@ -115,6 +116,7 @@ export async function updateSettings(patch, userId) {
     if (name === "YTDLP_PLAYER_CLIENT" && value && !/^[a-z_]+(,[a-z_]+)*$/i.test(value.replace(/\s+/g, ""))) {
       throw new Error("Use client names separated by commas, like default,android,web_safari,tv.");
     }
+    if (name === "YTDLP_POT_URL" && value && !/^https?:\/\/\S+$/i.test(value)) throw new Error("Use the helper's address, like http://127.0.0.1:4416.");
     if (name === "YTDLP_PROXY" && value && !/^(https?|socks5h?):\/\/\S+$/i.test(value)) {
       throw new Error("Proxy must look like http://user:pass@host:port or socks5://host:port.");
     }

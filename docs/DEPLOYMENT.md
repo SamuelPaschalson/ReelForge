@@ -298,3 +298,22 @@ Install the release build on a clean Windows machine, then try to cheat:
 - First-party page views and UI clicks are stored in MySQL `product_events`; the table is created on API startup and raw events are removed after 400 days. Events do not store visitor IP addresses or clicked text. A random first-party browser ID is used until the visitor chooses **Essential only** in Cookie settings.
 - Admin → **Analytics** reports visits, unique browsers, clicks, Windows download-button clicks, account activity, project completion, publishing activity, popular pages/actions and campaign sources, with 7-day through 12-month ranges.
 - Installer clicks are recorded only after a Windows release URL is configured. They measure link starts, not a completed download or installation.
+
+## YouTube link downloads (server)
+
+YouTube blocks many server IP addresses ("Sign in to confirm you're not a bot"). Big downloader sites get around this mainly by doing the download on the user's own device (browser extension or desktop app, using the user's home connection), plus rotating residential proxies and several extraction methods. RinDrow does the same, legitimately:
+
+1. **Desktop app:** downloads run on the user's own PC and connection, so the server block doesn't apply. Point heavy YouTube users there.
+2. **Automatic fallback chain** (engine, `stages/ingest.py` `download_strategies`): the configured YouTube player clients, then other clients (`tv,web_safari`, then `mweb,ios`), then the same through the proxy if one is set. The first method that reads the link is also used for the download. Non-blocking errors (deleted or private videos) fail straight away.
+3. **Admin > Platforms & keys > YouTube link downloads:**
+   - **Cookies (cookies.txt)** from a spare Google account (kept encrypted, passed to the downloader in memory only).
+   - **Residential proxy** (paid service), tried only after direct methods fail.
+   - **Player client** override (optional).
+   - **Proof-of-origin token helper** URL (optional, recommended).
+4. **Proof-of-origin token helper (bgutil):** the downloader's officially recommended fix for the bot check on servers. On the server:
+   - `pip install -U bgutil-ytdlp-pot-provider` in the engine's Python (the yt-dlp plugin).
+   - Run the helper service, for example with Docker: `docker run --name bgutil-provider -d -p 127.0.0.1:4416:4416 --init brainicism/bgutil-ytdlp-pot-provider` (check the project's README for the current command).
+   - Put `http://127.0.0.1:4416` in the Admin field. Bind it to localhost only.
+5. **Keep the downloader current:** `pip install -U yt-dlp` regularly (YouTube changes often).
+
+Only download videos you have the rights to use; the upload screen says so. Uploading the file always works and gives the best quality.

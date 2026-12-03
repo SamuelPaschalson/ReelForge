@@ -117,16 +117,26 @@ def _ingest_url(url: str, project_dir: Path, cfg: Config, progress: ProgressFn |
     # Server IPs get YouTube's "confirm you're not a bot" check. An admin can
     # add a proxy and/or a cookies.txt (Admin > Platforms); cookies are handed
     # over in memory only, never written to disk.
-    proxy = (os.environ.get("REELFORGE_YTDLP_PROXY") or "").strip()
-    if proxy:
-        opts["proxy"] = proxy
-    # Optional YouTube player-client override (Admin), e.g. "default,android,web_safari,tv".
-    clients = [c.strip() for c in (os.environ.get("REELFORGE_YTDLP_PLAYER_CLIENT") or "").split(",") if c.strip()]
-    if clients:
-        opts["extractor_args"] = {"youtube": {"player_client": clients}}
     cookies = os.environ.get("REELFORGE_YTDLP_COOKIES") or ""
-    with yt_dlp.YoutubeDL(_with_cookies(opts, cookies)) as ydl:
-        info = ydl.extract_info(url, download=False)
+    # Try several ways in turn (like the big downloader sites): the configured
+    # player clients, then other YouTube clients, then the proxy. The first one
+    # that reads the link is also used for the download.
+    info = None
+    last_exc: Exception | None = None
+    for attempt_opts in download_strategies(opts):
+        try:
+            with yt_dlp.YoutubeDL(_with_cookies(attempt_opts, cookies)) as ydl:
+                info = ydl.extract_info(url, download=False)
+            opts = attempt_opts
+            break
+        except yt_dlp.utils.DownloadError as exc:
+            last_exc = exc
+            if not _is_blocked(str(exc)):
+                raise
+            if progress:
+                progress("downloading: the site blocked one method, trying another")
+    if info is None and last_exc is not None:
+        raise last_exc
     if info is None:
         raise RuntimeError("Could not read that link.")
     if info.get("_type") == "playlist":
@@ -195,6 +205,51 @@ def _is_network_drop(msg: str) -> bool:
 def _backoff(n: int) -> float:
     """Pause before retry n: 2, 4, 8 ... up to 30 seconds."""
     return float(min(30, 2 ** max(1, n)))
+
+
+# The site refused this way of asking (bot check, 403, sign-in): another may work.
+_BLOCKED = re.compile(r"confirm you.?re not a bot|Sign in to confirm|HTTP Error 403|Forbidden|"
+                      r"Requested format is not available|player response|PO Token|po_token", re.I)
+
+
+def _is_blocked(msg: str) -> bool:
+    return bool(_BLOCKED.search(msg))
+
+
+def download_strategies(base: dict) -> list[dict]:
+    """Ways to read a link, cheapest first.
+
+    1. As configured (player-client override, proof-of-origin token helper).
+    2. Other YouTube player clients (different clients get different checks).
+    3. The same through the residential proxy, if one is set (costs money, so last).
+    """
+    env = os.environ.get
+    configured = [c.strip() for c in (env("REELFORGE_YTDLP_PLAYER_CLIENT") or "").split(",") if c.strip()]
+    pot = (env("REELFORGE_YTDLP_POT_URL") or "").strip()
+    proxy = (env("REELFORGE_YTDLP_PROXY") or "").strip()
+
+    def with_clients(clients: list[str] | None) -> dict:
+        args: dict = {}
+        if clients:
+            args["youtube"] = {"player_client": clients}
+        if pot:  # bgutil proof-of-origin token helper (yt-dlp plugin)
+            args["youtubepot-bgutilhttp"] = {"base_url": [pot]}
+        out = dict(base)
+        if args:
+            out["extractor_args"] = args
+        return out
+
+    client_sets = [configured or None, ["tv", "web_safari"], ["mweb", "ios"]]
+    seen, plans = set(), []
+    for cs in client_sets:
+        key = tuple(cs or ())
+        if key in seen:
+            continue
+        seen.add(key)
+        plans.append(with_clients(cs))
+    if proxy:
+        plans += [{**p, "proxy": proxy} for p in plans[:2]]
+    return plans
 
 
 def _with_cookies(opts: dict, cookies: str) -> dict:

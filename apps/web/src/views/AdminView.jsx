@@ -582,6 +582,8 @@ function YouTubeDownloadsCard({ settings, onSaved }) {
   const cookieSet = settings.find((s) => s.name === "YTDLP_COOKIES");
   const proxySet = settings.find((s) => s.name === "YTDLP_PROXY");
   const clientCur = settings.find((s) => s.name === "YTDLP_PLAYER_CLIENT");
+  const potCur = settings.find((s) => s.name === "YTDLP_POT_URL");
+  const [pot, setPot] = useState(potCur?.value || "");
   const [cookies, setCookies] = useState("");
   const [proxy, setProxy] = useState("");
   const [client, setClient] = useState(clientCur?.value || "default,android,web_safari,tv");
@@ -640,6 +642,14 @@ function YouTubeDownloadsCard({ settings, onSaved }) {
             <input className="input" placeholder="default,android,web_safari,tv" value={client} onChange={(e) => setClient(e.target.value)} />
             <button className="btn-ghost shrink-0 px-3 py-2 text-xs" disabled={busy} onClick={() => save({ YTDLP_PLAYER_CLIENT: client })}>Save</button>
           </div>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label">Proof-of-origin token helper (optional)</label>
+          <div className="flex gap-2">
+            <input className="input" placeholder="http://127.0.0.1:4416" value={pot} onChange={(e) => setPot(e.target.value)} />
+            <button className="btn-ghost shrink-0 px-3 py-2 text-xs" disabled={busy} onClick={() => save({ YTDLP_POT_URL: pot.trim() })}>Save</button>
+          </div>
+          <p className="mt-1 text-xs text-ink-400">The downloader's recommended fix for the bot check on servers: run the free bgutil helper on the server (see docs/DEPLOYMENT.md) and put its address here. RinDrow also tries other YouTube methods, then your proxy, automatically before giving up.</p>
         </div>
       </div>
       {msg && <p className={`mt-2 text-sm ${msg.ok ? "text-pine" : "text-magenta"}`}>{msg.text}</p>}
