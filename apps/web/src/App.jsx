@@ -8,6 +8,7 @@ import AppShell from "./components/AppShell.jsx";
 import AccountsView from "./views/AccountsView.jsx";
 import ExplainersView from "./views/ExplainersView.jsx";
 import InviteView from "./views/InviteView.jsx";
+import HumanCheck from "./components/HumanCheck.jsx";
 import PublishingView from "./views/PublishingView.jsx";
 import AuthView from "./views/AuthView.jsx";
 import SettingsView from "./views/SettingsView.jsx";
@@ -252,6 +253,7 @@ export default function App() {
         <ScrollToTop key={path} />
         <AuthModal />
         <CookieConsent />
+        {!user && <HumanCheck siteKey={workspace?.turnstileSiteKey} />}
       </>
     );
   }
@@ -269,6 +271,7 @@ export default function App() {
         </header>
         <main className="pt-16 lg:pt-0">{view}</main>
         <CookieConsent />
+        {!user && <HumanCheck siteKey={workspace?.turnstileSiteKey} />}
       </div>
     );
   }
@@ -363,6 +366,7 @@ export default function App() {
       <ScrollToTop key={path} />
       <AuthModal />
       <CookieConsent />
+        {!user && <HumanCheck siteKey={workspace?.turnstileSiteKey} />}
     </div>
   );
 }

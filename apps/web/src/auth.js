@@ -1,3 +1,4 @@
+import { humanHeaders } from "./components/HumanCheck.jsx";
 // Client-side session state. The session itself lives in an HttpOnly cookie
 // the browser sends automatically; this store just mirrors "who am I".
 import { useEffect, useState } from "react";
@@ -97,7 +98,10 @@ export async function login(email, password) {
 }
 
 export async function signup(name, email, password) {
-  const { user } = await post("/api/auth/signup", { name, email, password });
+  const { user } = await json("/api/auth/signup", {
+    method: "POST", headers: { "Content-Type": "application/json", ...humanHeaders() },
+    body: JSON.stringify({ name, email, password }),
+  });
   state.user = user;
   await refreshWorkspace();
   afterAuthChange();

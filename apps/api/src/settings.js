@@ -36,6 +36,9 @@ export const SETTING_DEFS = {
   INVITE_REWARD_SIGNUP:  { group: "invites", label: "Credits to the inviter per friend who signs up", secret: false, placeholder: "0" },
   INVITE_REWARD_PAID:    { group: "invites", label: "Credits to the inviter per friend who pays", secret: false, placeholder: "100" },
   INVITE_MONTHLY_CAP:    { group: "invites", label: "Rewarded friends per inviter per 30 days", secret: false, placeholder: "20" },
+  // Bot protection (Cloudflare Turnstile): on when both keys are set.
+  TURNSTILE_SITE_KEY:    { group: "turnstile", label: "Site key", secret: false, placeholder: "0x4AAAAAAA..." },
+  TURNSTILE_SECRET_KEY:  { group: "turnstile", label: "Secret key", secret: true, placeholder: "0x4AAAAAAA..." },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.

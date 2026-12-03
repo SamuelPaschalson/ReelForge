@@ -30,6 +30,7 @@ import { PublishError } from "./src/publish/http.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
+import { requireHuman, turnstileSiteKey } from "./src/turnstile.js";
 import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
@@ -39,7 +40,7 @@ const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER
 const GUEST_MAX_PROJECTS = Math.max(1, parseInt(process.env.GUEST_MAX_PROJECTS, 10) || 2);
 const GUEST_MAX_UPLOAD_MB = Math.max(50, parseInt(process.env.GUEST_MAX_UPLOAD_MB, 10) || 500);
 const GUEST_MAX_MINUTES = Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30);
-const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 6), 60 * 60_000);
+const guestCreateLimit = new Limiter(Math.max(1, parseInt(process.env.GUEST_PROJECTS_PER_IP_HOUR, 10) || 2), 60 * 60_000);
 const app = express();
 // The local desktop API is private to RinDrow's window. A new, random cookie
 // value is created for every launch by Electron and never exposed to the page.
@@ -459,6 +460,7 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION }));
 const waitlistLimit = new Limiter(8, 60 * 60_000);
 app.post("/api/waitlist", wrap(async (req, res) => {
   waitlistLimit.hit(`waitlist:${req.ip}`);
+  if (!req.user) await requireHuman(req);
   const email = String(req.body?.email || "").trim().toLowerCase();
   const name = String(req.body?.name || "").trim().slice(0, 120);
   const source = String(req.body?.source || "landing").trim().slice(0, 80);
@@ -624,6 +626,7 @@ app.get("/api/workspace", wrap(async (req, res) => {
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     freeWatermark: freeWatermarkForced(),
+    turnstileSiteKey: process.env.DESKTOP_MODE === "1" ? null : turnstileSiteKey(),
     explainers: process.env.DESKTOP_MODE !== "1" && req.user ? await explainerInfo(req.user) : false,
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
@@ -701,6 +704,10 @@ mountUserProductRoutes(app, { wrap, store, publisher });
 // user), so a retried / double-submitted request returns the original project.
 app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res) => {
   if (process.env.DESKTOP_MODE === "1" && (!desktopAccessToken || !req.user)) throw new AuthError(401, "Sign in before creating a project.", "auth_required");
+  // Guests (no account) must pass the human check: stops bots using RinDrow as a free downloader.
+  if (!req.user && process.env.DESKTOP_MODE !== "1") {
+    try { await requireHuman(req); } catch (e) { if (req.file) fs.rmSync(req.file.path, { force: true }); throw e; }
+  }
   const owner = req.user ? req.user.id : ensureGuest(req, res);
   const scope = `create:${owner}`;
   const key = IdempotencyStore.readKey(req);

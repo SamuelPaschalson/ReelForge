@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, CheckIcon } from "../Icons.jsx";
 import { refreshAuth } from "../../auth.js";
+import { humanHeaders } from "../HumanCheck.jsx";
 
 // `source` tags where a sign-up came from: "landing", or ?ref=... on the shared /waitlist link.
 export default function LaunchWaitlist({ source = "landing", page = false }) {
@@ -12,7 +13,7 @@ export default function LaunchWaitlist({ source = "landing", page = false }) {
     setState({ busy: true, error: "", success: "" });
     try {
       const res = await fetch("/api/waitlist", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", ...humanHeaders() },
         body: JSON.stringify({ ...form, source }),
       });
       const data = await res.json().catch(() => ({}));

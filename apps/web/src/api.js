@@ -1,3 +1,4 @@
+import { humanHeaders } from "./components/HumanCheck.jsx";
 // API client. Vite proxies /api to the Express server in dev (see vite.config.js);
 // in production the API serves this app itself, so relative URLs always work.
 import { useEffect, useRef, useState } from "react";
@@ -45,6 +46,7 @@ export function createProject({ file, url, options, idempotencyKey, onProgress, 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/projects");
     if (idempotencyKey) xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
+    for (const [k, v] of Object.entries(humanHeaders())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((100 * e.loaded) / e.total));
     xhr.onload = () => {
       let data = {};

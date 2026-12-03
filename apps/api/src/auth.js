@@ -12,6 +12,7 @@
 // Roles: superadmin (everything, incl. platform keys) · staff (manage users) ·
 // user. Plans gate the transcription models (Flash/Pro/Max).
 import crypto from "node:crypto";
+import { requireHuman } from "./turnstile.js";
 
 import { config } from "./config.js";
 import { q, qOne, dbEnabled, transaction } from "./db.js";
@@ -570,6 +571,7 @@ export function mountAuthRoutes(app, { wrap, onUserCreated, onUserDeleted, onSig
   }));
 
   app.post("/api/auth/signup", wrap(async (req, res) => {
+    await requireHuman(req);
     limits.signupIp.hit(`signup:${req.ip}`);
     const user = await createUser(req.body || {});
     await onUserCreated?.(user, req);
