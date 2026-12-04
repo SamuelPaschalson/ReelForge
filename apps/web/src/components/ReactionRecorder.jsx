@@ -32,11 +32,6 @@ function clipTimeAt(rt, holds) {
   }
   return { t: rt - shift, frozen: false };
 }
-const STAMP_LOOK = {
-  lol: ["LOL", "#FFD700", "#141414"], fire: ["FIRE", "#FF4F00", "#fff"], wow: ["WOW", "#3D8AFF", "#fff"],
-  dead: ["DEAD", "#7A44E0", "#fff"], facts: ["FACTS", "#3AB857", "#fff"], cap: ["CAP", "#E84040", "#fff"], love: ["LOVE", "#FF40A0", "#fff"],
-};
-const STAMP_SPOTS = [[30, 22, -7], [70, 26, 6], [50, 18, -4], [32, 34, 5], [68, 16, -6]];
 
 // What the finished clip will look like: the clip with your reaction placed on it, played in sync.
 function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, voice }) {
@@ -44,7 +39,6 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
   const [playing, setPlaying] = useState(false);
   const [rt, setRt] = useState(0);
   const [frozen, setFrozen] = useState(false);
-  const [ct, setCt] = useState(0);
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -61,7 +55,7 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
           if (Math.abs(c.currentTime - m.t) > 0.25) c.currentTime = m.t;
           if (c.paused && !c.ended) c.play().catch(() => {});
         }
-        setRt(now); setFrozen(m.frozen); setCt(m.t);
+        setRt(now); setFrozen(m.frozen);
         if (r.ended || now >= duration) { setPlaying(false); c.pause(); }
       }
       raf = requestAnimationFrame(step);
@@ -84,7 +78,7 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
     r.currentTime = v;
     const m = clipTimeAt(v, holds);
     c.currentTime = m.t;
-    setRt(v); setFrozen(m.frozen); setCt(m.t);
+    setRt(v); setFrozen(m.frozen);
   }
 
   // One fixed set of elements: changing "Place it" only moves them, so the videos never reload.
@@ -100,7 +94,7 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
     }[pos] };
   const active = stamps
     .map((x, i) => ({ ...x, i }))
-    .filter((x) => !frozen && ct >= x.t && ct < x.t + 1.4);
+    .filter((x) => rt >= x.t && rt < x.t + 1.3);
 
   return (
     <div className="mx-auto w-full max-w-[340px]">
@@ -113,12 +107,12 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
             className={stack ? "h-full w-full object-cover" : "block w-full"} />
         </div>
         {active.map((x) => {
-          const [label, bg, fg] = STAMP_LOOK[x.kind] || STAMP_LOOK.lol;
-          const [l, tp, rot] = STAMP_SPOTS[x.i % STAMP_SPOTS.length];
+          const emoji = (REACTIONS.find((r) => r[0] === x.kind) || REACTIONS[0])[1];
+          const p = Math.min(1, (rt - x.t) / 1.3);
+          const left = x.i % 2 === 0 ? 4 + ((x.i * 37) % 17) : 66 + ((x.i * 23) % 17);
           return (
-            <span key={x.i} className="pointer-events-none absolute" style={{ left: `${l}%`, top: `${tp}%`, transform: `translate(-50%,-50%) rotate(${rot}deg)` }}>
-              <span className="animate-pop-in block rounded-md px-2 py-0.5 font-display text-xl font-extrabold" style={{ background: bg, color: fg }}>{label}</span>
-            </span>
+            <span key={x.i} className="pointer-events-none absolute text-4xl"
+              style={{ left: `${left}%`, top: `${66 - p * 32}%`, opacity: p < 0.12 ? p / 0.12 : p > 0.65 ? (1 - p) / 0.35 : 1 }}>{emoji}</span>
           );
         })}
         {frozen && <span className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">Clip paused while you talk</span>}
@@ -309,7 +303,8 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
   }
 
   function react(kind, emoji) {
-    const t = clipVid.current?.currentTime || 0;
+    // the recording clock = the finished clip's timeline (talking pauses included)
+    const t = Math.max(0, elapsed());
     stamps.current.push({ t: Math.round(t * 1000) / 1000, kind });
     setStampCount(stamps.current.length);
     const id = `${Date.now()}-${Math.random()}`;

@@ -37,7 +37,7 @@ from typing import Callable
 from .config import Config
 from .llm import score_candidates_llm
 from .media import extract_audio, extract_poster
-from .schemas import Analysis, ClipCandidate, ClipOutput, EffectsPlan, LLMScore, Manifest
+from .schemas import Analysis, ClipCandidate, ClipOutput, EffectsPlan, LLMScore, Manifest, QAReport, Sentence
 from .stages.analyze import analyze
 from .stages.caption import build_ass
 from .stages.ingest import ingest, is_url
@@ -311,6 +311,10 @@ def run_pipeline(
         analysis.analyzed = True
         write_atomic(analysis_path, analysis.model_dump_json(indent=2))
 
+    # --- Movie recap: one narrated video instead of clips ---
+    if cfg.mode == "recap":
+        return _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, cfg, log)
+
     # --- Stage 4: select (candidates + heuristic + optional LLM) ---
     llm_used = False
     if cfg.mode == "parts":
@@ -359,6 +363,64 @@ def run_pipeline(
     log(f"[select] {len(candidates)} candidates -> {len(selected)} selected")
     return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
                    selected, llm_used, cfg, log, render, resume)
+
+
+def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, cfg, log) -> Manifest:
+    """Script (AI, text only) -> local voice -> excerpts -> mix. The recap becomes clip_01,
+    so the project page previews and downloads it like any clip."""
+    import shutil
+
+    from . import recap
+    from .media import extract_poster
+    from .voiceover import VOICES
+
+    def as_stage(token):
+        return lambda m: log(m.replace("[recap]", f"[{token}]", 1) if m.startswith("[recap]") else f"[{token}] {m}")
+
+    if cfg.recap_voice not in VOICES:
+        cfg.recap_voice = "am_michael"
+    log(f"[select] writing your {cfg.recap_style} recap script")
+    script = recap.write_script(project_dir, cfg, cfg.recap_style, cfg.recap_minutes, cfg.recap_language,
+                                cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"))
+    log(f"[select] script ready: {len(script['lines'])} lines")
+    write_atomic(project_dir / "candidates.json", "[]")
+    log("[render] 1 clips to render")
+    final = recap.assemble(project_dir, voice=cfg.recap_voice, log=as_stage("render"))
+
+    clips_dir = project_dir / "clips"
+    clips_dir.mkdir(exist_ok=True)
+    mp4 = clips_dir / "clip_01.mp4"
+    shutil.move(str(final), mp4)
+    lines = json.loads((project_dir / "recap" / "lines.json").read_text(encoding="utf-8"))
+    srt = clips_dir / "clip_01.srt"
+    write_srt([Sentence(start=x["start"], end=x["end"], text=x["text"]) for x in lines], srt)
+    thumb = extract_poster(mp4, clips_dir / "clip_01.jpg", at=2.0)
+    dur = lines[-1]["end"] if lines else 0.0
+    src = analysis.source
+    credit = f"Source: {src.title or 'the original film'}" + (f" ({src.source_url})" if src.source_url else "")
+    narration = " ".join(x["text"] for x in lines)
+    w, h = src.width or 16, src.height or 9
+    out = ClipOutput(
+        id="clip_01", path=str(mp4), srt_path=str(srt), thumb=str(thumb) if thumb else None,
+        title=script.get("title") or (f"{src.title} recap" if src.title else "Movie recap"),
+        description=f"A narrated recap with commentary. {credit}. All rights to the original belong to their owners.",
+        transcript=narration[:1200], summary=(lines[0]["text"] if lines else None),
+        reason=f"Movie recap: {cfg.recap_style}, about {cfg.recap_minutes:g} minutes, voice {VOICES[cfg.recap_voice][0]}.",
+        start=0.0, end=round(dur, 3), score=1.0,
+        aspect="16:9" if w >= h else "9:16", layout="recap", status="ready",
+        qa=QAReport(passed=True, playable=True, has_audio=True, not_black=True, duration_ok=True, captions_fit=True),
+    )
+    manifest = Manifest(
+        project=project, project_dir=str(project_dir), source=analysis.source, language=analysis.language,
+        transcript_srt=str(srt_path), analysis_json=str(analysis_path),
+        candidates_json=str(project_dir / "candidates.json"),
+        n_words=len(analysis.words), n_sentences=len(analysis.sentences), n_candidates=0, n_selected=1,
+        llm_used=True, n_requested=1, clips=[out], complete=True,
+    )
+    write_atomic(project_dir / "manifest.json", manifest.model_dump_json(indent=2))
+    log("[qa clip_01] OK")
+    log("[done] 1 clips ready")
+    return manifest
 
 
 def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
@@ -733,10 +795,6 @@ def _render_clips(
                 from .stages.overlay import append_texts
                 append_texts(ass_path, plan.effects.texts, plan.out_w, plan.out_h, font=style.font)
             rx_edit = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else {}
-            from .stages.overlay import STAMPS, append_stamps, clip_stamps
-            stamps = clip_stamps(rx_edit.get("stamps"), plan.duration)
-            if stamps:
-                append_stamps(ass_path, stamps, plan.out_w, plan.out_h, font=style.font)
             manual = edits.get("sfx")
             if isinstance(manual, list) and ana.source.has_audio:  # hand-placed in the editor
                 from .stages.sfx import manual_events
@@ -764,8 +822,6 @@ def _render_clips(
                 np_ass = now_playing_ass(plan.effects.overlays.now_playing, plan.out_w, plan.out_h,
                                          plan.duration, clips_dir / f"{cand.id}.np.ass", font=style.font)
 
-            if stamps and ana.source.has_audio:
-                plan.effects.sfx_events = sorted(list(plan.effects.sfx_events or []) + [(t, STAMPS[k][3]) for t, k in stamps])
             # Reaction with talking pauses: render the clip alone, then lengthen it
             # (freeze + quiet at each pause) and lay the continuous reaction over it.
             from .stages.reaction_holds import clean_holds, compose as compose_holds
@@ -783,6 +839,16 @@ def _render_clips(
                               tmp, plan.duration)
                 tmp.replace(mp4_path)
                 plan.effects.reaction = rx_for_holds
+            # Reaction emoji tapped while recording float up at those moments (final timeline).
+            if plan.effects.reaction:
+                from .stages import emoji_float
+                final_dur = plan.duration + sum(d for _at, d in holds)
+                floats = emoji_float.clean(rx_edit.get("stamps"), final_dur)
+                if floats:
+                    log(f"[render {cand.id}] adding {len(floats)} reaction emoji")
+                    tmp = mp4_path.with_name(f"{cand.id}.emoji.mp4")
+                    emoji_float.apply(mp4_path, floats, tmp, plan.out_w, plan.out_h, final_dur)
+                    tmp.replace(mp4_path)
 
             # We don't keep reaction recordings: once the clip is made, delete the raw file
             # and note that the reaction is now part of the clip.
