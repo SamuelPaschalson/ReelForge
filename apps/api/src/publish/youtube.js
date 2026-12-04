@@ -50,7 +50,7 @@ export default {
       response_type: "code",
       scope: SCOPES.join(" "),
       access_type: "offline",
-      prompt: "consent",
+      prompt: "select_account consent", // always offer the account and channel picker (connect another channel)
       include_granted_scopes: "true",
       state,
     });
