@@ -198,11 +198,17 @@ def build_filtergraph(
         cur, k = "[smb]", 1
         bg = BACKGROUND if plan.border == "gap" else "black"
         line = max(2, H // 400) // 2 * 2
+        # Each segment is built only for its own seconds (trimmed, then shifted back into
+        # place), so a long part with many split-screen moments doesn't re-process the
+        # whole video once per moment.
         for si, sg in enumerate(segs):
-            parts.append(f"color=c={bg}:s={W}x{H}:r=30:d={dur:.3f}[sc{si}x0]")
+            s0, s1 = max(0.0, sg.start), min(dur, sg.end)
+            seg_d = max(0.04, s1 - s0)
+            parts.append(f"color=c={bg}:s={W}x{H}:r=30:d={seg_d:.3f}[sc{si}x0]")
             canvas = f"[sc{si}x0]"
             for pi, p in enumerate(sg.panels):
-                parts.append(f"{labels[k]}crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[sp{si}x{pi}]")
+                parts.append(f"{labels[k]}trim=start={s0:.3f}:end={s1:.3f},setpts=PTS-STARTPTS,"
+                             f"crop={p.sw}:{p.sh}:{p.sx}:{p.sy},scale={p.dw}:{p.dh}:flags=lanczos,unsharp=5:5:0.55:5:5:0,setsar=1[sp{si}x{pi}]")
                 k += 1
                 parts.append(f"{canvas}[sp{si}x{pi}]overlay={p.dx}:{p.dy}:shortest=1[sc{si}x{pi + 1}]")
                 canvas = f"[sc{si}x{pi + 1}]"
@@ -212,7 +218,8 @@ def build_filtergraph(
                     boxes = ",".join(f"drawbox=x=0:y={y - line // 2}:w={W}:h={line}:color={DIVIDER}:t=fill" for y in seams)
                     parts.append(f"{canvas}{boxes}[sl{si}]")
                     canvas = f"[sl{si}]"
-            parts.append(f"{cur}{canvas}overlay=0:0:enable='between(t,{sg.start:.3f},{sg.end:.3f})'[smo{si}]")
+            parts.append(f"{canvas}setpts=PTS+{s0:.3f}/TB[sd{si}]")
+            parts.append(f"{cur}[sd{si}]overlay=0:0:eof_action=pass:enable='between(t,{s0:.3f},{s1:.3f})'[smo{si}]")
             cur = f"[smo{si}]"
         parts.append(f"{cur}null[base]")
     else:

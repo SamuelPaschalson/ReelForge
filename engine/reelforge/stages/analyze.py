@@ -46,20 +46,30 @@ def detect_scene_cuts(video_path: str, progress: ProgressFn | None = None) -> li
     """Scene-change timestamps (seconds) via PySceneDetect. Empty list if the
     library is missing or detection fails: never fatal."""
     try:
-        from scenedetect import detect, ContentDetector
+        from scenedetect import ContentDetector, SceneManager, open_video
     except ImportError:
         if progress:
             progress("scenedetect not installed, skipping scene cuts")
         return []
     try:
-        scenes = detect(video_path, ContentDetector())
+        video = open_video(video_path)
+        sm = SceneManager()
+        sm.auto_downscale = True
+        sm.add_detector(ContentDetector())
+        # Look at about 8 frames a second (every 3rd frame at 24 fps, 4th at 30): about
+        # 3x faster, and cuts land within ~0.1 s, plenty for clip boundaries and framing.
+        dur = video.duration.get_seconds() if video.duration is not None else 0.0
+        fps = float(video.frame_rate or 30)
+        skip = max(0, round(fps / 8) - 1) if dur > 60 else 0
+        sm.detect_scenes(video, frame_skip=skip)
+        scenes = sm.get_scene_list()
     except Exception as exc:  # noqa: BLE001 - detection is best-effort
         if progress:
             progress(f"scene detection failed ({exc}); continuing without scene cuts")
         return []
     cuts: list[float] = []
     for start, _end in scenes:
-        cuts.append(round(start.get_seconds(), 3))
+        cuts.append(round(float(getattr(start, "seconds", None) or start.get_seconds()), 3))
     return cuts
 
 
