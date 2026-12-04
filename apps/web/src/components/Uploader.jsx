@@ -140,6 +140,25 @@ const QUALITIES = [
   ["480", "480p", "Smallest and fastest. Clips look softer."],
 ];
 
+// Movie recap choices (the server checks the same lists).
+const RECAP_STYLES = [
+  ["dramatic", "Dramatic", "Suspense and cliffhanger turns, like the big recap channels."],
+  ["funny", "Funny", "Playful, sarcastic commentary on the characters' choices."],
+  ["explained", "Explained", "Tells the story in order and explains the twists and the ending."],
+  ["fast", "Fast", "The whole story at speed, no filler."],
+];
+const RECAP_VOICES = [
+  ["am_michael", "Michael: calm, US male"],
+  ["am_fenrir", "Fenrir: deep, US male"],
+  ["am_puck", "Puck: lively, US male"],
+  ["bm_george", "George: storyteller, UK male"],
+  ["bm_fable", "Fable: UK male"],
+  ["af_heart", "Heart: warm, US female"],
+  ["af_bella", "Bella: bright, US female"],
+  ["af_nicole", "Nicole: soft, US female"],
+  ["bf_emma", "Emma: UK female"],
+];
+
 export default function Uploader({ onCreated, preset = null }) {
   const health = useHealth();
   const [mode, setMode] = useState("upload");
@@ -169,6 +188,12 @@ export default function Uploader({ onCreated, preset = null }) {
   const [speechLang, setSpeechLang] = useState(""); // "" = auto-detect spoken language (free, Whisper)
   const [lengthMode, setLengthMode] = useState("auto");
   const [projectMode, setProjectMode] = useState("clips");
+  const [recapStyle, setRecapStyle] = useState("dramatic");
+  const [recapMinutes, setRecapMinutes] = useState(10);
+  const [recapVoice, setRecapVoice] = useState("am_michael");
+  const [recapSpoilers, setRecapSpoilers] = useState(true);
+  const [recapNotes, setRecapNotes] = useState("");
+  const [recapRights, setRecapRights] = useState(false);
   const [partPreset, setPartPreset] = useState("5");
   const [customMin, setCustomMin] = useState(5);
   const [customSec, setCustomSec] = useState(0);
@@ -263,7 +288,7 @@ export default function Uploader({ onCreated, preset = null }) {
     return { items, total, known: mode === "upload" ? !!duration : false };
   }, [pricing, duration, captionLang, mode]);
   const notEnough = !!(user && estimate && estimate.known && user.credits < estimate.total);
-  const canSubmit = hasInput && !busy && !notEnough;
+  const canSubmit = hasInput && !busy && !notEnough && (projectMode !== "recap" || recapRights);
 
   useEffect(() => {
     let alive = true;
@@ -337,7 +362,9 @@ export default function Uploader({ onCreated, preset = null }) {
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
-            : { mode: "clips", ...lengthBand }),
+            : projectMode === "recap"
+              ? { mode: "recap", recapStyle, recapMinutes, recapVoice, recapSpoilers, recapNotes: recapNotes.trim() || null, recapRights }
+              : { mode: "clips", ...lengthBand }),
           brandKitId: brandKitId !== "none" ? brandKitId : undefined,
           ...watermarkPayload(wm), sfx, burnCaptions, normalizeAudio,
           captionY: capPlace.y, captionAnimation: capPlace.animation,
@@ -369,6 +396,29 @@ export default function Uploader({ onCreated, preset = null }) {
 
   return (
     <div className="card p-5 text-left sm:p-6">
+      <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-400">What do you want to make?</p>
+        <div role="radiogroup" aria-label="What should we make?" className="mb-5 grid gap-3 sm:grid-cols-3">
+          {[
+            ["clips", "Find the best clips", "AI picks the strongest standalone moments", (
+              <svg key="c" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
+            )],
+            ["recap", "Movie recap", "A narrated recap of a film or episode, with a voiceover", (
+              <svg key="r" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 9h18M7 5v4M12 5v4M17 5v4" /><path d="M10 12.5v4l3.5-2z" fill="currentColor" /></svg>
+            )],
+            ["parts", "Split into parts", "The whole video as Part 1, Part 2, Part 3…", (
+              <svg key="p" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="5" height="14" rx="1.5" /><rect x="9.5" y="5" width="5" height="14" rx="1.5" /><rect x="16" y="5" width="5" height="14" rx="1.5" /></svg>
+            )],
+          ].map(([k, title, desc, icon]) => (
+            <button key={k} type="button" role="radio" aria-checked={projectMode === k} onClick={() => setProjectMode(k)}
+              className={`flex items-start gap-3 rounded-xl2 border-2 p-4 text-left transition ${projectMode === k ? "border-clay bg-clay-100/60 shadow-[0_10px_30px_-18px_rgba(108,71,255,0.8)]" : "border-line bg-white hover:border-clay-300"}`}>
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${projectMode === k ? "bg-clay text-white" : "bg-cream-100 text-ink-500"}`}>{icon}</span>
+              <span>
+                <span className="block font-display text-[15px] font-extrabold text-ink">{title}</span>
+                <span className="mt-0.5 block text-xs text-ink-500">{desc}</span>
+              </span>
+            </button>
+          ))}
+        </div>
       <div className="mb-5 inline-flex rounded-full border border-line bg-cream-50 p-1">
         {[
           { k: "upload", label: "Upload file", Icon: UploadIcon },
@@ -449,31 +499,12 @@ export default function Uploader({ onCreated, preset = null }) {
 
       {!hasInput && (
         <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
-          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to set up your clips: layout, captions, length and more.
+          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to {projectMode === "recap" ? "set up your recap: style, length and narrator voice." : "set up your clips: layout, captions, length and more."}
         </p>
       )}
 
       {hasInput && (<>
       <div className="mt-6 grid gap-5">
-        <div role="radiogroup" aria-label="What should we make?" className="grid gap-3 sm:grid-cols-2">
-          {[
-            ["clips", "Find the best clips", "AI picks the strongest standalone moments", (
-              <svg key="c" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
-            )],
-            ["parts", "Split into parts", "The whole video as Part 1, Part 2, Part 3…", (
-              <svg key="p" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="5" height="14" rx="1.5" /><rect x="9.5" y="5" width="5" height="14" rx="1.5" /><rect x="16" y="5" width="5" height="14" rx="1.5" /></svg>
-            )],
-          ].map(([k, title, desc, icon]) => (
-            <button key={k} type="button" role="radio" aria-checked={projectMode === k} onClick={() => setProjectMode(k)}
-              className={`flex items-start gap-3 rounded-xl2 border-2 p-4 text-left transition ${projectMode === k ? "border-clay bg-clay-100/60 shadow-[0_10px_30px_-18px_rgba(108,71,255,0.8)]" : "border-line bg-white hover:border-clay-300"}`}>
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${projectMode === k ? "bg-clay text-white" : "bg-cream-100 text-ink-500"}`}>{icon}</span>
-              <span>
-                <span className="block font-display text-[15px] font-extrabold text-ink">{title}</span>
-                <span className="mt-0.5 block text-xs text-ink-500">{desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
 
         {projectMode === "parts" && (
           <div className="grid animate-fade-up gap-4 rounded-xl2 border border-line bg-cream-50 p-4">
@@ -533,6 +564,43 @@ export default function Uploader({ onCreated, preset = null }) {
           </div>
         )}
 
+        {projectMode === "recap" && (
+          <div className="grid animate-fade-up gap-4 rounded-xl2 border border-line bg-cream-50 p-4">
+            <Field label="Style">
+              {RECAP_STYLES.map(([k, label, hint]) => <Chip key={k} active={recapStyle === k} onClick={() => setRecapStyle(k)} title={hint}>{label}</Chip>)}
+            </Field>
+            <p className="-mt-2 text-xs text-ink-400">{RECAP_STYLES.find(([k]) => k === recapStyle)?.[2]}</p>
+            <Field label="Recap length">
+              {[3, 5, 10, 15].map((m) => <Chip key={m} active={recapMinutes === m} onClick={() => setRecapMinutes(m)}>{m} min</Chip>)}
+            </Field>
+            <Field label="Narrator voice">
+              <select value={recapVoice} onChange={(e) => setRecapVoice(e.target.value)} className="input w-full sm:w-auto">
+                {RECAP_VOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </Field>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-600">
+              <input type="checkbox" checked={!recapSpoilers} onChange={(e) => setRecapSpoilers(!e.target.checked)} className="h-4 w-4 accent-[#6c47ff]" />
+              No spoilers: stop before the ending with a teaser
+            </label>
+            <Field label="Anything to add? (optional)">
+              <input value={recapNotes} onChange={(e) => setRecapNotes(e.target.value.slice(0, 300))} className="input w-full"
+                placeholder="e.g. focus on the villain, keep it short and punchy" />
+            </Field>
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-honey/10 px-3 py-2.5 text-xs text-ink-600">
+              <input type="checkbox" checked={recapRights} onChange={(e) => setRecapRights(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#6c47ff]" />
+              <span>
+                <b className="text-ink">I have the right to use this video:</b> it's my own, licensed, public domain, or I'm reviewing and commenting on it.
+                We add a source credit to the description. Recaps are for you to download and post yourself, and claims can still happen on some platforms.
+              </span>
+            </label>
+            <p className="flex items-start gap-1.5 text-xs text-ink-400">
+              <InfoIcon width="13" height="13" className="mt-0.5 shrink-0" />
+              The script is written by your connected AI (one request). The voiceover is made by RinDrow. A recap takes a while to make: about as long as the recap itself, plus the transcription.
+            </p>
+          </div>
+        )}
+
+        {projectMode !== "recap" && (<>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Aspect ratio">
             {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}>{a}</Chip>)}
@@ -738,6 +806,7 @@ export default function Uploader({ onCreated, preset = null }) {
             </div>
           </div>
         )}
+        </>)}
       </div>
 
       {estimate && (
@@ -788,7 +857,7 @@ export default function Uploader({ onCreated, preset = null }) {
         </div>
       ) : (
         <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
-          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
+          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : projectMode === "recap" ? (recapRights ? "Make my recap" : "Confirm your rights to the video above") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
         </button>
       )}
       <p className="mt-3 text-center text-xs text-ink-400">{user ? "Free to start · download and publish when your clips are ready" : "No sign-up needed to try · create a free account to download and publish"}</p>

@@ -8,6 +8,7 @@ import { navigate } from "../router.js";
 const TOOL_PRESETS = {
   clips: { projectMode: "clips" },
   parts: { projectMode: "parts" },
+  recap: { projectMode: "recap" },
   split: { projectMode: "clips", reframe: "split" },
   captions: { projectMode: "clips", openEffects: true },
   translate: { projectMode: "clips", openEffects: true },
@@ -24,7 +25,8 @@ export default function NewProjectView({ params }) {
         <h1 className="page-title">New project</h1>
         <p className="mt-2 text-ink-500">
           Drop in a long video or paste a link. RinDrow finds the best moments, follows the
-          speaker into vertical, adds captions, and gets everything ready to publish.
+          speaker into vertical, adds captions, and gets everything ready to publish. Or turn a
+          film or episode into a narrated movie recap.
         </p>
       </div>
       <div className="mx-auto max-w-3xl">

@@ -429,6 +429,7 @@ export default function ProjectView({ projectId }) {
   const elapsed = project.startedAt ? ((project.finishedAt || now) - project.startedAt) / 1000 : null;
   const isUrl = project.source?.kind === "url";
   const partsMode = project.options?.mode === "parts";
+  const recapMode = project.options?.mode === "recap";
   const downloadAll = async () => {
     try {
       await requireAccount("Create a free account to download your clips");
@@ -491,14 +492,16 @@ export default function ProjectView({ projectId }) {
           {["error", "canceled"].includes(project.status) && <RetryButton busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />}
           {project.status === "done" && clips.length > 0 && (
             <>
-              {!partsMode && (
+              {!partsMode && !recapMode && (
                 <button onClick={() => { setMore((v) => !v); setRestyle(false); }} className={`btn-ghost ${more ? "border-clay text-clay-600" : ""}`}>
                   <PlusIcon width="16" height="16" /> More clips
                 </button>
               )}
-              <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
-                <LayersIcon width="16" height="16" /> Restyle
-              </button>
+              {!recapMode && (
+                <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
+                  <LayersIcon width="16" height="16" /> Restyle
+                </button>
+              )}
               <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
             </>
           )}
