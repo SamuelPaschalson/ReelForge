@@ -87,15 +87,17 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
     setRt(v); setFrozen(m.frozen); setCt(m.t);
   }
 
+  // One fixed set of elements: changing "Place it" only moves them, so the videos never reload.
   const stack = pos === "top" || pos === "bottom";
-  const pip = {
-    tl: { left: "4%", top: "6%" }, tr: { right: "4%", top: "6%" },
-    bl: { left: "4%", bottom: "16%" }, br: { right: "4%", bottom: "16%" },
-  }[pos];
-  const rxVideo = (
-    <video ref={rxRef} src={rxUrl} playsInline muted={voice === "mute"} preload="auto"
-      className={stack ? "h-full w-full object-cover" : "block w-full"} />
-  );
+  const clipBox = stack
+    ? { left: 0, width: "100%", height: "50%", top: pos === "top" ? "50%" : 0 }
+    : { left: 0, width: "100%", height: "100%", top: 0 };
+  const rxBox = stack
+    ? { left: 0, width: "100%", height: "50%", top: pos === "top" ? 0 : "50%" }
+    : { width: "36%", ...{
+      tl: { left: "4%", top: "6%" }, tr: { right: "4%", top: "6%" },
+      bl: { left: "4%", bottom: "16%" }, br: { right: "4%", bottom: "16%" },
+    }[pos] };
   const active = stamps
     .map((x, i) => ({ ...x, i }))
     .filter((x) => !frozen && ct >= x.t && ct < x.t + 1.4);
@@ -103,18 +105,13 @@ function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, 
   return (
     <div className="mx-auto w-full max-w-[340px]">
       <div className="relative aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-2xl bg-black" onClick={toggle}>
-        {stack ? (
-          <div className="flex h-full flex-col">
-            {pos === "top" && <div className="h-1/2 overflow-hidden">{rxVideo}</div>}
-            <div className="h-1/2 overflow-hidden"><video ref={clip} src={clipUrl} playsInline preload="auto" className="h-full w-full object-cover" /></div>
-            {pos === "bottom" && <div className="h-1/2 overflow-hidden">{rxVideo}</div>}
-          </div>
-        ) : (
-          <>
-            <video ref={clip} src={clipUrl} playsInline preload="auto" className="h-full w-full object-contain" />
-            <div className="absolute w-[36%] border-[3px] border-white bg-black shadow-lg transition-all duration-300" style={pip}>{rxVideo}</div>
-          </>
-        )}
+        <div className="absolute overflow-hidden" style={clipBox}>
+          <video ref={clip} src={clipUrl} playsInline preload="auto" className={`h-full w-full ${stack ? "object-cover" : "object-contain"}`} />
+        </div>
+        <div className={`absolute overflow-hidden bg-black ${stack ? "" : "border-[3px] border-white shadow-lg"}`} style={rxBox}>
+          <video ref={rxRef} src={rxUrl} playsInline muted={voice === "mute"} preload="auto"
+            className={stack ? "h-full w-full object-cover" : "block w-full"} />
+        </div>
         {active.map((x) => {
           const [label, bg, fg] = STAMP_LOOK[x.kind] || STAMP_LOOK.lol;
           const [l, tp, rot] = STAMP_SPOTS[x.i % STAMP_SPOTS.length];
