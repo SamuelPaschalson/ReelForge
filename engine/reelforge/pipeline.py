@@ -452,7 +452,7 @@ def rerender_project(
     manifest.complete = False
     previous = {c.id: c for c in manifest.clips}
     log(f"[render] re-rendering {len(selected)} clips as {cfg.aspect} / {cfg.caption_style_id}")
-    _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous)
+    _render_clips(selected, analysis, project_dir, cfg, log, manifest, previous, explicit=set(clip_ids or []))
     manifest.complete = True
     write_atomic(manifest_path, manifest.model_dump_json(indent=2))
     log(f"[done] {sum(1 for c in manifest.clips if c.status == 'ready')} clips ready")
@@ -570,6 +570,7 @@ def _render_clips(
     manifest: Manifest,
     previous: dict[str, ClipOutput] | None = None,
     reuse_finished: bool = False,
+    explicit: set[str] | None = None,
 ) -> None:
     """reuse_finished: a resumed run (Try again) keeps clips already rendered with
     the same settings and edits, even if the engine improved since. An explicit
@@ -676,6 +677,16 @@ def _render_clips(
             key = _render_key(plan, cfg, style, lang, edits)
             key_path = clips_dir / f"{cand.id}.key"
             prev = previous.get(cand.id)
+            # A clip with a recorded reaction already in it: the recording was deleted, so a
+            # project-wide restyle leaves this clip as it is (only editing this clip re-renders it).
+            rx_done = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else {}
+            if (rx_done.get("baked") and not rx_done.get("file") and cand.id not in (explicit or set())
+                    and prev and prev.status == "ready" and mp4_path.exists()):
+                _upsert(manifest, prev.model_copy(update={"score": cand.scores.final, "filler": cand.filler}))
+                write_atomic(manifest_path, manifest.model_dump_json(indent=2))
+                log(f"[render {cand.id}] has your reaction in it, kept as it is")
+                log(f"[qa {cand.id}] OK (reused)")
+                continue
             if (prev and prev.status == "ready" and mp4_path.exists() and key_path.exists()
                     and key_path.read_text(encoding="utf-8").strip() == key):
                 out = prev.model_copy(update={
