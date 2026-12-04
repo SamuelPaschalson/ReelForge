@@ -1,0 +1,137 @@
+"""Voiceover: text to natural speech, locally, at no per-use cost.
+
+Uses Kokoro-82M (Apache-2.0 weights) through kokoro-onnx on onnxruntime, so it runs on
+the CPU with no API key and no credits. The model (~88 MB int8 + ~27 MB voices) is
+downloaded once into engine/models/kokoro/ on first use (not committed).
+
+Licence note: kokoro-onnx phonemises through phonemizer-fork / espeak-ng (GPL-3). That is
+fine for server-side use; do not bundle it into the desktop app without a licence review.
+
+Output: a 24 kHz mono WAV plus sentence timings [{text, start, end}], which the recap and
+story-video steps use to time scenes and captions to the narration.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import urllib.request
+from pathlib import Path
+
+from .media import ffmpeg_bin
+
+MODEL_DIR = Path(__file__).resolve().parent.parent / "models" / "kokoro"
+_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+MODEL_FILE = "kokoro-v1.0.int8.onnx"
+VOICES_FILE = "voices-v1.0.bin"
+SAMPLE_RATE = 24000
+
+# Curated voices: id -> (label, language code for the phonemiser)
+VOICES = {
+    "af_heart": ("Heart (US, warm female)", "en-us"),
+    "af_bella": ("Bella (US, bright female)", "en-us"),
+    "af_nicole": ("Nicole (US, soft female)", "en-us"),
+    "am_michael": ("Michael (US, calm male)", "en-us"),
+    "am_fenrir": ("Fenrir (US, deep male)", "en-us"),
+    "am_puck": ("Puck (US, lively male)", "en-us"),
+    "bf_emma": ("Emma (UK, female)", "en-gb"),
+    "bm_george": ("George (UK, storyteller male)", "en-gb"),
+    "bm_fable": ("Fable (UK, male)", "en-gb"),
+}
+DEFAULT_VOICE = "am_michael"
+GAP_S = 0.18      # breath between sentences
+MAX_CHARS = 20000  # one script; a 15-minute recap is ~2,300 words (~13k chars)
+
+_kokoro = None
+
+
+def ensure_model(log=print) -> tuple[Path, Path]:
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name in (MODEL_FILE, VOICES_FILE):
+        p = MODEL_DIR / name
+        if not p.exists() or p.stat().st_size < 1_000_000:
+            log(f"downloading voice model {name} (one time)")
+            tmp = p.with_suffix(p.suffix + ".part")
+            urllib.request.urlretrieve(_BASE + name, tmp)
+            tmp.replace(p)
+        out.append(p)
+    return out[0], out[1]
+
+
+def _engine(log=print):
+    global _kokoro
+    if _kokoro is None:
+        from kokoro_onnx import Kokoro
+        model, voices = ensure_model(log)
+        _kokoro = Kokoro(str(model), str(voices))
+    return _kokoro
+
+
+def split_sentences(text: str) -> list[str]:
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not text:
+        return []
+    parts = re.split(r"(?<=[.!?…])\s+(?=[\"'(\[A-Z0-9])", text)
+    out = []
+    for p in parts:
+        p = p.strip()
+        # very long sentences are split at commas/semicolons so pacing stays natural
+        while len(p) > 300:
+            cut = max(p.rfind(", ", 0, 300), p.rfind("; ", 0, 300))
+            if cut < 80:
+                cut = p.rfind(" ", 0, 300)
+            out.append(p[: cut + 1].strip())
+            p = p[cut + 1:].strip()
+        if p:
+            out.append(p)
+    return out
+
+
+def synthesize(text: str, out_wav: str | Path, voice: str = DEFAULT_VOICE, speed: float = 1.0,
+               log=print) -> list[dict]:
+    """Speak the script into out_wav; return sentence timings."""
+    import numpy as np
+    import soundfile as sf
+
+    if voice not in VOICES:
+        raise ValueError(f"unknown voice '{voice}'")
+    text = str(text or "")[:MAX_CHARS]
+    sentences = split_sentences(text)
+    if not sentences:
+        raise ValueError("the script is empty")
+    speed = min(1.4, max(0.7, float(speed)))
+    k = _engine(log)
+    lang = VOICES[voice][1]
+    gap = np.zeros(int(GAP_S * SAMPLE_RATE), dtype=np.float32)
+    chunks, timings, t = [], [], 0.0
+    for i, s in enumerate(sentences):
+        audio, sr = k.create(s, voice=voice, speed=speed, lang=lang)
+        audio = np.asarray(audio, dtype=np.float32)
+        dur = len(audio) / sr
+        timings.append({"text": s, "start": round(t, 3), "end": round(t + dur, 3)})
+        chunks.append(audio)
+        chunks.append(gap)
+        t += dur + GAP_S
+        if (i + 1) % 10 == 0:
+            log(f"voiceover {i + 1}/{len(sentences)} sentences")
+    out_wav = Path(out_wav)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(out_wav), np.concatenate(chunks), SAMPLE_RATE)
+    return timings
+
+
+def mix_under(bed: str | Path, voice: str | Path, out: str | Path, bed_db: float = -16.0) -> Path:
+    """Lay the narration over a bed (film audio or music), ducking the bed while the voice talks.
+
+    The bed is lowered overall and squeezed further by a sidechain compressor keyed on the
+    voice, so the story audio breathes back up in the gaps between lines.
+    """
+    fc = (f"[0:a]volume={bed_db}dB,aresample=48000[bed];"
+          f"[1:a]aresample=48000,asplit=2[v][k0];[k0]apad[key];"  # key padded: the bed outlives the voice
+          f"[bed][key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[duck];"
+          f"[duck][v]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]")
+    out = Path(out)
+    cmd = [ffmpeg_bin(), "-y", "-v", "error", "-i", str(bed), "-i", str(voice),
+           "-filter_complex", fc, "-map", "[a]", "-ac", "2", "-c:a", "aac", "-b:a", "192k", str(out)]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return out

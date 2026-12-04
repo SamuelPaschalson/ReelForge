@@ -543,3 +543,33 @@ def sfx_bank(
             web_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(f, web_dir / f.name)
         typer.echo(f"{f.name}  {f.stat().st_size // 1024} KB")
+
+
+@app.command()
+def voice(
+    out: Path = typer.Option(..., "--out", help="Where to write the WAV"),
+    text_file: Path = typer.Option(None, "--text-file", help="UTF-8 script file"),
+    text: str = typer.Option(None, "--text", help="Script text (or use --text-file)"),
+    voice_id: str = typer.Option("am_michael", "--voice"),
+    speed: float = typer.Option(1.0, "--speed"),
+    timings: Path = typer.Option(None, "--timings", help="Also write sentence timings as JSON"),
+    bed: Path = typer.Option(None, "--bed", help="Optional audio/video to lay the voice over (ducked)"),
+    mix_out: Path = typer.Option(None, "--mix-out", help="Where to write the mixed audio (with --bed)"),
+    list_voices: bool = typer.Option(False, "--list", help="List the voices and exit"),
+):
+    """Voiceover: speak a script with a local voice model (no key, no credits)."""
+    import json
+
+    from . import voiceover as vo
+
+    if list_voices:
+        for k, (label, lang) in vo.VOICES.items():
+            typer.echo(f"{k:12} {lang:6} {label}")
+        return
+    script = text_file.read_text(encoding="utf-8") if text_file else (text or "")
+    t = vo.synthesize(script, out, voice=voice_id, speed=speed, log=lambda m: typer.echo(m, err=True))
+    if timings:
+        timings.write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
+    if bed:
+        vo.mix_under(bed, out, mix_out or out.with_suffix(".mix.m4a"))
+    typer.echo(f"{out}  {len(t)} sentences  {t[-1]['end']:.1f}s")

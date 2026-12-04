@@ -9,3 +9,5 @@ opencv-python>=4.10       # reframe face detection (YuNet DNN / Haar) + QA frame
 onnxruntime>=1.17         # SCRFD face detection (stronger, tiered by model); falls back to YuNet if absent
 scenedetect>=0.6.4        # scene-change detection (video sources)
 anthropic>=0.75           # optional: LLM clip scoring (structured outputs); only used with a key
+kokoro-onnx>=0.4.7       # voiceover: local Kokoro-82M voices (Apache-2.0 weights; phonemiser is GPL, server-side only)
+soundfile>=0.12           # voiceover WAV output
