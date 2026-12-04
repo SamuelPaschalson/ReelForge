@@ -117,6 +117,13 @@ class Config:
     part_max_s: float | None = None        # hard limit per part (platform cap); default +15%
     part_label: bool = True                # "Part 1 of 4" card at the start of each part
     clean_metadata: bool = True            # strip source metadata from every export
+    # --- "movie recap" mode: one narrated recap of the whole video ---
+    recap_style: str = "dramatic"          # dramatic | funny | explained | fast
+    recap_minutes: float = 10.0            # narration length
+    recap_voice: str = "am_michael"        # voiceover.VOICES id
+    recap_language: str = "English"
+    recap_spoilers: bool = True
+    recap_notes: str | None = None
 
     # --- LLM scoring (optional; default provider Claude) ---
     llm_provider: str = "claude"

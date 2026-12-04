@@ -298,7 +298,25 @@ function watermarkOptions(b) {
 
 // "Split into parts": the whole video as Part 1..N of about partLen seconds,
 // never longer than partMax (platform cap, e.g. 600 for TikTok).
+// Movie recap: one narrated recap of the whole video (see docs/GENERATION.md 5b).
+export const RECAP_STYLES = ["dramatic", "funny", "explained", "fast"];
+export const RECAP_VOICES = ["am_michael", "am_fenrir", "am_puck", "af_heart", "af_bella", "af_nicole", "bm_george", "bm_fable", "bf_emma"];
+function recapOptions(b, boolOf) {
+  if (!boolOf(b.recapRights, false)) {
+    throw new HttpError(400, "Confirm you have the right to use this video (your own, licensed, public domain, or commentary and review).");
+  }
+  return {
+    mode: "recap",
+    recapStyle: RECAP_STYLES.includes(b.recapStyle) ? b.recapStyle : "dramatic",
+    recapMinutes: Math.round(Math.min(20, Math.max(1, Number(b.recapMinutes) || 10))),
+    recapVoice: RECAP_VOICES.includes(b.recapVoice) ? b.recapVoice : "am_michael",
+    recapSpoilers: boolOf(b.recapSpoilers, true),
+    recapNotes: String(b.recapNotes || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 500) || null,
+  };
+}
+
 function partsOptions(b, boolOf) {
+  if (b.mode === "recap") return recapOptions(b, boolOf);
   if (b.mode !== "parts") return { mode: "clips" };
   const len = Math.round(Math.min(10800, Math.max(15, Number(b.partLen) || 300)));
   const rawMax = Number(b.partMax);
@@ -307,8 +325,10 @@ function partsOptions(b, boolOf) {
 }
 
 async function requireLlmForCaptions(options, req) {
-  if (!options.captionLang) return;
-  if (!req.user) throw new AuthError(401, "Create a free account to translate your captions.", "auth_required");
+  if (!options.captionLang && options.mode !== "recap") return;
+  if (!req.user) {
+    throw new AuthError(401, options.mode === "recap" ? "Create a free account to make movie recaps." : "Create a free account to translate your captions.", "auth_required");
+  }
   const ai = await userAiConfig(req.user.id);
   if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
 }
@@ -409,7 +429,7 @@ function summaryView(p) {
   return {
     id: p.id, status: p.status, name: p.source.title || p.source.name, createdAt: p.createdAt,
     nClips: (p.clips || []).length, progress: p.progress ?? 0,
-    mode: p.options?.mode === "parts" ? "parts" : "clips", aspect: p.options?.aspect || "9:16",
+    mode: ["parts", "recap"].includes(p.options?.mode) ? p.options.mode : "clips", aspect: p.options?.aspect || "9:16",
     sourceKind: p.source.kind, message: ["queued", "running"].includes(p.status) ? p.message || null : null,
     error: p.status === "error" ? p.error || null : null,
     thumbUrl: thumb ? `/api/projects/${p.id}/clips/${thumb.id}/thumb?v=${thumb.version || 0}` : null,
@@ -857,6 +877,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (jobs.isActive(p.id)) return res.json(projectView(p));
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
   if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
+  if (p.options.mode === "recap") throw new HttpError(409, "This project is a movie recap. Start a new recap for a different version.");
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   const n = req.body?.n != null ? Math.min(100, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n; // up to 100 per project
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
@@ -945,6 +966,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
 // Re-render with a new look (aspect / captions / effects), no re-transcription.
 app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
+  if (p.options?.mode === "recap") throw new HttpError(409, "Movie recaps can't be restyled yet. Start a new recap to change the style or voice.");
   if (!store.get(p.id)) throw new HttpError(409, "This project can't be re-rendered.");
   if (jobs.isActive(p.id)) throw new HttpError(409, "This project is already processing.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) {
@@ -1216,6 +1238,7 @@ app.post("/api/projects/:id/clips/:clipId/reaction", (req, res, next) => reactio
 }));
 
 app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
+  if (store.get(req.params.id)?.options?.mode === "recap") throw new HttpError(409, "Movie recaps can't be edited clip by clip yet.");
   const p = await findProject(req, req.params.id);
   const { clipId } = req.params;
   if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");

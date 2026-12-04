@@ -151,7 +151,12 @@ def run(
     caption_lang: str = typer.Option(None, "--caption-lang", help="Burn captions translated into this language"),
     fill: bool = typer.Option(False, "--fill", help="Add extra picks if the video can't fill --n"),
     quality: int = typer.Option(None, "--quality", help="Link downloads: max height (1080|720|480)"),
-    mode: str = typer.Option("clips", "--mode", help="clips (best moments) | parts (split the whole video)"),
+    mode: str = typer.Option("clips", "--mode", help="clips (best moments) | parts (split the whole video) | recap (narrated recap)"),
+    recap_style: str = typer.Option(None, "--recap-style", help="Recap: dramatic|funny|explained|fast"),
+    recap_minutes: float = typer.Option(None, "--recap-minutes", help="Recap: narration minutes (1-20)"),
+    recap_voice: str = typer.Option(None, "--recap-voice", help="Recap: voice id"),
+    recap_spoilers: bool = typer.Option(None, "--recap-spoilers/--recap-no-spoilers"),
+    recap_notes: str = typer.Option(None, "--recap-notes", help="Recap: style wishes"),
     part_len: float = typer.Option(None, "--part-len", help="Parts mode: target seconds per part"),
     part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
     part_label: bool = typer.Option(None, "--part-label/--no-part-label", help="'Part 1 of 4' card on each part"),
@@ -198,6 +203,16 @@ def run(
         cfg.instruction = instruction
     cfg.fill = fill
     cfg.mode = mode
+    if recap_style:
+        cfg.recap_style = recap_style
+    if recap_minutes:
+        cfg.recap_minutes = min(20.0, max(1.0, recap_minutes))
+    if recap_voice:
+        cfg.recap_voice = recap_voice
+    if recap_spoilers is not None:
+        cfg.recap_spoilers = recap_spoilers
+    if recap_notes:
+        cfg.recap_notes = recap_notes.strip()[:500] or None
     if quality:
         cfg.max_download_height = max(240, min(2160, quality))
     if part_len:
