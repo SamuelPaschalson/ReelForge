@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { XIcon, Spinner } from "./Icons.jsx";
 
 // Record a reaction while the finished clip plays, perfectly in step:
@@ -21,6 +21,129 @@ const REACTIONS = [
 ];
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+// Reaction time -> clip time. During a talking pause the clip is frozen at h.at.
+function clipTimeAt(rt, holds) {
+  let shift = 0;
+  for (const h of [...holds].sort((a, b) => a.at - b.at)) {
+    const start = h.at + shift;
+    if (rt < start) break;
+    if (rt < start + h.dur) return { t: h.at, frozen: true };
+    shift += h.dur;
+  }
+  return { t: rt - shift, frozen: false };
+}
+const STAMP_LOOK = {
+  lol: ["LOL", "#FFD700", "#141414"], fire: ["FIRE", "#FF4F00", "#fff"], wow: ["WOW", "#3D8AFF", "#fff"],
+  dead: ["DEAD", "#7A44E0", "#fff"], facts: ["FACTS", "#3AB857", "#fff"], cap: ["CAP", "#E84040", "#fff"], love: ["LOVE", "#FF40A0", "#fff"],
+};
+const STAMP_SPOTS = [[30, 22, -7], [70, 26, 6], [50, 18, -4], [32, 34, 5], [68, 16, -6]];
+
+// What the finished clip will look like: the clip with your reaction placed on it, played in sync.
+function ReactionPreview({ clipUrl, rxUrl, rxRef, duration, holds, stamps, pos, voice }) {
+  const clip = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [rt, setRt] = useState(0);
+  const [frozen, setFrozen] = useState(false);
+  const [ct, setCt] = useState(0);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    let raf;
+    const step = () => {
+      const r = rxRef.current, c = clip.current;
+      if (r && c) {
+        const now = r.currentTime || 0;
+        const m = clipTimeAt(now, holds);
+        if (m.frozen) {
+          if (!c.paused) c.pause();
+          if (Math.abs(c.currentTime - m.t) > 0.05) c.currentTime = m.t;
+        } else {
+          if (Math.abs(c.currentTime - m.t) > 0.25) c.currentTime = m.t;
+          if (c.paused && !c.ended) c.play().catch(() => {});
+        }
+        setRt(now); setFrozen(m.frozen); setCt(m.t);
+        if (r.ended || now >= duration) { setPlaying(false); c.pause(); }
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, holds, duration, rxRef]);
+
+  async function toggle() {
+    const r = rxRef.current, c = clip.current;
+    if (!r || !c) return;
+    if (playing) { r.pause(); c.pause(); setPlaying(false); return; }
+    if (r.ended || r.currentTime >= duration - 0.05) r.currentTime = 0;
+    try { await r.play(); setPlaying(true); } catch { /* ignore */ }
+  }
+
+  function seek(v) {
+    const r = rxRef.current, c = clip.current;
+    if (!r || !c) return;
+    r.currentTime = v;
+    const m = clipTimeAt(v, holds);
+    c.currentTime = m.t;
+    setRt(v); setFrozen(m.frozen); setCt(m.t);
+  }
+
+  const stack = pos === "top" || pos === "bottom";
+  const pip = {
+    tl: { left: "4%", top: "6%" }, tr: { right: "4%", top: "6%" },
+    bl: { left: "4%", bottom: "16%" }, br: { right: "4%", bottom: "16%" },
+  }[pos];
+  const rxVideo = (
+    <video ref={rxRef} src={rxUrl} playsInline muted={voice === "mute"} preload="auto"
+      className={stack ? "h-full w-full object-cover" : "block w-full"} />
+  );
+  const active = stamps
+    .map((x, i) => ({ ...x, i }))
+    .filter((x) => !frozen && ct >= x.t && ct < x.t + 1.4);
+
+  return (
+    <div className="mx-auto w-full max-w-[340px]">
+      <div className="relative aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-2xl bg-black" onClick={toggle}>
+        {stack ? (
+          <div className="flex h-full flex-col">
+            {pos === "top" && <div className="h-1/2 overflow-hidden">{rxVideo}</div>}
+            <div className="h-1/2 overflow-hidden"><video ref={clip} src={clipUrl} playsInline preload="auto" className="h-full w-full object-cover" /></div>
+            {pos === "bottom" && <div className="h-1/2 overflow-hidden">{rxVideo}</div>}
+          </div>
+        ) : (
+          <>
+            <video ref={clip} src={clipUrl} playsInline preload="auto" className="h-full w-full object-contain" />
+            <div className="absolute w-[36%] border-[3px] border-white bg-black shadow-lg transition-all duration-300" style={pip}>{rxVideo}</div>
+          </>
+        )}
+        {active.map((x) => {
+          const [label, bg, fg] = STAMP_LOOK[x.kind] || STAMP_LOOK.lol;
+          const [l, tp, rot] = STAMP_SPOTS[x.i % STAMP_SPOTS.length];
+          return (
+            <span key={x.i} className="pointer-events-none absolute" style={{ left: `${l}%`, top: `${tp}%`, transform: `translate(-50%,-50%) rotate(${rot}deg)` }}>
+              <span className="animate-pop-in block rounded-md px-2 py-0.5 font-display text-xl font-extrabold" style={{ background: bg, color: fg }}>{label}</span>
+            </span>
+          );
+        })}
+        {frozen && <span className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">Clip paused while you talk</span>}
+        {!playing && (
+          <div className="absolute inset-0 grid place-items-center bg-black/25">
+            <span className="grid h-14 w-14 place-items-center rounded-full bg-white/90 text-ink shadow-lg">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+            </span>
+          </div>
+        )}
+        <span className="absolute left-2 top-2 rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">Preview</span>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <button type="button" onClick={toggle} className="btn-ghost cursor-pointer px-3 py-1.5 text-xs">{playing ? "Pause" : "Play"}</button>
+        <input type="range" min="0" max={Math.max(0.1, duration)} step="0.05" value={Math.min(rt, duration)}
+          onChange={(e) => seek(Number(e.target.value))} className="flex-1 accent-[var(--color-primary,#5b3df5)]" aria-label="Preview position" />
+        <span className="w-10 text-right text-xs tabular-nums text-ink-500">{mmss(rt)}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttached, onClose }) {
   const cam = useRef(null);
   const clipVid = useRef(null);
@@ -42,6 +165,7 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
   const [stampCount, setStampCount] = useState(0);
   const [pos, setPos] = useState("tr");
   const [voice, setVoice] = useState("mix");
+  const [recDur, setRecDur] = useState(0);
   // Recording clock that ignores "Pause all" time (matches the recorded file).
   const clock = useRef({ start: 0, pausedAt: 0, paused: 0 });
   const elapsed = () => {
@@ -59,33 +183,41 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
     return () => document.removeEventListener("play", onPlay, true);
   }, []);
 
-  // Camera + microphone.
+  // Camera + microphone: on while recording only. Turned off as soon as recording stops.
+  const alive = useRef(true);
+  function stopCamera() {
+    stream.current?.getTracks().forEach((tr) => tr.stop());
+    stream.current = null;
+    if (cam.current) cam.current.srcObject = null;
+  }
+  async function openCamera() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError("Recording isn't supported in this browser. Try Chrome, Edge, Firefox or Safari, or upload a video instead.");
+      return;
+    }
+    setPhase("starting");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+      if (!alive.current) { s.getTracks().forEach((tr) => tr.stop()); return; }
+      stream.current = s;
+      if (cam.current) cam.current.srcObject = s;
+      setPhase("ready");
+    } catch (e) {
+      setError(e?.name === "NotAllowedError"
+        ? "Camera access was blocked. Allow the camera and microphone for this site in your browser, then try again."
+        : "We couldn't open your camera. Check that no other app is using it, then try again.");
+    }
+  }
   useEffect(() => {
-    let live = true;
-    (async () => {
-      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-        setError("Recording isn't supported in this browser. Try Chrome, Edge, Firefox or Safari, or upload a video instead.");
-        return;
-      }
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: { echoCancellation: true, noiseSuppression: true },
-        });
-        if (!live) { s.getTracks().forEach((tr) => tr.stop()); return; }
-        stream.current = s;
-        if (cam.current) cam.current.srcObject = s;
-        setPhase("ready");
-      } catch (e) {
-        setError(e?.name === "NotAllowedError"
-          ? "Camera access was blocked. Allow the camera and microphone for this site in your browser, then try again."
-          : "We couldn't open your camera. Check that no other app is using it, then try again.");
-      }
-    })();
+    alive.current = true;
+    openCamera();
     return () => {
-      live = false;
+      alive.current = false;
       try { rec.current?.state !== "inactive" && rec.current?.stop(); } catch { /* ignore */ }
-      stream.current?.getTracks().forEach((tr) => tr.stop());
+      stopCamera();
     };
   }, []);
 
@@ -129,6 +261,8 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
     const r = new MediaRecorder(stream.current, type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : undefined);
     r.ondataavailable = (e) => { if (e.data?.size) chunks.current.push(e.data); };
     r.onstop = () => {
+      setRecDur(Math.max(0.1, elapsed()));
+      stopCamera(); // done recording: camera and mic off
       const b = new Blob(chunks.current, { type: r.mimeType || "video/webm" });
       setBlob(b);
       setPhase("review");
@@ -190,7 +324,7 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
     setBlob(null);
     setT(0);
     if (clipVid.current) clipVid.current.currentTime = 0;
-    setPhase("ready");
+    openCamera(); // back on only for the new take
   }
 
   async function use() {
@@ -216,7 +350,7 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
     }
   }
 
-  const reviewUrl = blob ? URL.createObjectURL(blob) : null;
+  const reviewUrl = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
   useEffect(() => () => reviewUrl && URL.revokeObjectURL(reviewUrl), [reviewUrl]);
   const live = phase === "recording" || phase === "paused" || phase === "talking";
 
@@ -232,7 +366,14 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
           <button type="button" onClick={onClose} disabled={phase === "uploading"} aria-label="Close" className="grid h-9 w-9 cursor-pointer place-items-center rounded-full text-ink-500 hover:bg-cream-100 hover:text-ink"><XIcon width="16" height="16" /></button>
         </div>
 
-        <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+        {(phase === "review" || phase === "uploading") && blob && (
+          <div className="p-4 sm:p-5">
+            <ReactionPreview clipUrl={clipUrl} rxUrl={reviewUrl} rxRef={review} duration={recDur}
+              holds={holds.current} stamps={stamps.current} pos={pos} voice={voice} />
+            <p className="mt-2 text-center text-xs text-ink-400">This is how your clip will look. Change "Place it" below and watch it move. Your camera and mic are off.</p>
+          </div>
+        )}
+        <div className={`grid gap-3 p-4 sm:grid-cols-2 sm:p-5 ${phase === "review" || phase === "uploading" ? "hidden" : ""}`}>
           {/* the clip, with sound */}
           <div className="relative overflow-hidden rounded-2xl bg-black">
             <video ref={clipVid} src={clipUrl} playsInline preload="auto" className="aspect-[9/16] max-h-[60dvh] w-full object-contain" />
@@ -249,9 +390,7 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
           </div>
           {/* you */}
           <div className="relative overflow-hidden rounded-2xl bg-night">
-            {phase === "review" || phase === "uploading"
-              ? <video ref={review} src={reviewUrl} controls playsInline className="aspect-[9/16] max-h-[60dvh] w-full object-contain" />
-              : <video ref={cam} autoPlay muted playsInline className="aspect-[9/16] max-h-[60dvh] w-full -scale-x-100 object-cover" />}
+            <video ref={cam} autoPlay muted playsInline className="aspect-[9/16] max-h-[60dvh] w-full -scale-x-100 object-cover" />
             <span className="absolute left-2 top-2 rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">You</span>
             {phase === "countdown" && (
               <div className="absolute inset-0 grid place-items-center bg-black/40">
