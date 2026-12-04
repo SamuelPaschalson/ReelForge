@@ -380,7 +380,8 @@ def render_clip(
     graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None,
                                          inputs, np_ass_path.name if np_ass_path else None)
 
-    tmp = out_path.with_name(out_path.stem + ".part.mp4")
+    import os as _os
+    tmp = out_path.with_name(f"{out_path.stem}.{_os.getpid()}.part.mp4")  # one writer per file, even if an old render lingers
     cmd = [
         ffmpeg_bin(), "-y", "-v", "error",
         # the clip is cut at the input, so looping stickers can't stretch it
