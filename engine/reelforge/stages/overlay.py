@@ -231,3 +231,46 @@ def append_texts(ass_path: Path, texts: list[dict], W: int, H: int, font: str = 
         y = int(TEXT_POS[t["pos"]] * H)
         s += f"Dialogue: 5,{_ts(t['start'])},{_ts(t['end'])},{st},,0,0,0,,{{\\an5\\pos({W // 2},{y})\\fad(150,150)}}{t['text']}\n"
     ass_path.write_text(s, encoding="utf-8")
+
+
+# Reaction stamps tapped while recording a reaction: big word stamps that pop in.
+# (libass can't draw colour emoji, so the emoji live on the app's buttons.)
+STAMPS = {  # kind: (label, box colour &HBBGGRR, text colour, sound)
+    "lol": ("LOL", "&H0000D7FF", "&H00141414", "pop"),
+    "fire": ("FIRE", "&H00004FFF", "&H00FFFFFF", "boom"),
+    "wow": ("WOW", "&H00FF8A3D", "&H00FFFFFF", "ding"),
+    "dead": ("DEAD", "&H00E0447A", "&H00FFFFFF", "bass"),
+    "facts": ("FACTS", "&H0057B83A", "&H00FFFFFF", "impact"),
+    "cap": ("CAP", "&H004040E8", "&H00FFFFFF", "swoosh"),
+    "love": ("LOVE", "&H00A040FF", "&H00FFFFFF", "pop"),
+}
+STAMP_S = 1.4
+
+
+def clip_stamps(raw, duration: float) -> list[tuple[float, str]]:
+    out = []
+    for it in (raw or [])[:60]:
+        try:
+            t, kind = float(it.get("t")), str(it.get("kind"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if kind in STAMPS and 0 <= t < duration:
+            out.append((round(t, 3), kind))
+    return sorted(out)
+
+
+def append_stamps(ass_path: Path, stamps: list[tuple[float, str]], W: int, H: int, font: str = "Arial") -> None:
+    """Pop-in word stamps at the tapped moments, alternating positions and tilts."""
+    s = ass_path.read_text(encoding="utf-8")
+    px = int(0.075 * H if H >= W else 0.11 * H)
+    styles = "".join(
+        f"Style: Stamp_{k},{font},{px},{fg},&H000000FF,{bg},{bg},-1,0,0,0,100,100,2,0,3,{max(8, px // 4)},0,5,0,0,0,1\n"
+        for k, (_, bg, fg, _) in STAMPS.items())
+    s = s.replace("\n\n[Events]", "\n" + styles + "\n[Events]", 1)
+    spots = [(0.30, 0.22, -7), (0.70, 0.26, 6), (0.50, 0.18, -4), (0.32, 0.34, 5), (0.68, 0.16, -6)]
+    for i, (t, kind) in enumerate(stamps):
+        x, y, rot = spots[i % len(spots)]
+        anim = (f"\\an5\\pos({int(x * W)},{int(y * H)})\\frz{rot}\\fscx40\\fscy40"
+                f"\\t(0,140,\\fscx118\\fscy118)\\t(140,260,\\fscx100\\fscy100)\\fad(60,220)")
+        s += f"Dialogue: 6,{_ts(t)},{_ts(t + STAMP_S)},Stamp_{kind},,0,0,0,,{{{anim}}}{STAMPS[kind][0]}\n"
+    ass_path.write_text(s, encoding="utf-8")

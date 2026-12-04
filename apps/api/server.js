@@ -1169,6 +1169,19 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
 
 // The user's own reaction video for one clip (face cam, commentary): shown
 // picture-in-picture or stacked, synced to the clip's start. Up to 1 GB.
+// Talking pauses {at, dur} and reaction stamps {t, kind} from the reaction recorder.
+const STAMP_KINDS = ["lol", "fire", "wow", "dead", "facts", "cap", "love"];
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : NaN);
+function cleanHolds(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 50)
+    .map((h) => ({ at: Math.round(num(h?.at) * 1000) / 1000, dur: Math.round(num(h?.dur) * 1000) / 1000 }))
+    .filter((h) => h.at >= 0 && h.at < 36000 && h.dur >= 0.3 && h.dur <= 600);
+}
+function cleanStamps(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 60)
+    .map((x) => ({ t: Math.round(num(x?.t) * 1000) / 1000, kind: String(x?.kind || "") }))
+    .filter((x) => x.t >= 0 && x.t < 36000 && STAMP_KINDS.includes(x.kind));
+}
 const reactionUpload = multer({
   storage: multer.diskStorage({ destination: UPLOADS_DIR, filename: (_r, f, cb) => cb(null, `rx_${nanoid(12)}${path.extname(f.originalname).toLowerCase()}`) }),
   limits: { fileSize: 1024 * 1024 * 1024, files: 1 },
@@ -1189,7 +1202,15 @@ app.post("/api/projects/:id/clips/:clipId/reaction", (req, res, next) => reactio
   if (prev.reaction?.file) fs.rmSync(path.join(dir, prev.reaction.file), { force: true });
   const name = `${clipId}.reaction${path.extname(req.file.path)}`;
   fs.renameSync(req.file.path, path.join(dir, name));
-  const reaction = { file: name, pos: prev.reaction?.pos || "tr", audio: prev.reaction?.audio || "mix", original: req.file.originalname.slice(0, 120) };
+  // A recorded reaction brings its talking pauses and reaction stamps (an uploaded file has none).
+  const parse = (v) => { try { return JSON.parse(String(v || "[]")); } catch { return []; } };
+  const reaction = {
+    file: name,
+    pos: ["tl", "tr", "bl", "br", "top", "bottom"].includes(req.body?.pos) ? req.body.pos : (prev.reaction?.pos || "tr"),
+    audio: req.body?.audio === "mute" ? "mute" : (req.body?.audio === "mix" ? "mix" : (prev.reaction?.audio || "mix")),
+    original: req.file.originalname.slice(0, 120),
+    holds: cleanHolds(parse(req.body?.holds)), stamps: cleanStamps(parse(req.body?.stamps)),
+  };
   fs.writeFileSync(file, JSON.stringify({ ...prev, reaction }));
   res.json({ reaction });
 }));
@@ -1240,6 +1261,8 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
         ...reaction,
         pos: ["tl", "tr", "bl", "br", "top", "bottom"].includes(b.reaction.pos) ? b.reaction.pos : reaction.pos,
         audio: b.reaction.audio === "mute" ? "mute" : "mix",
+        ...(Array.isArray(b.reaction.holds) ? { holds: cleanHolds(b.reaction.holds) } : {}),
+        ...(Array.isArray(b.reaction.stamps) ? { stamps: cleanStamps(b.reaction.stamps) } : {}),
       };
     }
     const layout = b.layout === undefined ? prev.layout : (LAYOUT_IDS.includes(b.layout) ? b.layout : undefined);

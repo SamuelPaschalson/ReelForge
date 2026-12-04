@@ -251,3 +251,8 @@
   .ex-scene:first-child { opacity: 1; }
   .ex-scene, .ex-rise, .ex-bar, .ex-draw, .ex-word, .ex-sweep { animation: none !important; }
 }
+
+/* reaction buttons: tapped emoji float up over the clip */
+@keyframes rx-float { 0% { opacity: 0; transform: translateY(0) scale(0.6); } 15% { opacity: 1; transform: translateY(-20px) scale(1.15); } 100% { opacity: 0; transform: translateY(-220px) scale(1); } }
+.rx-float { animation: rx-float 1.2s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) { .rx-float { animation-duration: 0.01ms; } }

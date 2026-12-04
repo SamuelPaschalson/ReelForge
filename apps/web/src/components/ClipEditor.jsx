@@ -254,7 +254,12 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
               onAttached={(rx) => { setReaction(rx); setExtraDirty(true); }} onClose={() => setRecording(false)} />
           )}
         </div>
-        {reaction && (
+        {reaction?.baked && !reaction?.file && (
+          <p className="mt-2 rounded-lg bg-honey/10 px-2.5 py-2 text-xs text-ink-600">
+            <b className="text-ink">Your reaction is in this clip.</b> We don't keep recordings, so it was deleted after the clip was made. Re-rendering this clip again removes the reaction unless you record or upload a new one.
+          </p>
+        )}
+        {reaction && !(reaction.baked && !reaction.file) && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 max-w-[160px] truncate text-xs font-semibold text-ink-600" title={reaction.original}>{reaction.original || "Reaction video"}</span>
             {[["tl", "Top left"], ["tr", "Top right"], ["bl", "Bottom left"], ["br", "Bottom right"], ["top", "Stacked on top"], ["bottom", "Stacked below"]].map(([v, label]) => (

@@ -721,6 +721,11 @@ def _render_clips(
             if plan.effects.texts:
                 from .stages.overlay import append_texts
                 append_texts(ass_path, plan.effects.texts, plan.out_w, plan.out_h, font=style.font)
+            rx_edit = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else {}
+            from .stages.overlay import STAMPS, append_stamps, clip_stamps
+            stamps = clip_stamps(rx_edit.get("stamps"), plan.duration)
+            if stamps:
+                append_stamps(ass_path, stamps, plan.out_w, plan.out_h, font=style.font)
             manual = edits.get("sfx")
             if isinstance(manual, list) and ana.source.has_audio:  # hand-placed in the editor
                 from .stages.sfx import manual_events
@@ -748,8 +753,39 @@ def _render_clips(
                 np_ass = now_playing_ass(plan.effects.overlays.now_playing, plan.out_w, plan.out_h,
                                          plan.duration, clips_dir / f"{cand.id}.np.ass", font=style.font)
 
+            if stamps and ana.source.has_audio:
+                plan.effects.sfx_events = sorted(list(plan.effects.sfx_events or []) + [(t, STAMPS[k][3]) for t, k in stamps])
+            # Reaction with talking pauses: render the clip alone, then lengthen it
+            # (freeze + quiet at each pause) and lay the continuous reaction over it.
+            from .stages.reaction_holds import clean_holds, compose as compose_holds
+            holds = clean_holds(rx_edit.get("holds"), plan.duration) if plan.effects.reaction else []
+            rx_for_holds = plan.effects.reaction if holds else None
+            if holds:
+                plan.effects.reaction = None
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=ana.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"), np_ass_path=np_ass)
+            if holds:
+                log(f"[render {cand.id}] adding your reaction with {len(holds)} talking pause(s)")
+                tmp = mp4_path.with_name(f"{cand.id}.holds.mp4")
+                compose_holds(mp4_path, Path(rx_for_holds["path"]), holds, rx_for_holds["pos"], rx_for_holds["audio"],
+                              plan.out_w, plan.out_h, bool(ana.source.has_audio), bool(rx_for_holds["has_audio"]),
+                              tmp, plan.duration)
+                tmp.replace(mp4_path)
+                plan.effects.reaction = rx_for_holds
+
+            # We don't keep reaction recordings: once the clip is made, delete the raw file
+            # and note that the reaction is now part of the clip.
+            if plan.effects.reaction:
+                try:
+                    Path(plan.effects.reaction["path"]).unlink(missing_ok=True)
+                    ed_path = clips_dir / f"{cand.id}.edits.json"
+                    ed = json.loads(ed_path.read_text(encoding="utf-8")) if ed_path.exists() else {}
+                    if isinstance(ed.get("reaction"), dict):
+                        ed["reaction"] = {**ed["reaction"], "file": None, "baked": True}
+                        write_atomic(ed_path, json.dumps(ed))
+                    log(f"[render {cand.id}] reaction added; the recording was deleted")
+                except OSError:
+                    pass
 
             srt_path = clips_dir / f"{cand.id}.srt"
             orig_sents = clip_sents if (edits.get("words") and not lang) else clip_sentences(ana, plan.in_, plan.out)
