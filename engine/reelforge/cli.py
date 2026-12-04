@@ -167,6 +167,7 @@ def run(
     mirror: bool = typer.Option(None, "--mirror/--no-mirror", help="Flip the picture left-right"),
     ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions", help="AI fixes misheard caption words"),
     max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit", help="Punch-ins on every spoken line"),
+    smart_cuts: bool = typer.Option(None, "--smart-cuts/--no-smart-cuts", help="Cut, speed up or keep each pause"),
     grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
@@ -217,6 +218,8 @@ def run(
         cfg.ai_captions = ai_captions
     if max_edit is not None:
         cfg.max_edit = max_edit
+    if smart_cuts is not None:
+        cfg.smart_cuts = smart_cuts
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
     if layout:
@@ -272,6 +275,7 @@ def rerender(
     mirror: bool = typer.Option(None, "--mirror/--no-mirror"),
     ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions"),
     max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit"),
+    smart_cuts: bool = typer.Option(None, "--smart-cuts/--no-smart-cuts"),
     grade: str = typer.Option(None, "--grade"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
@@ -295,6 +299,8 @@ def rerender(
         cfg.ai_captions = ai_captions
     if max_edit is not None:
         cfg.max_edit = max_edit
+    if smart_cuts is not None:
+        cfg.smart_cuts = smart_cuts
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
     if layout:

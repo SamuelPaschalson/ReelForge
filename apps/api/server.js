@@ -205,6 +205,7 @@ function parseOptions(body, plan) {
     mirror: boolOf(b.mirror, false),
     aiCaptions: boolOf(b.aiCaptions, true),
     maxEdit: boolOf(b.maxEdit, false),
+    smartCuts: boolOf(b.smartCuts, false),
     grade: ["cinematic", "vivid", "moody", "warm"].includes(b.grade) ? b.grade : null,
     // smart framing: which layouts (auto mixes them) and what sits between panels
     layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",

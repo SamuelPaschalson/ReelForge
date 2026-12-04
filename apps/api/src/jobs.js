@@ -79,6 +79,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.mirror ? "--mirror" : "--no-mirror");
   if (o.aiCaptions === false) args.push("--no-ai-captions");
   args.push(o.maxEdit ? "--max-edit" : "--no-max-edit");
+  args.push(o.smartCuts ? "--smart-cuts" : "--no-smart-cuts");
   args.push("--grade", o.grade || "none");
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");

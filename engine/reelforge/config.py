@@ -98,6 +98,7 @@ class Config:
     mirror: bool = False                   # flip the picture left-right (captions stay readable)
     ai_captions: bool = True               # AI checks captions for misheard words (needs an AI key)
     max_edit: bool = False                 # high-energy edit: punch-ins on every spoken line
+    smart_cuts: bool = False               # cut, speed up or keep each pause inside a clip
     grade: str | None = None               # colour look: cinematic | vivid | moody | warm (None: as shot)
     vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, RinDrow")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)

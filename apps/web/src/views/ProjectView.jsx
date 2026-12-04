@@ -144,7 +144,7 @@ function Details({ project, languages }) {
     ["Sound effects", { subtle: "Subtle", punchy: "Punchy" }[o.sfx] || "Off"],
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
-    ["Effects", [o.maxEdit && "Max edit", o.grade && `${o.grade[0].toUpperCase()}${o.grade.slice(1)} look`, o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.burnCaptions === false && "No captions"].filter(Boolean).join(" · ") || "None"],
+    ["Effects", [o.smartCuts && "Smart cuts", o.maxEdit && "Max edit", o.grade && `${o.grade[0].toUpperCase()}${o.grade.slice(1)} look`, o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.burnCaptions === false && "No captions"].filter(Boolean).join(" · ") || "None"],
   ];
   if (o.captionLang) rows.push(["Captions in", languages?.[o.captionLang] || o.captionLang]);
   if (o.instruction) rows.push(["AI brief", `“${o.instruction}”`]);

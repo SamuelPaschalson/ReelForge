@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import ReactionRecorder from "./ReactionRecorder.jsx";
 import { api } from "../api.js";
 import { SMART_LAYOUTS } from "./Uploader.jsx";
 import { RefreshIcon, Spinner } from "./Icons.jsx";
@@ -41,6 +42,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
   const [soundsDirty, setSoundsDirty] = useState(false);
   const [mirror, setMirror] = useState(null);       // null = follow the project
   const [layout, setLayout] = useState(null);       // smart layout locked on this clip; null = project
+  const [recording, setRecording] = useState(false);
   const [reaction, setReaction] = useState(null);   // { file, pos, audio, original } or null
   const [rxBusy, setRxBusy] = useState(false);
   const [texts, setTexts] = useState([]);           // text on the clip, source time
@@ -224,8 +226,13 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-bold text-ink">Your reaction</p>
-            <p className="text-xs text-ink-400">Add a video of you reacting or commenting. It plays from the start of the clip.</p>
+            <p className="text-xs text-ink-400">Record yourself while the clip plays, or upload a video. It plays from the start of the clip.</p>
           </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => setRecording(true)} disabled={rxBusy}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-magenta px-3 py-1 text-xs font-bold text-white transition-colors hover:bg-[#e8206a] disabled:opacity-60">
+            <span className="h-2 w-2 rounded-full bg-white" /> {reaction ? "Record again" : "Record reaction"}
+          </button>
           <label className={`chip chip-off cursor-pointer px-3 py-1 text-xs ${rxBusy ? "pointer-events-none opacity-60" : ""}`}>
             {rxBusy ? "Uploading…" : reaction ? "Replace video" : "+ Upload reaction"}
             <input type="file" accept="video/mp4,video/quicktime,video/webm,.mkv,.m4v" className="hidden" onChange={async (e) => {
@@ -241,6 +248,11 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
               } catch (err) { setError(err.message); } finally { setRxBusy(false); }
             }} />
           </label>
+          </div>
+          {recording && (
+            <ReactionRecorder clipUrl={clip.videoUrl} projectId={projectId} clipId={clip.id}
+              onAttached={(rx) => { setReaction(rx); setExtraDirty(true); }} onClose={() => setRecording(false)} />
+          )}
         </div>
         {reaction && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

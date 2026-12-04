@@ -99,7 +99,7 @@ export function securityHeaders(_req, res, next) {
   res.set("X-Content-Type-Options", "nosniff");
   res.set("Referrer-Policy", "no-referrer");
   res.set("X-Frame-Options", "SAMEORIGIN");
-  res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()");
+  res.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), interest-cohort=()"); // camera/mic: recording reactions, our own pages only
   res.set("Content-Security-Policy", CSP);
   // HSTS only when the deployment is actually served over HTTPS (never on a
   // plain-HTTP localhost dev box, where it would wrongly pin the browser).

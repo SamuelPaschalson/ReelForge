@@ -523,7 +523,7 @@ def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None
         "layout": [cfg.layout_lock, cfg.borders, cfg.layout_strict],
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
-        "max_edit": cfg.max_edit, "grade": cfg.grade,
+        "max_edit": cfg.max_edit, "grade": cfg.grade, "smart_cuts": cfg.smart_cuts,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -622,11 +622,24 @@ def _render_clips(
                                    log=lambda m, c=cand: log(f"[captions {c.id}] {m}"),
                                    audio_path=_caption_audio(project_dir, analysis))
             src_words = apply_word_edits(apply_word_edits(analysis.words, ai_fix), edits.get("words") or {})
+            # Smart cuts: tighten pauses (cut, speed up or keep each one), then run the
+            # rest of the edit on that tightened clip so everything stays in sync.
+            ana, orig_window = analysis, None
+            if cfg.smart_cuts and not cand.filler and not cand.part_index:
+                from .stages.smartcut import condense
+                try:
+                    tight = condense(analysis, cand, src_words, clips_dir, log=lambda m, c=cand: log(f"[cuts {c.id}] {m}"))
+                except Exception as exc:  # noqa: BLE001 - a clip without smart cuts beats a failed clip
+                    log(f"[cuts {cand.id}] skipped ({str(exc)[:120]})")
+                    tight = None
+                if tight:
+                    orig_window = (cand.start, cand.end)
+                    ana, cand, src_words = tight
             title = mapping.get(cand.suggested_title, cand.suggested_title) if (lang and cand.suggested_title) else None
             plan = build_plan(
-                cand, analysis.source.path, aspect=cfg.aspect,
+                cand, ana.source.path, aspect=cfg.aspect,
                 caption_style_id=style.id, normalize_audio=cfg.normalize_audio,
-                words=src_words, source_duration=analysis.source.duration,
+                words=src_words, source_duration=ana.source.duration,
                 lead_pad=cfg.lead_pad_s, tail_pad=cfg.tail_pad_s,
                 effects=_effects_for(cand, cfg, title),
                 denoise=cfg.denoise,
@@ -675,12 +688,12 @@ def _render_clips(
                 log(f"[qa {cand.id}] OK (reused)")
                 continue
 
-            speech = [(s.start - plan.in_, s.end - plan.in_) for s in analysis.speech_segments
-                      if s.end > plan.in_ and s.start < plan.out] if analysis.speech_segments else None
+            speech = [(s.start - plan.in_, s.end - plan.in_) for s in ana.speech_segments
+                      if s.end > plan.in_ and s.start < plan.out] if ana.speech_segments else None
             # A layout locked on this clip in the editor turns smart framing on for it.
             clip_layout = edits.get("layout") if edits.get("layout") in ("auto", "solo", "duo", "reaction", "context", "trio") else None
             rmode = "smart" if clip_layout else cfg.reframe_mode
-            reframe(analysis.source, plan, mode=rmode, scene_cuts=analysis.scene_cuts,
+            reframe(ana.source, plan, mode=rmode, scene_cuts=ana.scene_cuts,
                     progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech,
                     layout_lock=clip_layout or cfg.layout_lock, border=cfg.borders,
                     # a layout locked on one clip in the editor stays; a project choice is a preference
@@ -695,7 +708,7 @@ def _render_clips(
                 cap_style = dataclasses.replace(style, alignment=5, margin_v_frac=0.0)
 
             words = src_words
-            clip_sents = clip_sentences(analysis, plan.in_, plan.out)
+            clip_sents = clip_sentences(ana, plan.in_, plan.out)
             if edits.get("words"):  # captions/subtitles follow the corrected words
                 from .text import segment_sentences
 
@@ -709,19 +722,19 @@ def _render_clips(
                 from .stages.overlay import append_texts
                 append_texts(ass_path, plan.effects.texts, plan.out_w, plan.out_h, font=style.font)
             manual = edits.get("sfx")
-            if isinstance(manual, list) and analysis.source.has_audio:  # hand-placed in the editor
+            if isinstance(manual, list) and ana.source.has_audio:  # hand-placed in the editor
                 from .stages.sfx import manual_events
 
                 plan.effects.sfx_events = manual_events(manual, plan.in_, plan.duration)
-            elif cfg.sfx in ("subtle", "punchy") and analysis.source.has_audio:
+            elif cfg.sfx in ("subtle", "punchy") and ana.source.has_audio:
                 from .media import word_loudness
                 from .stages.sfx import emphasis_moments, plan_events
 
-                cuts = [c - plan.in_ for c in analysis.scene_cuts if plan.in_ < c < plan.out]
+                cuts = [c - plan.in_ for c in ana.scene_cuts if plan.in_ < c < plan.out]
                 cw = [(w.start - plan.in_, w.end - plan.in_, w.text) for w in src_words
                       if w.start >= plan.in_ and w.end <= plan.out]
                 try:
-                    loud = word_loudness(analysis.source.path, plan.in_, plan.out, [(a, b) for a, b, _ in cw])
+                    loud = word_loudness(ana.source.path, plan.in_, plan.out, [(a, b) for a, b, _ in cw])
                 except Exception:  # noqa: BLE001 - emphasis is a nice-to-have
                     loud = []
                 emphasis = emphasis_moments(cw, loud, plan.duration)
@@ -735,11 +748,11 @@ def _render_clips(
                 np_ass = now_playing_ass(plan.effects.overlays.now_playing, plan.out_w, plan.out_h,
                                          plan.duration, clips_dir / f"{cand.id}.np.ass", font=style.font)
 
-            render_clip(plan, mp4_path, ass_path=ass_path, has_audio=analysis.source.has_audio,
+            render_clip(plan, mp4_path, ass_path=ass_path, has_audio=ana.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"), np_ass_path=np_ass)
 
             srt_path = clips_dir / f"{cand.id}.srt"
-            orig_sents = clip_sents if (edits.get("words") and not lang) else clip_sentences(analysis, plan.in_, plan.out)
+            orig_sents = clip_sents if (edits.get("words") and not lang) else clip_sentences(ana, plan.in_, plan.out)
             write_srt(orig_sents, srt_path, offset=plan.in_, clip_end=plan.out)
             if lang:
                 write_srt(clip_sents, clips_dir / f"{cand.id}.{lang}.srt", offset=plan.in_, clip_end=plan.out)
@@ -758,8 +771,8 @@ def _render_clips(
             out.reason = (cand.scores.llm.reason if cand.scores.llm
                           else FILLER_REASON if cand.filler
                           else _why_chosen(out.transcript, plan.out - plan.in_, cand.scores))
-            out.start = plan.in_
-            out.end = plan.out
+            out.start = orig_window[0] if orig_window else plan.in_
+            out.end = orig_window[1] if orig_window else plan.out
             out.score = cand.scores.final
             out.layout = plan.layout
             out.qa = report
