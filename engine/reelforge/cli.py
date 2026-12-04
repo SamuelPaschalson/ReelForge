@@ -22,6 +22,7 @@ import typer
 
 from . import __version__
 from .config import Config
+from .stages.maxedit import GRADES
 
 app = typer.Typer(add_completion=False, help="RinDrow Core Clip Engine")
 
@@ -165,6 +166,8 @@ def run(
     sfx: str = typer.Option(None, "--sfx", help="Sound effects: off|subtle|punchy"),
     mirror: bool = typer.Option(None, "--mirror/--no-mirror", help="Flip the picture left-right"),
     ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions", help="AI fixes misheard caption words"),
+    max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit", help="Punch-ins on every spoken line"),
+    grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
     borders: str = typer.Option(None, "--borders", help="Smart framing: none|line|gap"),
@@ -212,6 +215,10 @@ def run(
         cfg.mirror = mirror
     if ai_captions is not None:
         cfg.ai_captions = ai_captions
+    if max_edit is not None:
+        cfg.max_edit = max_edit
+    if grade is not None:
+        cfg.grade = grade if grade in GRADES else None
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
@@ -264,6 +271,8 @@ def rerender(
     sfx: str = typer.Option(None, "--sfx"),
     mirror: bool = typer.Option(None, "--mirror/--no-mirror"),
     ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions"),
+    max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit"),
+    grade: str = typer.Option(None, "--grade"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
     borders: str = typer.Option(None, "--borders"),
@@ -284,6 +293,10 @@ def rerender(
         cfg.mirror = mirror
     if ai_captions is not None:
         cfg.ai_captions = ai_captions
+    if max_edit is not None:
+        cfg.max_edit = max_edit
+    if grade is not None:
+        cfg.grade = grade if grade in GRADES else None
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:

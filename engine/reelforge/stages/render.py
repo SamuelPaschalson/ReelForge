@@ -226,6 +226,13 @@ def build_filtergraph(
     if plan.effects.mirror:  # flip the picture only: watermark, overlays and captions come after
         parts.append(f"{current}hflip[mir]")
         current = "[mir]"
+    from .maxedit import grade_filter, punch_filter
+    if plan.effects.punches:  # Max edit: hard punch-ins per spoken line
+        parts.append(f"{current}{punch_filter(plan.effects.punches, W, H)}[pun]")
+        current = "[pun]"
+    if plan.effects.grade and grade_filter(plan.effects.grade):  # colour look
+        parts.append(f"{current}{grade_filter(plan.effects.grade)}[grd]")
+        current = "[grd]"
     zooms = zoom_moments(plan.effects.sfx_events) if plan.layout in ("crop", "fit") else []
     if zooms:  # "intensify": a quick punch-in on the picture
         parts.append(f"{current}{zoom_filter(zooms, W, H)}[zb]")

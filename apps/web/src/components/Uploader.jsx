@@ -158,6 +158,8 @@ export default function Uploader({ onCreated, preset = null }) {
   const [denoise, setDenoise] = useState(false);
   const [mirror, setMirror] = useState(false);
   const [aiCaptions, setAiCaptions] = useState(true);
+  const [maxEdit, setMaxEdit] = useState(false);
+  const [grade, setGrade] = useState("");
   const [layoutLock, setLayoutLock] = useState("auto");
   const [borders, setBorders] = useState("none");
   const [layoutStay, setLayoutStay] = useState(false);
@@ -330,7 +332,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, aiCaptions, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          denoise, mirror, aiCaptions, maxEdit, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -695,6 +697,13 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />
+              <Toggle on={maxEdit} onChange={setMaxEdit} label="Max edit" hint="High-energy recap style: the picture punches in on every other line and cuts back, like top commentary channels" />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-ink-500">Colour look</span>
+                {[["", "As shot"], ["cinematic", "Cinematic"], ["vivid", "Vivid"], ["moody", "Moody"], ["warm", "Warm"]].map(([id, label]) => (
+                  <Chip key={id || "none"} active={grade === id} onClick={() => setGrade(id)}>{label}</Chip>
+                ))}
+              </div>
               <Toggle on={aiCaptions} onChange={setAiCaptions} label="AI caption check" hint="Your connected AI fixes misheard names, slang and spelling in the captions. Timing stays exact; your own edits always win" />
               <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date and tag info from every export" />
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />

@@ -201,6 +201,9 @@ class EffectsPlan(BaseModel):
     sfx_events: list[tuple[float, str]] = Field(default_factory=list)  # filled after captions
     overlays: Optional[OverlayPlan] = None   # brand kit overlays (Pro)
     mirror: bool = False                  # flip the picture left-right (text is drawn after, so it reads normally)
+    # "Max edit": hard punch-ins that hold per spoken line, [[start, end, zoom], ...] in clip seconds
+    punches: list[list[float]] = Field(default_factory=list)
+    grade: Optional[str] = None           # colour look: cinematic | vivid | moody | warm
     texts: list[dict] = Field(default_factory=list)  # text added in the editor: {text, start, end (clip s), pos, style}
     # the user's own reaction video: {path, pos: tl|tr|bl|br|top|bottom, audio: mix|mute, has_audio}
     reaction: Optional[dict] = None

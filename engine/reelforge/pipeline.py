@@ -523,6 +523,7 @@ def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None
         "layout": [cfg.layout_lock, cfg.borders, cfg.layout_strict],
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
+        "max_edit": cfg.max_edit, "grade": cfg.grade,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -638,6 +639,12 @@ def _render_clips(
             # Per-clip choices from the editor win over the project's.
             if isinstance(edits.get("mirror"), bool):
                 plan.effects.mirror = edits["mirror"]
+            # Max edit: hard punch-ins that hold for each spoken line; colour look.
+            from .stages.maxedit import punch_segments
+            plan.effects.grade = cfg.grade
+            if cfg.max_edit:
+                plan.effects.punches = punch_segments(
+                    [w for w in src_words if w.end > plan.in_ and w.start < plan.out], plan.in_, plan.out)
             from .stages.overlay import clip_texts
             plan.effects.texts = clip_texts(edits.get("texts"), plan.in_, plan.duration)
             rx = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else None
