@@ -75,7 +75,8 @@ def mean_volume_db(path: Path) -> float | None:
     return -120.0 if m.group(1) == "-inf" else float(m.group(1))
 
 
-def qa_clip(out_path: Path, plan: EditPlan, captions_fit: bool = True) -> QAReport:
+def qa_clip(out_path: Path, plan: EditPlan, captions_fit: bool = True, extra_s: float = 0.0) -> QAReport:
+    """extra_s: seconds deliberately added after planning (reaction talking pauses)."""
     report = QAReport()
     try:
         info = probe(out_path)
@@ -85,7 +86,7 @@ def qa_clip(out_path: Path, plan: EditPlan, captions_fit: bool = True) -> QARepo
         return report
 
     # An outro card adds its seconds after the clip.
-    plan_duration = plan.duration + (plan.effects.overlays.outro_s if plan.effects.overlays else 0.0)
+    plan_duration = plan.duration + (plan.effects.overlays.outro_s if plan.effects.overlays else 0.0) + max(0.0, extra_s)
     report.playable = info.width is not None
     report.has_audio = info.has_audio
     report.duration_ok = abs(info.duration - plan_duration) <= DURATION_TOL
@@ -107,8 +108,9 @@ def qa_clip(out_path: Path, plan: EditPlan, captions_fit: bool = True) -> QARepo
         reasons.append(f"duration {info.duration:.2f}s vs expected {plan_duration:.2f}s")
     if not report.not_black:
         reasons.append("video is all-black")
+    # A caption line that is still too wide after shrinking is a cosmetic issue: warn, don't hide the clip.
     if not captions_fit:
-        reasons.append("captions overflow the safe area")
+        warnings.append("a caption line may run past the safe area")
     if static and plan.layout != "audio":
         warnings.append("video is visually static (slides/screen recording?)")
 
