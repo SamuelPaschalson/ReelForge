@@ -573,3 +573,38 @@ def voice(
     if bed:
         vo.mix_under(bed, out, mix_out or out.with_suffix(".mix.m4a"))
     typer.echo(f"{out}  {len(t)} sentences  {t[-1]['end']:.1f}s")
+
+
+@app.command("recap-script")
+def recap_script(
+    project_dir: Path = typer.Argument(..., help="An existing project output directory (transcribed)"),
+    style: str = typer.Option("dramatic", "--style", help="dramatic | funny | explained | fast"),
+    minutes: float = typer.Option(10, "--minutes", help="Narration length (1 to 20)"),
+    language: str = typer.Option("English", "--language"),
+    notes: str = typer.Option("", "--notes", help="Style wishes from the creator"),
+    no_spoilers: bool = typer.Option(False, "--no-spoilers"),
+):
+    """Movie recap, step 1: the connected AI writes the narration (text only; one request)."""
+    try:
+        from .recap import STYLES, write_script
+        if style not in STYLES:
+            raise ValueError("Unknown style.")
+        s = write_script(project_dir, Config.from_env(), style, minutes, language, notes, not no_spoilers)
+        typer.echo(f"{len(s['lines'])} lines: {s['title']}")
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+
+
+@app.command("recap-render")
+def recap_render(
+    project_dir: Path = typer.Argument(..., help="Project with recap/script.json"),
+    voice_id: str = typer.Option("am_michael", "--voice"),
+    speed: float = typer.Option(1.0, "--speed"),
+):
+    """Movie recap, step 2: voice the script locally, cut the film to it, mix (no AI, no credits)."""
+    try:
+        from .recap import assemble
+        out = assemble(project_dir, voice=voice_id, speed=speed, log=lambda m: typer.echo(m))
+        typer.echo(str(out))
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)

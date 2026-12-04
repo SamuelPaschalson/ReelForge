@@ -120,6 +120,77 @@ def synthesize(text: str, out_wav: str | Path, voice: str = DEFAULT_VOICE, speed
     return timings
 
 
+LINE_GAP_S = 0.35  # pause between narration lines
+POOL_MIN_LINES = 6  # longer scripts are voiced by 2 worker processes (~1.35x faster on 8 cores)
+
+_wk = None
+
+
+def _worker_init(threads: int) -> None:
+    global _wk
+    import onnxruntime as ort
+    from kokoro_onnx import Kokoro
+    o = ort.SessionOptions()
+    o.intra_op_num_threads = threads
+    o.inter_op_num_threads = 1
+    model, voices = MODEL_DIR / MODEL_FILE, MODEL_DIR / VOICES_FILE
+    _wk = Kokoro.from_session(ort.InferenceSession(str(model), o, providers=["CPUExecutionProvider"]), str(voices))
+
+
+def _worker_speak(job: tuple[str, str, float, str]):
+    import numpy as np
+    text, voice, speed, lang = job
+    audio, _sr = _wk.create(text, voice=voice, speed=speed, lang=lang)
+    return np.asarray(audio, dtype=np.float32)
+
+
+def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT_VOICE, speed: float = 1.0,
+                     log=print) -> list[tuple[float, float]]:
+    """Speak each line in turn into one WAV. Returns contiguous (start, end) spans per line
+    (each span includes the pause after it), so footage timed to the spans fills the
+    whole narration with no drift."""
+    import numpy as np
+    import soundfile as sf
+
+    if voice not in VOICES:
+        raise ValueError(f"unknown voice '{voice}'")
+    if not any(str(x or "").strip() for x in lines):
+        raise ValueError("the script is empty")
+    speed = min(1.4, max(0.7, float(speed)))
+    lang = VOICES[voice][1]
+    sgap = np.zeros(int(GAP_S * SAMPLE_RATE), dtype=np.float32)
+    lgap = np.zeros(int(LINE_GAP_S * SAMPLE_RATE), dtype=np.float32)
+    per_line = [split_sentences(line) for line in lines]
+    jobs = [(sent, voice, speed, lang) for sents in per_line for sent in sents]
+    if len(lines) >= POOL_MIN_LINES:
+        import os
+        from concurrent.futures import ProcessPoolExecutor
+        ensure_model(log)
+        threads = max(1, (os.cpu_count() or 4) // 2)
+        with ProcessPoolExecutor(2, initializer=_worker_init, initargs=(threads,)) as ex:
+            spoken = iter(list(ex.map(_worker_speak, jobs)))
+    else:
+        k = _engine(log)
+        spoken = (np.asarray(k.create(*j[:1], voice=voice, speed=speed, lang=lang)[0], dtype=np.float32) for j in jobs)
+    chunks, spans, n = [], [], 0
+    for i, sents in enumerate(per_line):
+        start = n / SAMPLE_RATE
+        for j, _sent in enumerate(sents):
+            audio = next(spoken)
+            chunks.append(audio)
+            n += len(audio)
+            if j + 1 < len(sents):
+                chunks.append(sgap)
+                n += len(sgap)
+        chunks.append(lgap)
+        n += len(lgap)
+        spans.append((round(start, 3), round(n / SAMPLE_RATE, 3)))
+    out_wav = Path(out_wav)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(out_wav), np.concatenate(chunks), SAMPLE_RATE)
+    return spans
+
+
 def mix_under(bed: str | Path, voice: str | Path, out: str | Path, bed_db: float = -16.0) -> Path:
     """Lay the narration over a bed (film audio or music), ducking the bed while the voice talks.
 
