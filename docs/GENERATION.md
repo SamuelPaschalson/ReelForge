@@ -125,7 +125,7 @@ Licences checked on GitHub. Re-check before shipping, and keep each project's li
 6. **Shotcraft-style recipes** rebuilt on HyperFrames: product promo and ad formats for a higher tier.
 7. **awesome-opus5-5-videos:** ongoing test prompts and inspiration.
 
-Right after step 3: **autopilot series** (section 6). Never: hypit (licence).
+Right after step 3: **autopilot series** (section 6) and **movie recaps** (section 5b). Never: hypit (licence).
 
 **Growth alongside:** creator/affiliate programme on the existing `?ref=` waitlist tracking, gifted credits for showcase creators (Admin > Users > Add), optional "made with RinDrow" watermark on free plans.
 
@@ -177,6 +177,26 @@ The everyday faceless format. Target: a finished 30 to 90 second vertical video 
 2. Image step alone (measure cost, check style consistency).
 3. Plan schema and prompt; assemble a sample video and review quality.
 4. Wire into jobs, projects and the UI; then credits and price preview.
+
+## 5b. Movie recaps (format, after story videos)
+
+A popular, monetisable niche: a film, series episode or set of clips becomes a narrated recap (one 8 to 15 minute video, or a series of Shorts). Built on the story-video pipeline (voiceover, scene plan, assembly).
+
+**Pipeline**
+1. **Input:** upload (film, episodes, trailers, clips) or a link to material the user may use.
+2. **Understanding:** transcription, scene detection, and the AI works out the plot, characters and key moments.
+3. **Recap script** (AI) in a chosen style: dramatic, funny, "explained", or a local voice such as a Pidgin narrator. Original writing that tells and comments on the story.
+4. **Voiceover** (section 5, step 2), with the film's audio ducked under the narration.
+5. **Scene matching:** short excerpts timed to each narration line, not long untouched stretches.
+6. **Finish:** captions, hook title, music and sound effects, brand kit, a source credit line in the description; export as one long video or a Shorts series.
+7. **Delivery:** download and edit; users post recaps themselves (RinDrow's own YouTube publishing stays out of recaps).
+
+**Principles**
+- Transformative by default: the narration and commentary lead, the footage supports them. That is what makes recaps defensible and monetisable.
+- Source credits are added automatically (good practice; credits are not a licence).
+- A short rights note on the recap screen: own footage, licensed, public domain, or commentary/review; claims can still happen, and disputes are for genuine fair use.
+- Suggested safe sources: public-domain films, studio trailers and press material, creators' own content.
+- **Not built:** features whose purpose is to stop Content ID from recognising footage (automatic flipping, cropping, pitch or speed changes aimed at the fingerprint check), and no marketing of RinDrow as a way to bypass Content ID. Existing creative tools (mirror, layouts) stay as creative tools.
 
 ## 6. Autopilot series
 
