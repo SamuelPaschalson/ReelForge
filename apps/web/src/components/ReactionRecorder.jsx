@@ -23,6 +23,17 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
   const [t, setT] = useState(0);
   const [blob, setBlob] = useState(null);
   const [error, setError] = useState(null);
+  const root = useRef(null);
+
+  // Only the recorder's videos may play: pause the clip viewer behind it (and
+  // anything else) so its sound isn't heard twice or picked up by the mic.
+  useEffect(() => {
+    const mine = (v) => root.current && root.current.contains(v);
+    document.querySelectorAll("video").forEach((v) => { if (!mine(v)) v.pause(); });
+    const onPlay = (e) => { if (e.target instanceof HTMLVideoElement && !mine(e.target)) e.target.pause(); };
+    document.addEventListener("play", onPlay, true);
+    return () => document.removeEventListener("play", onPlay, true);
+  }, []);
 
   // Camera + microphone.
   useEffect(() => {
@@ -143,7 +154,7 @@ export default function ReactionRecorder({ clipUrl, projectId, clipId, onAttache
   const live = phase === "recording" || phase === "paused";
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-night/85 p-0 backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-label="Record your reaction">
+    <div ref={root} className="fixed inset-0 z-[100] flex items-center justify-center bg-night/85 p-0 backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-label="Record your reaction">
       <div className="flex h-[100dvh] w-full max-w-4xl flex-col overflow-y-auto bg-paper sm:h-auto sm:max-h-[94vh] sm:rounded-[1.5rem]">
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <div className="flex items-center gap-2">
