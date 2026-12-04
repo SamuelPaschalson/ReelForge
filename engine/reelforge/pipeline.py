@@ -710,6 +710,7 @@ def _render_clips(
                 trim_silence=cfg.trim_silence and not cand.filler and not cand.part_index,
                 strip_metadata=cfg.clean_metadata,
                 exact=bool(cand.part_index) or user_trim,
+                src_w=ana.source.width, src_h=ana.source.height,
             )
             mp4_path = clips_dir / f"{cand.id}.mp4"
             # Per-clip choices from the editor win over the project's.
@@ -718,7 +719,7 @@ def _render_clips(
             # Max edit: hard punch-ins that hold for each spoken line; colour look.
             from .stages.maxedit import punch_segments
             plan.effects.grade = cfg.grade
-            if cfg.max_edit:
+            if cfg.max_edit and cfg.aspect != "original":
                 plan.effects.punches = punch_segments(
                     [w for w in src_words if w.end > plan.in_ and w.start < plan.out], plan.in_, plan.out)
             from .stages.overlay import clip_texts
@@ -766,6 +767,8 @@ def _render_clips(
             # A layout locked on this clip in the editor turns smart framing on for it.
             clip_layout = edits.get("layout") if edits.get("layout") in ("auto", "solo", "duo", "reaction", "context", "trio") else None
             rmode = "smart" if clip_layout else cfg.reframe_mode
+            if cfg.aspect == "original":  # the video as it is: whole frame, no crop, no tracking zoom
+                clip_layout, rmode = None, "fit"
             reframe(ana.source, plan, mode=rmode, scene_cuts=ana.scene_cuts,
                     progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech,
                     layout_lock=clip_layout or cfg.layout_lock, border=cfg.borders,

@@ -500,7 +500,7 @@ export default function ClipModal({ clip, projectId, sourceTitle, onClose, onPre
   }, [onClose, onPrev, onNext]);
 
   if (!clip) return null;
-  const wide = clip.aspect === "16:9";
+  const wide = clip.aspect === "16:9" || clip.aspect === "original";
 
   return (
     // Phones: a full-screen sheet that scrolls as one page. Larger screens: the centred two-column dialog.

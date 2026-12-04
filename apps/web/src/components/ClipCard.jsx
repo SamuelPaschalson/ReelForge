@@ -10,7 +10,7 @@ export function fmtDuration(s) {
   return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-const ASPECT_CLASS = { "9:16": "aspect-[9/16]", "4:5": "aspect-[4/5]", "1:1": "aspect-square", "16:9": "aspect-video" };
+const ASPECT_CLASS = { "9:16": "aspect-[9/16]", "4:5": "aspect-[4/5]", "1:1": "aspect-square", "16:9": "aspect-video", original: "aspect-video" };
 
 const PLATFORM_NAME = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", facebook: "Facebook" };
 

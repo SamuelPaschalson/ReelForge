@@ -36,7 +36,7 @@ import {
   PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, CpuIcon, InfoIcon, DownloadIcon, LinkIcon, ClockIcon,
 } from "../components/Icons.jsx";
 
-const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
+const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
 const STYLES = [["bold_center", "Bold pop"], ["karaoke", "Karaoke"], ["clean_lower", "Clean lower"], ["boxed", "Boxed"], ["bold_yellow", "Bold yellow"], ["neon", "Neon"], ["minimal", "Minimal"], ["impact", "Impact"]];
 const FRAMING = [["auto", "Auto"], ["crop", "Face crop"], ["fit", "Fit + blur"], ["split", "Split speakers"]];
 const STYLE_NAME = Object.fromEntries(STYLES);
@@ -274,7 +274,7 @@ function RestylePanel({ project, onDone, workspace }) {
         <span className="text-xs text-ink-400">Re-renders in seconds. No re-transcribing.</span>
       </div>
       <div className="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-        <div><p className="label">Aspect</p><div className="flex flex-wrap gap-2">{chips(ASPECTS.map((a) => [a, a]), aspect, setAspect)}</div></div>
+        <div><p className="label">Aspect</p><div className="flex flex-wrap gap-2">{chips(ASPECTS.map((a) => [a, a === "original" ? "Original" : a]), aspect, setAspect)}</div></div>
         <div><p className="label">Captions</p><div className="flex flex-wrap gap-2" onMouseLeave={() => setHoverStyle(null)}>
           {STYLES.map(([id, label]) => (
             <button key={id} onClick={() => setCaptionStyle(id)} onMouseEnter={() => setHoverStyle(id)} title={STYLE_LOOKS[id]?.desc}

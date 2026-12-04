@@ -20,10 +20,16 @@ _ASPECT_DIMS = {
     "1:1": (720, 720),
     "16:9": (1280, 720),
 }
-ASPECTS = tuple(_ASPECT_DIMS)
+ASPECTS = tuple(_ASPECT_DIMS) + ("original",)
 
 
-def aspect_dims(aspect: str) -> tuple[int, int]:
+def aspect_dims(aspect: str, src_w: int | None = None, src_h: int | None = None) -> tuple[int, int]:
+    """"original" keeps the source's own shape (short side 720, or smaller if the source is)."""
+    if aspect == "original":
+        if not src_w or not src_h:
+            return 1280, 720
+        scale = min(1.0, 720 / min(src_w, src_h))
+        return max(2, int(round(src_w * scale)) // 2 * 2), max(2, int(round(src_h * scale)) // 2 * 2)
     if aspect not in _ASPECT_DIMS:
         raise ValueError(f"Unsupported aspect '{aspect}'. Options: {sorted(_ASPECT_DIMS)}")
     return _ASPECT_DIMS[aspect]
@@ -89,8 +95,10 @@ def build_plan(
     trim_silence: bool = False,
     strip_metadata: bool = True,
     exact: bool = False,
+    src_w: int | None = None,
+    src_h: int | None = None,
 ) -> EditPlan:
-    out_w, out_h = aspect_dims(aspect)
+    out_w, out_h = aspect_dims(aspect, src_w, src_h)
     t_in, t_out = candidate.start, candidate.end
     if words and trim_silence:
         t_in, t_out = tighten_to_words(t_in, t_out, words)

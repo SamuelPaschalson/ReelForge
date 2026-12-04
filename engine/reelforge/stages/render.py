@@ -152,6 +152,9 @@ def build_filtergraph(
             parts.append(f"[bgc][wave]overlay=0:(H-h)/2:shortest=1[base]")
         else:
             parts.append("[bgc]null[base]")
+    elif plan.layout == "fit" and plan.aspect == "original":
+        # Original shape: just scale the whole frame (nothing to fill).
+        parts.append(f"[0:v]scale={W}:{H}:flags=lanczos,setsar=1[base]")
     elif plan.layout == "fit":
         sw, sh = max(2, (W // 8) // 2 * 2), max(2, (H // 8) // 2 * 2)
         parts.append("[0:v]split=2[bgsrc][fgsrc]")

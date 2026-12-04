@@ -78,7 +78,7 @@ export const config = {
   },
 };
 
-export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9"]);
+export const ASPECTS = new Set(["9:16", "4:5", "1:1", "16:9", "original"]);
 export const CAPTION_STYLES = new Set(["bold_center", "karaoke", "clean_lower", "boxed", "bold_yellow", "neon", "minimal", "impact"]);
 // Speech models (faster-whisper / CTranslate2, int8 on CPU). large-v3-turbo and
 // distil-large-v3.5 are multilingual, near-large-v3 quality, far faster and

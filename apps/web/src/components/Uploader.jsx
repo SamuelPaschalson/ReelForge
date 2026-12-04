@@ -8,7 +8,7 @@ import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
 import { pendingUpload } from "./CreateHero.jsx";
 import { normalizeLink } from "../linkUrl.js";
 
-const ASPECTS = ["9:16", "4:5", "1:1", "16:9"];
+const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
 const STYLES = [
   ["bold_center", "Bold"],
@@ -603,7 +603,8 @@ export default function Uploader({ onCreated, preset = null }) {
         {projectMode !== "recap" && (<>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Aspect ratio">
-            {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}>{a}</Chip>)}
+            {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}
+              title={a === "original" ? "The video's own shape, whole frame: no crop or zoom" : undefined}>{a === "original" ? "Original" : a}</Chip>)}
           </Field>
           {projectMode === "clips" && (
             <div>
