@@ -795,7 +795,7 @@ def _render_clips(
 
             write_atomic(clips_dir / f"{cand.id}.plan.json", plan.model_dump_json(indent=2, by_alias=True))
 
-            report = qa_clip(mp4_path, plan, captions_fit=cap.fits)
+            report = qa_clip(mp4_path, plan, captions_fit=cap.fits, extra_s=sum(d for _at, d in holds))
             out.path = str(mp4_path)
             out.srt_path = str(srt_path)
             out.title = cand.suggested_title
