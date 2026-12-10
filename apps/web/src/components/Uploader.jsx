@@ -770,7 +770,7 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />
               <Toggle on={coldOpen} onChange={setColdOpen} label="Hook opener" hint="Each clip opens on its most gripping line, then plays from the start. Viewers decide in the first 3 seconds. With an AI key, the AI picks the line and writes the hook title" />
-              <Toggle on={pace} onChange={setPace} label="Pace tightener" hint="Cuts um, uh and stutters (\"I I think\") and trims dead air between sentences. Laughs, reactions and music stay" />
+              <Toggle on={pace} onChange={setPace} label="Pace tightener" hint={'Cuts um, uh and stutters like "I I think" and trims dead air between sentences. Laughs, reactions and music stay'} />
               <Toggle on={smartCuts} onChange={setSmartCuts} label="Smart cuts" hint="Tightens pauses inside each clip: empty ones are cut, slow ones with something to see are sped up, and strong moments (reactions, laughs, action) stay" />
               <Toggle on={maxEdit} onChange={setMaxEdit} label="Max edit" hint="High-energy recap style: the picture punches in on every other line and cuts back, like top commentary channels" />
               <div className="flex flex-wrap items-center gap-1.5">
