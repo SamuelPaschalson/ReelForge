@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, useLiveEvents, withToken } from "../api.js";
+import { api, createProject, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
 import { requireAccount, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import StageTimeline from "../components/StageTimeline.jsx";
@@ -357,12 +357,62 @@ function GuestBanner({ hours = 24 }) {
   );
 }
 
+// Movie recap -> numbered Shorts: a new "split into parts" project made from the finished recap.
+const SHORT_LENGTHS = [[60, "1 min"], [90, "1:30"], [180, "3 min"]];
+function ShortsPanel({ project, onDone }) {
+  const clip = (project.clips || [])[0];
+  const [len, setLen] = useState(90);
+  const [captionStyle, setCaptionStyle] = useState("bold_center");
+  const [state, setState] = useState({ busy: false, error: null });
+  const total = clip ? Math.max(0, (clip.end || 0) - (clip.start || 0)) : 0;
+  const n = total ? Math.max(1, Math.round(total / len)) : null;
+  const make = async () => {
+    setState({ busy: true, error: null });
+    try {
+      const r = await createProject({
+        idempotencyKey: newIdempotencyKey(),
+        options: { fromClip: `${project.id}/${clip.id}`, mode: "parts", partLen: len, partLabel: true, aspect: "9:16",
+          captionStyle, reframe: "auto", model: "base", durationSec: Math.round(total) },
+      });
+      onDone();
+      navigate(`/p/${r.id}`);
+    } catch (e) {
+      setState({ busy: false, error: e.message });
+    }
+  };
+  if (!clip) return null;
+  return (
+    <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <FilmIcon width="18" height="18" className="text-clay" />
+        <h3 className="font-bold">Make Shorts from this recap</h3>
+        <span className="text-xs text-ink-400">Vertical parts with captions and "Part 1 of {n || "N"}", ready for TikTok, Reels and Shorts.</span>
+      </div>
+      <div className="mt-5 grid gap-5 md:grid-cols-2">
+        <div><p className="label">Length of each part</p><div className="flex flex-wrap gap-2">
+          {SHORT_LENGTHS.map(([s, label]) => <button key={s} onClick={() => setLen(s)} className={`chip ${len === s ? "chip-on" : "chip-off"}`}>{label}</button>)}
+        </div>{n && <p className="mt-1.5 text-xs text-ink-400">About {n} part{n === 1 ? "" : "s"}.</p>}</div>
+        <div><p className="label">Captions</p><div className="flex flex-wrap gap-2">
+          {STYLES.map(([id, label]) => <button key={id} onClick={() => setCaptionStyle(id)} title={STYLE_LOOKS[id]?.desc} className={`chip ${captionStyle === id ? "chip-on" : "chip-off"}`}>{label}</button>)}
+        </div></div>
+      </div>
+      <p className="mt-4 text-xs text-ink-400">This starts a new project and uses processing credits for the recap's length, like any video.</p>
+      {state.error && <p className="mt-3 text-sm text-magenta">{state.error}</p>}
+      <div className="mt-4 flex gap-2">
+        <button className="btn-primary px-5 py-2.5 text-sm" onClick={make} disabled={state.busy}>{state.busy && <Spinner width="16" height="16" />} Make the Shorts</button>
+        <button className="btn-ghost" onClick={onDone} disabled={state.busy}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 export default function ProjectView({ projectId }) {
   const { isGuest, workspace, isAdmin } = useAuth();
   const [project, setProject] = useState(null);
   const [missing, setMissing] = useState(false);
   const [openClip, setOpenClip] = useState(null);
   const [restyle, setRestyle] = useState(false);
+  const [shorts, setShorts] = useState(false);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -503,6 +553,11 @@ export default function ProjectView({ projectId }) {
                   <LayersIcon width="16" height="16" /> Restyle
                 </button>
               )}
+              {recapMode && (
+                <button onClick={() => setShorts((v) => !v)} className={`btn-ghost ${shorts ? "border-clay text-clay-600" : ""}`}>
+                  <FilmIcon width="16" height="16" /> Make Shorts
+                </button>
+              )}
               <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
             </>
           )}
@@ -614,6 +669,7 @@ export default function ProjectView({ projectId }) {
 
       {/* ------------------------------------------------ results */}
       {!working && more && project.status === "done" && <MorePanel project={project} have={clips.length} onDone={() => setMore(false)} />}
+      {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
       {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
 
       {project.status === "done" && clips.length === 0 && (

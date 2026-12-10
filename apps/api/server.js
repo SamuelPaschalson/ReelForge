@@ -748,7 +748,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   enforcePlanOverlays(options, req.user);
   if (process.env.DESKTOP_MODE === "1") await syncDesktopAssets(options, owner);
   const fp = IdempotencyStore.fingerprint(scope, {
-    options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null,
+    options, url: body.url || null, file: req.file ? [req.file.originalname, req.file.size] : null, fromClip: body.fromClip || null,
   });
   const replay = idem.lookup(scope, key, fp);
   if (replay && store.get(replay.id)) {
@@ -804,6 +804,18 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
       throw new HttpError(400, "Choose a video or audio file.");
     }
     source = { kind: "upload", name: path.basename(lp).slice(0, 200), input: lp };
+  } else if (body.fromClip && req.user) {
+    // A finished clip of yours as the new video (e.g. a movie recap split into Shorts).
+    const [srcId, clipId] = String(body.fromClip).split("/");
+    if (!/^clip_\d{1,3}$/.test(clipId || "")) throw new HttpError(400, "Choose one of your clips.");
+    const from = await findProject(req, srcId);
+    const clipPath = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.mp4`);
+    if (!fs.existsSync(clipPath)) throw new HttpError(404, "That clip isn't ready.");
+    const copy = path.join(UPLOADS_DIR, `${req.projectId}.mp4`);
+    fs.copyFileSync(clipPath, copy);
+    const clip = (from.clips || []).find((c) => c.id === clipId);
+    const name = `${(clip?.title || from.source?.title || "Recap").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 150)}.mp4`;
+    source = { kind: "upload", name, input: copy, title: name.replace(/\.mp4$/, "") };
   } else if (body.url) {
     const href = await validatePublicUrl(body.url);
     source = { kind: "url", name: href, input: href };
