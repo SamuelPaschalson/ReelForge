@@ -336,6 +336,7 @@ def run_pipeline(
     else:
         log("[select] heuristic-only (no LLM key configured)")
     selected = select_clips(candidates, cfg)
+    candidates, selected = _add_visual_moments(analysis, project_dir, candidates, selected, cfg, log)
     if len(selected) < cfg.target_clips and cfg.min_clip_s > 8 and cfg.length_auto:
         # Sparse speech (trailers, music videos): allow shorter clips to reach the count.
         from dataclasses import replace as _replace
@@ -363,6 +364,44 @@ def run_pipeline(
     log(f"[select] {len(candidates)} candidates -> {len(selected)} selected")
     return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
                    selected, llm_used, cfg, log, render, resume)
+
+
+def _add_visual_moments(analysis, project_dir, candidates, selected, cfg, log):
+    """Videos with little talking (sports, action, vlogs, music): moments found from sound
+    surges and fast cutting compete for every slot. Talking videos only use them to fill
+    slots the speech couldn't (before any fixed-length extra picks)."""
+    from .stages.moments import LOW_SPEECH_SHARE, speech_share, visual_candidates
+    audio = project_dir / "audio.wav"
+    if not audio.exists() or cfg.target_clips <= 0:
+        return candidates, selected
+    share = speech_share(analysis.speech_segments, analysis.source.duration)
+    low = share < LOW_SPEECH_SHARE
+    if not low and len(selected) >= cfg.target_clips:
+        return candidates, selected
+    nums = [int(c.id.split("_")[-1]) for c in candidates if c.id.split("_")[-1].isdigit()]
+    try:
+        vis = visual_candidates(audio, analysis.source.duration, list(analysis.scene_cuts or []), analysis.words,
+                                [] if low else selected, cfg.target_clips if low else cfg.target_clips - len(selected),
+                                cfg, max(nums, default=0) + 1)
+    except Exception as exc:  # noqa: BLE001 - speech clips still work without these
+        log(f"[select] visual moments skipped ({str(exc)[:100]})")
+        return candidates, selected
+    if not vis:
+        return candidates, selected
+    if low:
+        # best of both, no overlaps, by score
+        pool = sorted(selected + vis, key=lambda c: c.scores.final, reverse=True)
+        keep: list = []
+        for c in pool:
+            if len(keep) < cfg.target_clips and not any(c.start < k.end + 1.0 and k.start < c.end + 1.0 for k in keep):
+                keep.append(c)
+        for c in candidates + vis:
+            c.selected = c in keep
+        n_vis = sum(1 for c in keep if c.visual)
+        log(f"[select] little talking ({share:.0%} speech): {n_vis} moment(s) found from sound and cutting")
+        return candidates + vis, sorted(keep, key=lambda c: c.start)
+    log(f"[select] {len(vis)} more moment(s) found from sound and cutting")
+    return candidates + vis, selected + vis
 
 
 def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, cfg, log) -> Manifest:
@@ -908,6 +947,7 @@ def _render_clips(
                               if edits.get("words") else cand.transcript)[:1200]
             out.summary = _clip_summary(out.transcript, cand.description)
             out.reason = (cand.scores.llm.reason if cand.scores.llm
+                          else f"A big moment: {cand.visual}." if cand.visual
                           else FILLER_REASON if cand.filler
                           else _why_chosen(out.transcript, plan.out - plan.in_, cand.scores))
             out.start = orig_window[0] if orig_window else plan.in_
