@@ -61,51 +61,93 @@ def _rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(x * x))) if x.size else 0.0
 
 
+PACE_MIN_GAP_S = 0.4    # Pace Tightener trims shorter pauses too
+
+
 def plan_timeline(words: list, clip_start: float, clip_end: float, src: str, scene_cuts: list[float],
-                  has_audio: bool, log=None) -> list[tuple[float, float, float]]:
-    """[(src_start, src_end, speed)] covering the clip; cut pauses are left out."""
+                  has_audio: bool, log=None, pace: bool = False) -> list[tuple[float, float, float]]:
+    """[(src_start, src_end, speed)] covering the clip; cut pauses are left out.
+    pace: also cut filler words and stutters (stages/pace.py) and shorter pauses."""
     ws = [w for w in words if w.end > clip_start and w.start < clip_end]
     if len(ws) < 2:
         return [(clip_start, clip_end, 1.0)]
+    min_gap = PACE_MIN_GAP_S if pace else MIN_GAP_S
+    events: list[tuple[float, float, str]] = []   # (a, b, "cut" | "ramp")
+    fillers = stutters = 0
+    if pace:
+        from .pace import word_cuts
+        for a, b, why in word_cuts(ws):
+            events.append((max(a, clip_start), min(b, clip_end), "cut"))
+            if why == "filler":
+                fillers += 1
+            else:
+                stutters += 1
     gaps = []
     for prev, nxt in zip(ws, ws[1:]):
         a, b = prev.end + EDGE_PAD_S, nxt.start - EDGE_PAD_S
-        if b - a >= MIN_GAP_S - 2 * EDGE_PAD_S and nxt.start - prev.end >= MIN_GAP_S:
+        if b - a >= min_gap - 2 * EDGE_PAD_S and nxt.start - prev.end >= min_gap:
             gaps.append((a, b))
-    if not gaps:
-        return [(clip_start, clip_end, 1.0)]
+
+    # the clip's audio is read once and sliced: one FFmpeg seek instead of one per pause
+    clip_audio = _audio(src, clip_start, clip_end) if has_audio and gaps else np.zeros(0, np.float32)
+
+    def aud(a: float, b: float) -> np.ndarray:
+        i, j = int((a - clip_start) * 8000), int((b - clip_start) * 8000)
+        return clip_audio[max(0, i):max(0, j)]
 
     speech_rms = 1.0
-    if has_audio:
-        speech = np.concatenate([_audio(src, w.start, w.end) for w in ws[:: max(1, len(ws) // 25)]] or [np.zeros(1)])
+    if has_audio and gaps:
+        speech = np.concatenate([aud(w.start, w.end) for w in ws] or [np.zeros(1)])
         speech_rms = max(1.0, _rms(speech))
 
-    segs, cursor, kept, ramped, cut = [], clip_start, 0, 0, 0
+    kept = ramped = cut = 0
     for a, b in gaps:
         if any(a <= c <= b for c in scene_cuts):
-            decision = "keep"
-        else:
-            motion = _motion(src, a, b)
-            loud = _rms(_audio(src, a, b)) / speech_rms if has_audio else 0.0
-            decision = ("keep" if motion >= MOTION_KEEP or loud >= AUDIO_KEEP
-                        else "ramp" if motion >= MOTION_RAMP or loud >= AUDIO_RAMP
-                        else "cut")
+            kept += 1
+            continue
+        x = aud(a, b) if has_audio else np.zeros(1)
+        motion = _motion(src, a, b)
+        loud = _rms(x) / speech_rms if has_audio else 0.0
+        decision = ("keep" if motion >= MOTION_KEEP or loud >= AUDIO_KEEP
+                    else "ramp" if motion >= MOTION_RAMP or loud >= AUDIO_RAMP
+                    else "cut")
         if decision == "keep":
             kept += 1
             continue
-        if a > cursor:
-            segs.append((cursor, a, 1.0))
+        events.append((a, b, decision))
         if decision == "ramp":
-            segs.append((a, b, RAMP_SPEED))
             ramped += 1
         else:
             cut += 1
-        cursor = b
+
+    # merge overlapping events (a cut wins over a ramp) and lay out the kept segments
+    events.sort()
+    merged: list[list] = []
+    for a, b, d in events:
+        if b - a <= 0.04:
+            continue
+        if merged and a <= merged[-1][1] + 0.02:
+            m = merged[-1]
+            m[1] = max(m[1], b)
+            if d == "cut":
+                m[2] = "cut"
+        else:
+            merged.append([a, b, d])
+    segs, cursor = [], clip_start
+    for a, b, d in merged:
+        if a > cursor:
+            segs.append((cursor, a, 1.0))
+        if d == "ramp":
+            segs.append((max(a, cursor), b, RAMP_SPEED))
+        cursor = max(cursor, b)
     if clip_end > cursor:
         segs.append((cursor, clip_end, 1.0))
     if log:
-        log(f"smart cuts: {cut} pause(s) cut, {ramped} sped up, {kept} kept")
-    if len(segs) > MAX_SEGMENTS or not (cut or ramped):
+        msg = f"smart cuts: {cut} pause(s) cut, {ramped} sped up, {kept} kept"
+        if pace:
+            msg += f"; pace: {fillers} filler(s), {stutters} stutter(s)"
+        log(msg)
+    if len(segs) > MAX_SEGMENTS or not merged:
         return [(clip_start, clip_end, 1.0)]
     return [s for s in segs if s[1] - s[0] > 0.04]
 

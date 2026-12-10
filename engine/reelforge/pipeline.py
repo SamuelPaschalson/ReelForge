@@ -586,6 +586,7 @@ def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
         "max_edit": cfg.max_edit, "grade": cfg.grade, "smart_cuts": cfg.smart_cuts, "cold_open": cfg.cold_open,
+        "pace": cfg.pace,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -689,14 +690,14 @@ def _render_clips(
             # rest of the edit on that tightened clip so everything stays in sync.
             ana, orig_window = analysis, None
             tight = None
-            if (cfg.smart_cuts or cfg.cold_open) and not cand.filler and not cand.part_index:
+            if (cfg.smart_cuts or cfg.cold_open or cfg.pace) and not cand.filler and not cand.part_index:
                 from .stages.smartcut import plan_timeline, rebuild
                 try:
                     segs = [(cand.start, cand.end, 1.0)]
-                    if cfg.smart_cuts:
+                    if cfg.smart_cuts or cfg.pace:
                         segs = plan_timeline(src_words, cand.start, cand.end, str(analysis.source.path),
                                              list(analysis.scene_cuts or []), bool(analysis.source.has_audio),
-                                             lambda m, c=cand: log(f"[cuts {c.id}] {m}"))
+                                             lambda m, c=cand: log(f"[cuts {c.id}] {m}"), pace=cfg.pace)
                     hook = None
                     if cfg.cold_open:
                         from .stages.hook import choose as choose_hook

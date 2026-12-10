@@ -100,6 +100,7 @@ class Config:
     max_edit: bool = False                 # high-energy edit: punch-ins on every spoken line
     smart_cuts: bool = False               # cut, speed up or keep each pause inside a clip
     cold_open: bool = False                # Hook Engine: open each clip on its most gripping line
+    pace: bool = False                     # Pace Tightener: cut fillers (um, uh), stutters and dead air
     grade: str | None = None               # colour look: cinematic | vivid | moody | warm (None: as shot)
     vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, RinDrow")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)

@@ -86,6 +86,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.maxEdit ? "--max-edit" : "--no-max-edit");
   args.push(o.smartCuts ? "--smart-cuts" : "--no-smart-cuts");
   args.push(o.coldOpen ? "--cold-open" : "--no-cold-open");
+  args.push(o.pace ? "--pace" : "--no-pace");
   args.push("--grade", o.grade || "none");
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");

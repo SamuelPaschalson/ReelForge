@@ -174,6 +174,7 @@ def run(
     max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit", help="Punch-ins on every spoken line"),
     smart_cuts: bool = typer.Option(None, "--smart-cuts/--no-smart-cuts", help="Cut, speed up or keep each pause"),
     cold_open: bool = typer.Option(None, "--cold-open/--no-cold-open", help="Hook Engine: open on the most gripping line"),
+    pace: bool = typer.Option(None, "--pace/--no-pace", help="Pace Tightener: cut fillers, stutters and dead air"),
     grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
@@ -238,6 +239,8 @@ def run(
         cfg.smart_cuts = smart_cuts
     if cold_open is not None:
         cfg.cold_open = cold_open
+    if pace is not None:
+        cfg.pace = pace
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
     if layout:
@@ -295,6 +298,7 @@ def rerender(
     max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit"),
     smart_cuts: bool = typer.Option(None, "--smart-cuts/--no-smart-cuts"),
     cold_open: bool = typer.Option(None, "--cold-open/--no-cold-open"),
+    pace: bool = typer.Option(None, "--pace/--no-pace"),
     grade: str = typer.Option(None, "--grade"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
@@ -322,6 +326,8 @@ def rerender(
         cfg.smart_cuts = smart_cuts
     if cold_open is not None:
         cfg.cold_open = cold_open
+    if pace is not None:
+        cfg.pace = pace
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
     if layout:
