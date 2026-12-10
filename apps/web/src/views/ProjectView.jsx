@@ -145,7 +145,7 @@ function Details({ project, languages }) {
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
     ...(o.mode && o.mode !== "clips" ? [] : [["Edit intensity", ["As shot", "Clean", "Punchy", "Max"][intensityOf(o)] || "Custom"]]),
-    ["Effects", [o.coldOpen && "Hook opener", o.pace && "Pace tightener", o.smartCuts && "Smart cuts", o.maxEdit && "Max edit", o.grade && `${o.grade[0].toUpperCase()}${o.grade.slice(1)} look`, o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.burnCaptions === false && "No captions"].filter(Boolean).join(" · ") || "None"],
+    ["Effects", [o.coldOpen && "Hook opener", o.pace && "Pace tightener", o.smartCuts && "Smart cuts", o.maxEdit && "Max edit", o.grade && `${o.grade[0].toUpperCase()}${o.grade.slice(1)} look`, o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.loopEnd ? "Loop ending" : o.fadeOut !== false && "Fade out", o.burnCaptions === false && "No captions"].filter(Boolean).join(" · ") || "None"],
   ];
   if (o.captionLang) rows.push(["Captions in", languages?.[o.captionLang] || o.captionLang]);
   if (o.instruction) rows.push(["AI brief", `“${o.instruction}”`]);
@@ -230,7 +230,8 @@ function RestylePanel({ project, onDone, workspace }) {
   const [reframe, setReframe] = useState(o.reframe || "auto");
   const [progressBar, setProgressBar] = useState(!!o.progressBar);
   const [hookTitle, setHookTitle] = useState(o.hookTitle !== false);
-  const [fadeOut, setFadeOut] = useState(o.fadeOut !== false);
+  const [fadeOut, setFadeOut] = useState(o.fadeOut !== false && !o.loopEnd);
+  const [loopEnd, setLoopEnd] = useState(!!o.loopEnd);
   const [trimSilence, setTrimSilence] = useState(o.trimSilence !== false);
   const [denoise, setDenoise] = useState(!!o.denoise);
   const [mirror, setMirror] = useState(!!o.mirror);
@@ -242,7 +243,7 @@ function RestylePanel({ project, onDone, workspace }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const changed = aspect !== o.aspect || captionStyle !== o.captionStyle || reframe !== (o.reframe || "auto")
-    || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false)
+    || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false && !o.loopEnd) || loopEnd !== !!o.loopEnd
     || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || mirror !== !!o.mirror || captionLang !== (o.captionLang || "")
     || sfx !== (o.sfx || "off") || burnCaptions !== (o.burnCaptions !== false)
     || capPlace.y !== (o.captionY ?? null) || capPlace.animation !== (o.captionAnimation ?? null);
@@ -251,7 +252,7 @@ function RestylePanel({ project, onDone, workspace }) {
     setBusy(true);
     setError(null);
     try {
-      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, trimSilence, denoise, mirror, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, loopEnd, trimSilence, denoise, mirror, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
       onDone();
       // The progress card is at the top of the page: take the user there so the
       // re-render is visibly happening (the panel itself closes).
@@ -288,7 +289,8 @@ function RestylePanel({ project, onDone, workspace }) {
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setHookTitle((v) => !v)} className={`chip ${hookTitle ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.hook}>Hook title</button>
             <button onClick={() => setProgressBar((v) => !v)} className={`chip ${progressBar ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.progress}>Progress bar</button>
-            <button onClick={() => setFadeOut((v) => !v)} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.fade}>Fade out</button>
+            <button onClick={() => { setFadeOut((v) => !v); setLoopEnd(false); }} className={`chip ${fadeOut ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.fade}>Fade out</button>
+            <button onClick={() => { setLoopEnd((v) => !v); setFadeOut(false); }} className={`chip ${loopEnd ? "chip-on" : "chip-off"}`} title="The last moment blends into the first frame so replays feel seamless">Loop ending</button>
             <button onClick={() => setTrimSilence((v) => !v)} className={`chip ${trimSilence ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.trim}>Trim dead air</button>
             <button onClick={() => setDenoise((v) => !v)} className={`chip ${denoise ? "chip-on" : "chip-off"}`} title={EFFECT_HINTS.noise}>Reduce noise</button>
             <button onClick={() => setMirror((v) => !v)} className={`chip ${mirror ? "chip-on" : "chip-off"}`} title="Flip the picture left to right; text stays readable">Mirror</button>

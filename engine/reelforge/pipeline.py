@@ -194,7 +194,8 @@ def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> 
         # a "none" progress colour in the brand kit means no bar
         progress_bar=cfg.progress_bar and str((cfg.brand_kit or {}).get("progressColor", "")).lower() != "none",
         progress_color=_progress_color(cfg),
-        fade_out=cfg.fade_out,
+        fade_out=cfg.fade_out and not cfg.loop_end,   # a loop replaces the fade to black
+        loop=cfg.loop_end,
         watermark=cfg.watermark,
         watermark_image=resolve_image(cfg.watermark_image),
         watermark_position=cfg.watermark_position,

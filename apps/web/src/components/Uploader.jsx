@@ -183,6 +183,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [hookTitle, setHookTitle] = useState(true);
   const [progressBar, setProgressBar] = useState(false);
   const [fadeOut, setFadeOut] = useState(true);
+  const [loopEnd, setLoopEnd] = useState(false);
   const [denoise, setDenoise] = useState(false);
   const [mirror, setMirror] = useState(false);
   const [aiCaptions, setAiCaptions] = useState(true);
@@ -384,7 +385,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -805,7 +806,8 @@ export default function Uploader({ onCreated, preset = null }) {
             <div className="grid gap-4 sm:grid-cols-2">
               <Toggle on={hookTitle} onChange={setHookTitle} label="Hook title card" hint="Animated title over the first seconds (needs AI titles)" />
               <Toggle on={progressBar} onChange={setProgressBar} label="Progress bar" hint="Retention bar along the bottom edge" />
-              <Toggle on={fadeOut} onChange={setFadeOut} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
+              <Toggle on={fadeOut && !loopEnd} onChange={(v) => { setFadeOut(v); if (v) setLoopEnd(false); }} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
+              <Toggle on={loopEnd} onChange={(v) => { setLoopEnd(v); if (v) setFadeOut(false); }} label="Loop ending" hint="The last moment blends into the first frame, so replays on TikTok, Reels and Shorts feel seamless. Replaces the fade out" />
               <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />

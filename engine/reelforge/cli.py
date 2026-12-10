@@ -65,7 +65,7 @@ def _apply_overlays(cfg: Config, overlays: str | None) -> None:
 
 def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_title,
                        progress_bar, watermark, fade=None, denoise=None, trim=None,
-                       caption_lang=None, part_label=None, clean_meta=None, wm=None) -> None:
+                       caption_lang=None, part_label=None, clean_meta=None, wm=None, loop=None) -> None:
     for key, value in (wm or {}).items():  # watermark / captions / loudness options
         if value is not None:
             setattr(cfg, key, value)
@@ -75,6 +75,8 @@ def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_ti
         cfg.clean_metadata = clean_meta
     if fade is not None:
         cfg.fade_out = fade
+    if loop is not None:
+        cfg.loop_end = loop
     if denoise is not None:
         cfg.denoise = denoise
     if trim is not None:
@@ -146,6 +148,7 @@ def run(
     brand_kit: str = typer.Option(None, "--brand-kit", help="Caption designer JSON (font, colours, position, ...)"),
     overlays: str = typer.Option(None, "--overlays", help="Brand overlays JSON (now playing, stickers, outro)"),
     fade: bool = typer.Option(None, "--fade/--no-fade", help="Fade in/out each clip (default on)"),
+    loop: bool = typer.Option(None, "--loop/--no-loop", help="Loop Ender: the end blends into the first frame"),
     denoise: bool = typer.Option(None, "--denoise/--no-denoise", help="Reduce background noise"),
     trim: bool = typer.Option(None, "--trim/--no-trim", help="Trim dead air at clip edges (default on)"),
     caption_lang: str = typer.Option(None, "--caption-lang", help="Burn captions translated into this language"),
@@ -223,7 +226,7 @@ def run(
         cfg.part_max_s = part_max
     _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
                        denoise, trim, caption_lang, part_label, clean_meta,
-                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
+                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx), loop=loop)
     _caption_place(cfg, caption_y, caption_anim)
     if vocabulary:
         cfg.vocabulary = vocabulary.strip()[:300] or None
@@ -280,6 +283,7 @@ def rerender(
     brand_kit: str = typer.Option(None, "--brand-kit"),
     overlays: str = typer.Option(None, "--overlays"),
     fade: bool = typer.Option(None, "--fade/--no-fade"),
+    loop: bool = typer.Option(None, "--loop/--no-loop"),
     denoise: bool = typer.Option(None, "--denoise/--no-denoise"),
     trim: bool = typer.Option(None, "--trim/--no-trim"),
     caption_lang: str = typer.Option(None, "--caption-lang", help="Language code, or 'original'"),
@@ -312,7 +316,7 @@ def rerender(
     cfg = Config.from_env()
     _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
                        denoise, trim, caption_lang, part_label, clean_meta,
-                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx))
+                       _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx), loop=loop)
     _caption_place(cfg, caption_y, caption_anim)
     _apply_brand(cfg, brand_kit)
     _apply_overlays(cfg, overlays)

@@ -80,6 +80,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");
   args.push(o.progressBar ? "--progress-bar" : "--no-progress-bar");
   args.push(o.fadeOut === false ? "--no-fade" : "--fade");
+  args.push(o.loopEnd ? "--loop" : "--no-loop");
   args.push(o.denoise ? "--denoise" : "--no-denoise");
   args.push(o.mirror ? "--mirror" : "--no-mirror");
   if (o.aiCaptions === false) args.push("--no-ai-captions");

@@ -79,6 +79,14 @@ def _even2(n: float) -> int:
     return max(2, int(round(n)) // 2 * 2)
 
 
+LOOP_S = 0.4        # Loop Ender: the last moment blends into the first frame
+LOOP_AUDIO_S = 0.12
+
+
+def loop_s(duration: float) -> float:
+    return round(max(0.15, min(LOOP_S, duration / 8)), 3)
+
+
 def fade_out_s(duration: float) -> float:
     """Ending fade length: ~0.7s, never more than a fifth of the clip."""
     return round(max(0.2, min(0.7, duration / 5)), 3)
@@ -118,7 +126,11 @@ def build_filtergraph(
         if plan.audio.denoise:
             chain = f"{chain}{DENOISE},"
         afade = ""
-        if plan.effects.fade_out:
+        looping = plan.effects.loop and not (plan.effects.overlays and plan.effects.overlays.outro)
+        if looping:   # short fades only: the end meets the start without a click or a dip
+            afade = (f",afade=t=in:st=0:d={LOOP_AUDIO_S},"
+                     f"afade=t=out:st={max(0.0, dur - LOOP_AUDIO_S):.3f}:d={LOOP_AUDIO_S}")
+        elif plan.effects.fade_out:
             fo = fade_out_s(dur)
             afade = f",afade=t=in:st=0:d={FADE_IN_S},afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
         body = (f"loudnorm=I={plan.audio.normalize_lufs}:TP=-1.5:LRA=11,aresample=48000"
@@ -319,11 +331,20 @@ def build_filtergraph(
     if ass_name:
         layers.append(f"ass={ass_name}")
     tail = ",".join(layers) or "null"
-    if plan.effects.fade_out:
+    outro_idx = inputs.get("outro")
+    if plan.effects.loop and not (ov and ov.outro and outro_idx is not None):
+        # Loop Ender: the finished first frame (captions included) fades in over the last
+        # moment, so when the platform replays the clip there is no visible jump.
+        L = loop_s(dur)
+        parts.append(f"{current}{tail},split=2[lpm][lpf]")
+        parts.append(f"[lpf]trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={L + 0.1:.3f},"
+                     f"format=yuva420p,fade=t=in:st=0:d={L}:alpha=1,setpts=PTS+{max(0.0, dur - L):.3f}/TB[lpe]")
+        current, tail = "[lpo]", "null"
+        parts.append(f"[lpm][lpe]overlay=eof_action=pass:enable='gte(t,{max(0.0, dur - L):.3f})'[lpo]")
+    elif plan.effects.fade_out:
         fo = fade_out_s(dur)
         tail += f",fade=t=in:st=0:d={FADE_IN_S},fade=t=out:st={max(0.0, dur - fo):.3f}:d={fo}"
 
-    outro_idx = inputs.get("outro")
     if ov and ov.outro and outro_idx is not None:
         from .overlay import outro_parts
 

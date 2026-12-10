@@ -108,6 +108,7 @@ class Config:
     brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)
     overlays: dict | None = None           # brand kit overlays (Pro): nowPlaying / stickers / outro
     fade_out: bool = True                  # end every clip with a short fade instead of a hard cut
+    loop_end: bool = False                 # Loop Ender: the end blends into the first frame (seamless replays)
     denoise: bool = False                  # background-noise reduction (FFmpeg afftdn)
     trim_silence: bool = True              # snap clip edges to the first/last spoken word
     caption_lang: str | None = None        # burn captions translated into this language (needs LLM)

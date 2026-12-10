@@ -201,6 +201,7 @@ function parseOptions(body, plan) {
     hookTitle: boolOf(b.hookTitle, true),
     progressBar: boolOf(b.progressBar, false),
     fadeOut: boolOf(b.fadeOut, true),
+    loopEnd: boolOf(b.loopEnd, false),
     denoise: boolOf(b.denoise, false),
     mirror: boolOf(b.mirror, false),
     aiCaptions: boolOf(b.aiCaptions, true),

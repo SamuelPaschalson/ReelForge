@@ -191,6 +191,7 @@ class EffectsPlan(BaseModel):
     progress_bar: bool = False            # retention bar along the bottom edge
     progress_color: str = "0xFF2D7A"      # bar / waveform colour (FFmpeg 0xRRGGBB)
     fade_out: bool = True                 # soft video + audio fade at the end (no abrupt cut)
+    loop: bool = False                    # Loop Ender: the last moment blends into the first frame
     watermark: Optional[str] = None       # text mark, e.g. "@handle"
     watermark_image: Optional[str] = None # logo image path (RinDrow's or the user's)
     watermark_position: str = "smart"     # smart | tl | tr | bl | br
