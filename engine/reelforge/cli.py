@@ -432,6 +432,22 @@ def explainer(
     import anthropic
     from . import explainer as ex
     try:
+        if style == "objects":
+            # Object story: our own fixed pipeline (reelforge/chapters.py), Gemini for script and pictures.
+            from . import chapters
+            if aspect not in {"9:16", "16:9", "1:1"}:
+                raise ValueError("Unsupported explainer option.")
+            key = os.environ.pop("GEMINI_API_KEY", "") or ""
+            if not key:
+                raise RuntimeError("Object stories need a Gemini key for the pictures. Add one in Account settings.")
+            topic = topic_file.read_text("utf-8")[:12000]
+            if len(topic.strip()) < 3:
+                raise ValueError("Tell us what the story should be about.")
+            progress = lambda m: _echo(f"PROGRESS explainer: {m}")  # noqa: E731
+            chapters.make(out_dir, topic, aspect, key, progress, cancel_file=out_dir / "cancel")
+            del key
+            _echo("DONE explainer.mp4")
+            return
         if provider == "gemini":
             from . import explainer_gemini as gx
             if aspect not in {"9:16", "16:9", "1:1"} or style not in {"default", "paper", "blueprint"} \

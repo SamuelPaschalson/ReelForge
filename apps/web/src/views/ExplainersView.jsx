@@ -10,7 +10,8 @@ import {
 } from "../components/Icons.jsx";
 
 const ASPECTS = [["9:16", "Vertical", "Shorts, Reels, TikTok"], ["16:9", "Wide", "YouTube"], ["1:1", "Square", "Feeds"]];
-const STYLES = [["default", "Bold", "Dark, high energy"], ["paper", "Paper", "Warm, editorial"], ["blueprint", "Blueprint", "Technical lines"]];
+const STYLES = [["default", "Bold", "Dark, high energy"], ["paper", "Paper", "Warm, editorial"], ["blueprint", "Blueprint", "Technical lines"],
+  ["objects", "Object story", "Hero objects with labels, like a museum or evidence file. Needs a Gemini key"]];
 const AUDIENCES = [["general", "Everyone", "Plain English"], ["eli5", "Beginners", "Like I'm 5"], ["technical", "Experts", "More depth"]];
 const BUDGETS = [[2, "$2", "Simple topics"], [3, "$3", "Recommended"], [5, "$5", "Detailed topics"]];
 const MAX = 12000;

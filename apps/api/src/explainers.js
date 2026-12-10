@@ -25,7 +25,7 @@ const MAX_RUNNING = Math.max(1, parseInt(process.env.EXPLAINERS_MAX_RUNNING, 10)
 const BUDGETS = [2, 3, 5];
 const OPTIONS = {
   aspect: ["9:16", "16:9", "1:1"],
-  style: ["default", "paper", "blueprint"],
+  style: ["default", "paper", "blueprint", "objects"],
   audience: ["general", "eli5", "technical"],
 };
 
@@ -136,11 +136,12 @@ export async function clientInfo(user) {
 }
 
 // Decide how this run is paid: { key, payWith }.
-async function resolvePayment(user, wanted) {
+async function resolvePayment(user, wanted, style) {
   const m = payModes();
   const ai = await userAiConfig(user.id);
   const choose = (keys) => {
-    const u = usable(keys);
+    // Object stories run our own pipeline (no sandbox) and need Gemini for the pictures.
+    const u = style === "objects" ? { anthropic: null, gemini: keys?.gemini || null } : usable(keys);
     const provider = order(ai.preferred).find((p) => u[p]);
     return provider ? { key: u[provider], provider } : null;
   };
@@ -152,6 +153,7 @@ async function resolvePayment(user, wanted) {
   else pick = own ? "own" : managed ? "credits" : null;
   if (pick === "own") return { ...own, payWith: "own" };
   if (pick === "credits") return { ...managed, payWith: "credits" };
+  if (style === "objects") throw new ExplainerError(400, "Object stories need a Gemini key for the pictures. Add one in Account settings (AI providers).");
   throw new ExplainerError(400, m.own
     ? "Connect your AI account in Account settings (AI providers) to make explainers."
     : "Explainers aren't available right now.");
@@ -190,7 +192,7 @@ export async function createExplainer(user, body = {}) {
     if (!allowed.includes(v)) throw new ExplainerError(400, `Unsupported ${k}.`);
     options[k] = v;
   }
-  const { key, payWith, provider } = await resolvePayment(user, body.payWith);
+  const { key, payWith, provider } = await resolvePayment(user, body.payWith, options.style);
   options.payWith = payWith;
   options.provider = provider;
   if (payWith === "own") {
