@@ -176,6 +176,38 @@ export function csrfGuard(req, res, next) {
   next();
 }
 
+// What a personal access token may do: list, create and read its owner's projects and
+// download their clips. Everything else (settings, keys, billing, channels, tokens) needs
+// a signed-in browser session.
+const TOKEN_ROUTES = [
+  ["GET", /^\/projects$/], ["POST", /^\/projects$/], ["GET", /^\/projects\/[A-Za-z0-9_-]{6,32}$/],
+  ["GET", /^\/projects\/[A-Za-z0-9_-]{6,32}\/clips\/clip_\d{1,3}\/(download|srt|thumb)$/], ["GET", /^\/workspace$/],
+];
+export function tokenScope(req, res, next) {
+  if (req.authVia !== "token") return next();
+  if (TOKEN_ROUTES.some(([m, re]) => m === req.method && re.test(req.path))) return next();
+  return res.status(403).json({ error: "Access tokens can only create and read projects. Use the RinDrow app for everything else." });
+}
+
+const newTokenId = () => `tk_${crypto.randomBytes(9).toString("base64url")}`;
+export async function listTokens(userId) {
+  const rows = await q(`SELECT id, name, hint, created_at, last_used_at FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC`, [userId]);
+  return (rows || []).map((r) => ({ id: r.id, name: r.name, hint: r.hint, createdAt: Number(r.created_at), lastUsedAt: r.last_used_at ? Number(r.last_used_at) : null }));
+}
+export async function createToken(userId, name) {
+  const label = String(name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60) || "AI assistant";
+  const active = await listTokens(userId);
+  if (active.length >= 10) throw new AuthError(400, "You have 10 access tokens. Revoke one first.");
+  const token = `rd_${crypto.randomBytes(32).toString("base64url")}`;
+  const id = newTokenId();
+  await q(`INSERT INTO api_tokens (id, user_id, name, token_hash, hint, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, userId, label, sha256(token), token.slice(-4), Date.now()]);
+  return { id, name: label, token };   // the only time the token is shown
+}
+export async function revokeToken(userId, id) {
+  await q(`UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, [Date.now(), String(id), userId]);
+}
+
 // ---------------------------------------------------------------- users
 const newUserId = () => `u_${crypto.randomBytes(12).toString("base64url")}`;
 
@@ -266,6 +298,20 @@ export async function loadUser(req, res, next) {
   }
   try {
     const bearer = /^Bearer\s+([A-Za-z0-9_-]{32,128})$/i.exec(req.get("authorization") || "")?.[1];
+    if (bearer && bearer.startsWith("rd_")) {
+      // Personal access token: limited to reading and creating projects (see tokenScope).
+      const row = await qOne(
+        `SELECT t.id AS token_id, t.last_used_at, u.* FROM api_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ? AND t.revoked_at IS NULL`, [sha256(bearer)]);
+      if (row && row.status === "active") {
+        req.user = row;
+        req.authVia = "token";
+        if (Date.now() - Number(row.last_used_at || 0) > 60_000) {
+          q(`UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, [Date.now(), row.token_id]).catch(() => {});
+        }
+      }
+      return next();
+    }
     if (bearer) {
       const row = await qOne(
         `SELECT t.token_hash, t.expires_at, t.family_id, u.* FROM desktop_tokens t JOIN users u ON u.id = t.user_id

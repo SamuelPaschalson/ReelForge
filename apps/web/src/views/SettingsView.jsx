@@ -234,6 +234,56 @@ function VoiceKeySection() {
   );
 }
 
+// Access tokens: let an AI assistant (the RinDrow connector) or a script create and read projects.
+function TokensSection() {
+  const [tokens, setTokens] = useState(null);
+  const [name, setName] = useState("");
+  const [fresh, setFresh] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [action, run] = useAction();
+  useEffect(() => { authApi.tokens().then((r) => setTokens(r.tokens || [])).catch(() => setTokens([])); }, []);
+  const create = () => run(async () => {
+    const t = await authApi.createToken(name.trim());
+    setFresh(t); setName(""); setCopied(false);
+    setTokens((await authApi.tokens()).tokens || []);
+  });
+  const revoke = (id) => run(async () => { setTokens((await authApi.revokeToken(id)).tokens || []); }, "Token revoked.");
+  const config = fresh ? JSON.stringify({ mcpServers: { rindrow: { command: "node", args: ["/path/to/rindrow-mcp.mjs"],
+    env: { RINDROW_URL: window.location.origin, RINDROW_TOKEN: fresh.token } } } }, null, 2) : "";
+  const fmt = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "never");
+  return (
+    <Section title="Access tokens" description="Use RinDrow from an AI assistant such as Claude: ask it to make clips from a link and check on them. A token can only create and read your projects. It can't change settings, keys, billing or channels.">
+      <div className="grid gap-3 sm:max-w-2xl">
+        <div className="flex flex-wrap gap-2">
+          <input className="input min-w-0 flex-1" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Claude on my laptop" aria-label="Token name" />
+          <button className="btn-primary px-5 py-2.5 text-sm" type="button" onClick={create} disabled={action.busy}>{action.busy && <Spinner width="16" height="16" />} Create token</button>
+        </div>
+        {fresh && (
+          <div className="grid gap-2 rounded-2xl bg-cream-100 p-4">
+            <p className="text-sm font-semibold text-ink">Copy this token now. It won't be shown again.</p>
+            <code className="break-all rounded-xl bg-paper px-3 py-2 font-mono text-[13px]">{fresh.token}</code>
+            <p className="text-xs leading-relaxed text-ink-500">To connect Claude Desktop: <a className="font-bold text-clay-600 hover:underline" href="/api/connector/rindrow-mcp.mjs">download the RinDrow connector</a> (needs Node.js 18 or newer), then add this to Claude's settings file, with the path to where you saved it:</p>
+            <pre className="overflow-x-auto rounded-xl bg-night p-3 text-[12px] leading-relaxed text-cream-100">{config}</pre>
+            <div><button type="button" className="btn-ghost text-sm" onClick={() => { navigator.clipboard?.writeText(config); setCopied(true); }}>{copied ? "Copied" : "Copy settings"}</button></div>
+          </div>
+        )}
+        {tokens && tokens.length > 0 && (
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-paper">
+            {tokens.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                <span><b className="text-ink">{t.name}</b> <span className="text-ink-400">· ends in {t.hint} · created {fmt(t.createdAt)} · last used {fmt(t.lastUsedAt)}</span></span>
+                <ConfirmAction title={`Revoke "${t.name}"?`} body="Anything using this token stops working straight away." confirmLabel="Revoke"
+                  disabled={action.busy} onConfirm={() => revoke(t.id)} buttonClass="text-xs font-bold text-magenta hover:underline">Revoke</ConfirmAction>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Feedback state={action} />
+      </div>
+    </Section>
+  );
+}
+
 export default function SettingsView() {
   const { user } = useAuth();
   const [name, setName] = useState(user?.name || "");
@@ -284,6 +334,7 @@ export default function SettingsView() {
 
         <AIKeysSection />
         <VoiceKeySection />
+        <TokensSection />
 
         <Section title="Sessions" description="Lost a device or signed in somewhere shared? Sign out everywhere, including here.">
           <button className="btn-ghost" disabled={sess.busy} onClick={() => runSess(async () => { await authApi.logoutAll(); navigate("/login"); }, "Signed out")}>

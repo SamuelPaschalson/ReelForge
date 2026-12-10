@@ -271,6 +271,21 @@ async function ensureSchema() {
       updated_at    BIGINT NOT NULL,
       CONSTRAINT fk_user_ai_keys_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Personal access tokens (AI assistants / scripts). Only a SHA-256 of the token is stored.
+  await q(`
+    CREATE TABLE IF NOT EXISTS api_tokens (
+      id           VARCHAR(24)  NOT NULL PRIMARY KEY,
+      user_id      VARCHAR(32)  NOT NULL,
+      name         VARCHAR(60)  NOT NULL,
+      token_hash   CHAR(64)     NOT NULL,
+      hint         VARCHAR(12)  NOT NULL,
+      created_at   BIGINT       NOT NULL,
+      last_used_at BIGINT       NULL,
+      revoked_at   BIGINT       NULL,
+      UNIQUE KEY uq_api_token_hash (token_hash),
+      INDEX idx_api_token_user (user_id),
+      CONSTRAINT fk_api_token_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   // ElevenLabs narrator key (personal only: RinDrow never supplies one)
   if (!(await columnExists("user_ai_keys", "elevenlabs_enc"))) await q(`ALTER TABLE user_ai_keys ADD COLUMN elevenlabs_enc TEXT NULL AFTER gemini_enc`);
   // Credit ledger: one row per spend/grant, with the running balance. amount is

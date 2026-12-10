@@ -18,6 +18,7 @@ import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabl
 import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
   AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
+  tokenScope, listTokens, createToken, revokeToken,
   isGuestId, loadUser, mountAuthRoutes, purgeExpiredSessions, requireRole, requireUser, userView,
   setDesktopLocalUser,
 } from "./src/auth.js";
@@ -148,7 +149,7 @@ app.use(cors({
 // Stripe webhook needs the raw body (signature), so it mounts before JSON parsing.
 mountProductRoutes(app, { wrap: (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next) });
 app.use(express.json({ limit: "200kb" }));
-app.use("/api", csrfGuard, loadUser, actorMiddleware);
+app.use("/api", csrfGuard, loadUser, actorMiddleware, tokenScope);
 
 // ---------------------------------------------------------------- helpers
 class HttpError extends Error {
@@ -670,6 +671,23 @@ app.get("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
   }
   res.json(await aiKeyStatus(req.user.id));
 }));
+// The RinDrow connector itself (no secrets inside): users run it from their AI assistant.
+app.get("/api/connector/rindrow-mcp.mjs", (_req, res) => {
+  res.download(path.join(REPO_ROOT, "apps", "mcp", "rindrow-mcp.mjs"), "rindrow-mcp.mjs");
+});
+
+// Personal access tokens for AI assistants (the RinDrow connector) and scripts.
+app.get("/api/account/tokens", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json({ tokens: await listTokens(req.user.id) });
+}));
+app.post("/api/account/tokens", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").status(201).json(await createToken(req.user.id, req.body?.name));
+}));
+app.delete("/api/account/tokens/:id", requireUser, wrap(async (req, res) => {
+  await revokeToken(req.user.id, req.params.id);
+  res.json({ tokens: await listTokens(req.user.id) });
+}));
+
 // Style Clone: copy a reference Short's look into New project settings (the user's AI looks at six frames).
 const styleCloneUses = new Map(); // userId -> [timestamps]
 app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
@@ -733,7 +751,7 @@ if (process.env.DESKTOP_MODE === "1") {
     const p = req.path;
     const proxy = p.startsWith("/brand-kits") || p.startsWith("/analytics") || p.startsWith("/billing") ||
       p === "/accounts" || p.startsWith("/accounts/") || p === "/publish" || p.startsWith("/publish/") ||
-      p === "/account/ai-keys" || p === "/analytics/event" || p.startsWith("/watermark/logo") || p.startsWith("/brand/assets") ||
+      p === "/account/ai-keys" || p.startsWith("/account/tokens") || p === "/analytics/event" || p.startsWith("/watermark/logo") || p.startsWith("/brand/assets") ||
       (p === "/auth/me" && req.method !== "GET") ||
       (p.startsWith("/auth/") && !["/auth/me", "/auth/config"].includes(p));
     if (!proxy) return next();
