@@ -69,3 +69,9 @@ def test_moment_footage_and_silence_go_after_their_line():
 def test_narrator_pauses_before_a_turn():
     p = recap.line_pauses(["He won.", "But it cost him.", "Why?", "The end."])
     assert p[0] > p[1] and p[2] > p[3]
+
+
+def test_recap_mode_passes_the_settings_check():
+    from reelforge.config import Config
+    cfg = Config(); cfg.mode = "recap"
+    cfg.validate()

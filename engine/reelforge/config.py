@@ -188,8 +188,8 @@ class Config:
             raise ValueError(
                 f"invalid clip length band: min={self.min_clip_s} max={self.max_clip_s}"
             )
-        if self.mode not in {"clips", "parts"}:
-            raise ValueError(f"mode must be clips|parts, got {self.mode!r}")
+        if self.mode not in {"clips", "parts", "recap"}:
+            raise ValueError(f"mode must be clips|parts|recap, got {self.mode!r}")
         if self.mode == "parts" and not (10 <= self.part_len_s <= 3 * 3600):
             raise ValueError("part length must be between 10 seconds and 3 hours")
         if self.target_clips < 1:
