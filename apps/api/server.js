@@ -31,7 +31,7 @@ import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
 import { requireHuman, turnstileSiteKey } from "./src/turnstile.js";
-import { aiAvailable, aiKeyStatus, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
+import { aiAvailable, aiKeyStatus, elevenLabsVoices, engineAiEnv, setDesktopAiConfig, updateUserAiKeys, userAiConfig } from "./src/user-ai.js";
 
 const VERSION = "0.3.0";
 const MAX_ACTIVE_PER_USER = Math.max(1, parseInt(process.env.MAX_ACTIVE_JOBS_PER_USER, 10) || 2);
@@ -311,7 +311,7 @@ function recapOptions(b, boolOf) {
     mode: "recap",
     recapStyle: RECAP_STYLES.includes(b.recapStyle) ? b.recapStyle : "dramatic",
     recapMinutes: Math.round(Math.min(20, Math.max(1, Number(b.recapMinutes) || 10))),
-    recapVoice: RECAP_VOICES.includes(b.recapVoice) ? b.recapVoice : "am_michael",
+    recapVoice: RECAP_VOICES.includes(b.recapVoice) || /^el:[A-Za-z0-9]{8,40}$/.test(String(b.recapVoice || "")) ? b.recapVoice : "am_michael",
     recapSpoilers: boolOf(b.recapSpoilers, true),
     recapNotes: String(b.recapNotes || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 500) || null,
   };
@@ -668,6 +668,10 @@ app.get("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
     return res.set("Cache-Control", "no-store").json(data);
   }
   res.json(await aiKeyStatus(req.user.id));
+}));
+// Narrator voices from the user's own ElevenLabs account (empty when no key is saved).
+app.get("/api/account/voices", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json({ voices: await elevenLabsVoices(await userAiConfig(req.user.id)) });
 }));
 app.put("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
   if (process.env.DESKTOP_MODE === "1") {

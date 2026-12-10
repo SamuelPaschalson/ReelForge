@@ -197,6 +197,43 @@ function AIKeysSection() {
   );
 }
 
+// Narrator: the user's own ElevenLabs key for movie recaps. RinDrow never supplies one,
+// so this is always billed by ElevenLabs to the user.
+function VoiceKeySection() {
+  const [saved, setSaved] = useState(null);
+  const [draft, setDraft] = useState("");
+  const [action, run] = useAction();
+  useEffect(() => {
+    let alive = true;
+    authApi.aiKeys().then((v) => { if (alive) setSaved(!!v.voice?.elevenlabs); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const save = () => run(async () => {
+    const next = await authApi.saveAiKeys({ elevenlabsKey: draft.trim() });
+    setSaved(!!next.voice?.elevenlabs); setDraft("");
+    await authApi.voices();   // checks the key works and shows its voices
+  }, "Saved. Your ElevenLabs voices now show in Movie recap.");
+  const remove = () => run(async () => { const next = await authApi.saveAiKeys({ elevenlabsKey: null }); setSaved(!!next.voice?.elevenlabs); }, "Key removed.");
+  return (
+    <Section title="Narrator voice" description="Movie recaps use RinDrow's free narrators. Add your own ElevenLabs key to narrate with ElevenLabs voices, including voices you made or cloned there.">
+      <div className="grid gap-3 sm:max-w-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="flex items-center gap-2"><LockIcon width="13" height="13" className="text-ink-400" />
+            <span className="font-semibold text-ink">Your ElevenLabs key</span><span className="text-ink-400">{saved ? "· saved" : "· optional"}</span></span>
+          {saved && <ConfirmAction title="Remove your ElevenLabs key?" body="Recaps go back to RinDrow's free narrators." confirmLabel="Remove"
+            disabled={action.busy} onConfirm={remove} buttonClass="text-xs font-bold text-magenta hover:underline">Remove</ConfirmAction>}
+        </div>
+        <input type="password" autoComplete="new-password" spellCheck="false" className="input py-3 font-mono text-[13px]" aria-label="ElevenLabs API key"
+          value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={saved ? "Paste a new key to replace the saved one" : "Paste your ElevenLabs API key"} />
+        <p className="text-xs leading-relaxed text-ink-400">ElevenLabs bills characters to your account (a 10-minute recap is about 9,000 characters). The script text is sent to ElevenLabs. If the key fails, the recap is still made with a free narrator.{" "}
+          <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-bold text-clay-600 hover:underline">Get an ElevenLabs key <ExternalIcon width="11" height="11" /></a></p>
+        <div><button className="btn-primary px-5 py-2.5 text-sm" type="button" onClick={save} disabled={action.busy || !draft.trim()}>{action.busy && <Spinner width="16" height="16" />} Save voice key</button></div>
+        <Feedback state={action} />
+      </div>
+    </Section>
+  );
+}
+
 export default function SettingsView() {
   const { user } = useAuth();
   const [name, setName] = useState(user?.name || "");
@@ -246,6 +283,7 @@ export default function SettingsView() {
         </Section>
 
         <AIKeysSection />
+        <VoiceKeySection />
 
         <Section title="Sessions" description="Lost a device or signed in somewhere shared? Sign out everywhere, including here.">
           <button className="btn-ghost" disabled={sess.busy} onClick={() => runSess(async () => { await authApi.logoutAll(); navigate("/login"); }, "Signed out")}>

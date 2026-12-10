@@ -372,13 +372,15 @@ def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, c
 
     from . import recap
     from .media import extract_poster
-    from .voiceover import VOICES
+    from .voiceover import DEFAULT_VOICE, voice_label, voice_ok
 
     def as_stage(token):
         return lambda m: log(m.replace("[recap]", f"[{token}]", 1) if m.startswith("[recap]") else f"[{token}] {m}")
 
-    if cfg.recap_voice not in VOICES:
-        cfg.recap_voice = "am_michael"
+    if not voice_ok(cfg.recap_voice):
+        if cfg.recap_voice.startswith("el:"):
+            log("[select] no ElevenLabs key saved: using the free RinDrow narrator")
+        cfg.recap_voice = DEFAULT_VOICE
     log(f"[select] writing your {cfg.recap_style} recap script")
     script = recap.write_script(project_dir, cfg, cfg.recap_style, cfg.recap_minutes, cfg.recap_language,
                                 cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"))
@@ -395,17 +397,17 @@ def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, c
     srt = clips_dir / "clip_01.srt"
     write_srt([Sentence(start=x["start"], end=x["end"], text=x["text"]) for x in lines], srt)
     thumb = extract_poster(mp4, clips_dir / "clip_01.jpg", at=2.0)
-    dur = lines[-1]["end"] if lines else 0.0
+    dur = max((x["end"] for x in lines), default=0.0)
     src = analysis.source
     credit = f"Source: {src.title or 'the original film'}" + (f" ({src.source_url})" if src.source_url else "")
-    narration = " ".join(x["text"] for x in lines)
+    narration = " ".join(x["text"] for x in lines if not x.get("film"))
     w, h = src.width or 16, src.height or 9
     out = ClipOutput(
         id="clip_01", path=str(mp4), srt_path=str(srt), thumb=str(thumb) if thumb else None,
         title=script.get("title") or (f"{src.title} recap" if src.title else "Movie recap"),
         description=f"A narrated recap with commentary. {credit}. All rights to the original belong to their owners.",
-        transcript=narration[:1200], summary=(lines[0]["text"] if lines else None),
-        reason=f"Movie recap: {cfg.recap_style}, about {cfg.recap_minutes:g} minutes, voice {VOICES[cfg.recap_voice][0]}.",
+        transcript=narration[:1200], summary=next((x["text"] for x in lines if not x.get("film")), None),
+        reason=f"Movie recap: {cfg.recap_style}, about {cfg.recap_minutes:g} minutes, voice {voice_label(cfg.recap_voice)}.",
         start=0.0, end=round(dur, 3), score=1.0,
         aspect="16:9" if w >= h else "9:16", layout="recap", status="ready",
         qa=QAReport(passed=True, playable=True, has_audio=True, not_black=True, duration_ok=True, captions_fit=True),

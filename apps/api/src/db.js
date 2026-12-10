@@ -271,6 +271,8 @@ async function ensureSchema() {
       updated_at    BIGINT NOT NULL,
       CONSTRAINT fk_user_ai_keys_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // ElevenLabs narrator key (personal only: RinDrow never supplies one)
+  if (!(await columnExists("user_ai_keys", "elevenlabs_enc"))) await q(`ALTER TABLE user_ai_keys ADD COLUMN elevenlabs_enc TEXT NULL AFTER gemini_enc`);
   // Credit ledger: one row per spend/grant, with the running balance. amount is
   // negative for a spend (processing a video), positive for a grant/refund.
   await q(`

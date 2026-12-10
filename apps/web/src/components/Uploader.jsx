@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon, BoltIcon, InfoIcon } from "./Icons.jsx";
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
-import { requireAccount, useAuth } from "../auth.js";
+import { authApi, requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
 import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
@@ -203,6 +203,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [recapMinutes, setRecapMinutes] = useState(10);
   const [recapVoice, setRecapVoice] = useState("am_michael");
   const [recapSpoilers, setRecapSpoilers] = useState(true);
+  const [elVoices, setElVoices] = useState([]);
   const [recapNotes, setRecapNotes] = useState("");
   const [recapRights, setRecapRights] = useState(false);
   const [partPreset, setPartPreset] = useState("5");
@@ -264,6 +265,14 @@ export default function Uploader({ onCreated, preset = null }) {
   const link = normalizeLink(url);
   const validUrl = !!link;
   const { user, workspace } = useAuth();
+  // the user's own ElevenLabs voices for the recap narrator (empty without a key)
+  useEffect(() => {
+    if (projectMode !== "recap" || !user) return;
+    let alive = true;
+    authApi.voices().then((r) => { if (alive) setElVoices(r.voices || []); }).catch(() => {});
+    return () => { alive = false; };
+  }, [projectMode, user]);
+
   const allowedModels = user?.models || ["base"];
   const [kits, setKits] = useState([]);
   const [brandKitId, setBrandKitId] = useState("none");
@@ -592,8 +601,14 @@ export default function Uploader({ onCreated, preset = null }) {
             </Field>
             <Field label="Narrator voice">
               <select value={recapVoice} onChange={(e) => setRecapVoice(e.target.value)} className="input w-full sm:w-auto">
-                {RECAP_VOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                <optgroup label="RinDrow narrators (free)">
+                  {RECAP_VOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </optgroup>
+                {elVoices.length > 0 && <optgroup label="Your ElevenLabs voices">
+                  {elVoices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.detail ? `: ${v.detail}` : ""}</option>)}
+                </optgroup>}
               </select>
+              {!elVoices.length && <p className="w-full text-xs text-ink-400">Want ElevenLabs voices? Add your own ElevenLabs key in <a href="#/settings" className="font-semibold text-clay-600 hover:underline">Settings</a>.</p>}
             </Field>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-600">
               <input type="checkbox" checked={!recapSpoilers} onChange={(e) => setRecapSpoilers(!e.target.checked)} className="h-4 w-4 accent-[#6c47ff]" />

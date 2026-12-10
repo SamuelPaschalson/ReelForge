@@ -119,6 +119,7 @@ export async function logout() {
 export const authApi = {
   updateProfile: (name) => post("/api/auth/me", { name }, "PATCH").then(({ user }) => { state.user = user; emit(); return user; }),
   aiKeys: () => json("/api/account/ai-keys"),
+  voices: () => json("/api/account/voices"),
   saveAiKeys: async (body) => { const result = await post("/api/account/ai-keys", body, "PUT"); await refreshWorkspace(); return result; },
   changePassword: (current, next) => post("/api/auth/password", { current, next }),
   logoutAll: () => post("/api/auth/logout-all").then(() => { state.user = null; emit(); }),

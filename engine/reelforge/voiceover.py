@@ -12,8 +12,10 @@ story-video steps use to time scenes and captions to the narration.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -42,6 +44,58 @@ GAP_S = 0.18      # breath between sentences
 MAX_CHARS = 20000  # one script; a 15-minute recap is ~2,300 words (~13k chars)
 
 _kokoro = None
+
+# ElevenLabs: the user's own key and voices ("el:<voice id>"). Billed by ElevenLabs to the
+# key's owner; RinDrow never supplies a key for this.
+EL_MODEL = os.environ.get("REELFORGE_ELEVENLABS_MODEL", "eleven_multilingual_v2")
+
+
+def is_elevenlabs(voice: str) -> bool:
+    return bool(re.fullmatch(r"el:[A-Za-z0-9]{8,40}", voice or ""))
+
+
+def voice_ok(voice: str) -> bool:
+    return voice in VOICES or (is_elevenlabs(voice) and bool(os.environ.get("ELEVENLABS_API_KEY")))
+
+
+def voice_label(voice: str) -> str:
+    return VOICES[voice][0] if voice in VOICES else "ElevenLabs voice" if is_elevenlabs(voice) else voice
+
+
+def _elevenlabs_line(text: str, voice: str, speed: float, prev: str = "", nxt: str = ""):
+    """One line from ElevenLabs as float32 PCM at SAMPLE_RATE. prev/next text keeps the
+    delivery flowing across lines."""
+    import json as _json
+    import urllib.request
+
+    import numpy as np
+    body = {"text": text, "model_id": EL_MODEL,
+            "voice_settings": {"stability": 0.45, "similarity_boost": 0.8, "style": 0.35, "speed": min(1.2, max(0.7, speed))}}
+    if prev:
+        body["previous_text"] = prev[-400:]
+    if nxt:
+        body["next_text"] = nxt[:400]
+    req = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{voice[3:]}?output_format=pcm_{SAMPLE_RATE}",
+        data=_json.dumps(body).encode(), method="POST",
+        headers={"xi-api-key": os.environ.get("ELEVENLABS_API_KEY", ""), "Content-Type": "application/json"})
+    last = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return np.frombuffer(r.read(), dtype=np.int16).astype(np.float32) / 32768.0
+        except urllib.error.HTTPError as exc:
+            detail = exc.read()[:300].decode("utf-8", "ignore")
+            if exc.code in (401, 403):
+                raise RuntimeError("ElevenLabs refused the key. Check it in Settings.") from exc
+            if exc.code == 402 or "quota" in detail.lower():
+                raise RuntimeError("Your ElevenLabs account is out of characters.") from exc
+            last = RuntimeError(f"ElevenLabs error {exc.code}: {detail[:160]}")
+        except Exception as exc:  # noqa: BLE001 - network hiccup: retry
+            last = exc
+        import time
+        time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"ElevenLabs is not responding ({str(last)[:160]})")
 
 
 def ensure_model(log=print) -> tuple[Path, Path]:
@@ -145,18 +199,20 @@ def _worker_speak(job: tuple[str, str, float, str]):
 
 
 def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT_VOICE, speed: float = 1.0,
-                     log=print) -> list[tuple[float, float]]:
+                     log=print, pauses: list[float] | None = None) -> list[tuple[float, float]]:
     """Speak each line in turn into one WAV. Returns contiguous (start, end) spans per line
     (each span includes the pause after it), so footage timed to the spans fills the
     whole narration with no drift."""
     import numpy as np
     import soundfile as sf
 
-    if voice not in VOICES:
+    if voice not in VOICES and not is_elevenlabs(voice):
         raise ValueError(f"unknown voice '{voice}'")
     if not any(str(x or "").strip() for x in lines):
         raise ValueError("the script is empty")
     speed = min(1.4, max(0.7, float(speed)))
+    if is_elevenlabs(voice):
+        return _elevenlabs_lines(lines, out_wav, voice, speed, log, pauses)
     lang = VOICES[voice][1]
     sgap = np.zeros(int(GAP_S * SAMPLE_RATE), dtype=np.float32)
     lgap = np.zeros(int(LINE_GAP_S * SAMPLE_RATE), dtype=np.float32)
@@ -182,13 +238,59 @@ def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT
             if j + 1 < len(sents):
                 chunks.append(sgap)
                 n += len(sgap)
-        chunks.append(lgap)
-        n += len(lgap)
+        g = lgap if not pauses or i >= len(pauses) else np.zeros(int(pauses[i] * SAMPLE_RATE), dtype=np.float32)
+        chunks.append(g)
+        n += len(g)
         spans.append((round(start, 3), round(n / SAMPLE_RATE, 3)))
     out_wav = Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(out_wav), np.concatenate(chunks), SAMPLE_RATE)
     return spans
+
+
+def _elevenlabs_lines(lines, out_wav, voice, speed, log, pauses):
+    """Same output as the Kokoro path: one WAV, contiguous spans per line incl. its pause.
+    Whole lines are sent (ElevenLabs paces sentences itself), 3 at a time."""
+    import numpy as np
+    import soundfile as sf
+    from concurrent.futures import ThreadPoolExecutor
+    texts = [str(x or "").strip() for x in lines]
+    jobs = [(t, texts[i - 1] if i else "", texts[i + 1] if i + 1 < len(texts) else "") for i, t in enumerate(texts)]
+    done = [0]
+
+    def speak(job):
+        a = _elevenlabs_line(job[0], voice, speed, job[1], job[2]) if job[0] else np.zeros(1, np.float32)
+        done[0] += 1
+        if done[0] % 10 == 0:
+            log(f"voiceover {done[0]}/{len(jobs)} lines (ElevenLabs)")
+        return a
+    with ThreadPoolExecutor(3) as ex:
+        spoken = list(ex.map(speak, jobs))
+    chunks, spans, n = [], [], 0
+    for i, audio in enumerate(spoken):
+        start = n / SAMPLE_RATE
+        gap = np.zeros(int((pauses[i] if pauses and i < len(pauses) else LINE_GAP_S) * SAMPLE_RATE), np.float32)
+        chunks += [audio, gap]
+        n += len(audio) + len(gap)
+        spans.append((round(start, 3), round(n / SAMPLE_RATE, 3)))
+    out_wav = Path(out_wav)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(out_wav), np.concatenate(chunks), SAMPLE_RATE)
+    return spans
+
+
+def insert_silences(wav: str | Path, at: list[tuple[float, float]]) -> None:
+    """Insert silence into a WAV: at = [(time in the original, seconds)], in order."""
+    import numpy as np
+    import soundfile as sf
+    x, sr = sf.read(str(wav), dtype="float32")
+    parts, last = [], 0
+    for t, d in sorted(at):
+        i = min(len(x), int(round(t * sr)))
+        parts += [x[last:i], np.zeros((int(round(d * sr)),) + x.shape[1:], dtype=np.float32)]
+        last = i
+    parts.append(x[last:])
+    sf.write(str(wav), np.concatenate(parts), sr)
 
 
 def mix_under(bed: str | Path, voice: str | Path, out: str | Path, bed_db: float = -16.0) -> Path:
