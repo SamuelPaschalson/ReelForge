@@ -98,6 +98,7 @@ class ClipCandidate(BaseModel):
     hashtags: list[str] = Field(default_factory=list)
     selected: bool = False
     filler: bool = False   # extra pick added because the user asked for more clips
+    visual: Optional[str] = None   # found from sound and cutting, not speech: why (stages/moments.py)
     part_index: Optional[int] = None   # "split into parts" mode: 1-based part number
     part_total: Optional[int] = None
 
