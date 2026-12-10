@@ -134,7 +134,7 @@ def build_condensed(src: str, segs: list[tuple[float, float, float]], out: Path,
             lab += f"[a{i}]"
         labels.append(lab)
     parts.append(f"{''.join(labels)}concat=n={len(segs)}:v=1:a={1 if has_audio else 0}[v]{'[a]' if has_audio else ''}")
-    cmd = [_ffmpeg(), "-y", "-v", "error", "-ss", f"{max(0.0, segs[0][0] - 1):.3f}", "-copyts", "-i", src,
+    cmd = [_ffmpeg(), "-y", "-v", "error", "-ss", f"{max(0.0, min(a for a, _, _ in segs) - 1):.3f}", "-copyts", "-i", src,
            "-filter_complex", ";".join(parts), "-map", "[v]"]
     if has_audio:
         cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
@@ -144,19 +144,36 @@ def build_condensed(src: str, segs: list[tuple[float, float, float]], out: Path,
         raise RuntimeError(f"smart cuts render failed: {r.stderr[-300:]}")
 
 
+def remap_all(t: float, segs: list[tuple[float, float, float]]) -> list[float]:
+    """Source time -> every new-timeline time it appears at (a cold-open line appears twice)."""
+    out, n = [], 0.0
+    for a, b, s in segs:
+        if a <= t <= b:
+            out.append(n + (t - a) / s)
+        n += (b - a) / s
+    return out
+
+
 def condense(analysis, cand, src_words: list, clips_dir: Path, log=None):
-    """Tightened clip + re-timed data, or None when nothing is worth cutting.
-
-    Returns (analysis_view, cand_view, words_view): the same objects the clip
-    pipeline uses, on the new timeline (starting at 0)."""
-    from ..media import probe
-    from ..schemas import Word
-
+    """Tightened clip + re-timed data, or None when nothing is worth cutting."""
     src = str(analysis.source.path)
     segs = plan_timeline(src_words, cand.start, cand.end, src, list(analysis.scene_cuts or []),
                          bool(analysis.source.has_audio), log)
     if len(segs) <= 1 and segs[0][2] == 1.0:
         return None
+    return rebuild(analysis, cand, src_words, segs, clips_dir)
+
+
+def rebuild(analysis, cand, src_words: list, segs: list[tuple[float, float, float]], clips_dir: Path,
+            mark_first_join: bool = False):
+    """Render the source segments (in order, any speed, repeats allowed) as one clip and
+    re-time everything onto it. Returns (analysis_view, cand_view, words_view), on the new
+    timeline starting at 0. mark_first_join: the join after the first segment (a cold open)
+    counts as a scene cut, so it gets a transition sound like any cut."""
+    from ..media import probe
+    from ..schemas import Word
+
+    src = str(analysis.source.path)
     key = hashlib.sha256(json.dumps([src, [[round(x, 3) for x in s] for s in segs]]).encode()).hexdigest()[:16]
     out = Path(clips_dir) / f"{cand.id}.tight.mp4"
     stamp = Path(clips_dir) / f"{cand.id}.tight.key"
@@ -164,22 +181,50 @@ def condense(analysis, cand, src_words: list, clips_dir: Path, log=None):
         build_condensed(src, segs, out, bool(analysis.source.has_audio))
         stamp.write_text(key, "utf-8")
 
-    def rt(t):
-        return remap(t, segs)
+    def pairs(a_src, b_src):
+        """Each (start, end) on the new timeline for a source span, one per segment holding it."""
+        res, n = [], 0.0
+        for a, b, s in segs:
+            if a_src >= a - 1e-6 and b_src <= b + 1e-6:
+                res.append((n + (a_src - a) / s, n + (b_src - a) / s))
+            n += (b - a) / s
+        return res
 
     words = []
     for w in src_words:
-        a, b = rt(w.start), rt(w.end)
-        if a is not None and b is not None and b > a:
-            words.append(Word(start=round(a, 3), end=round(b, 3), text=w.text))
+        for a, b in pairs(w.start, w.end):
+            if b > a:
+                words.append(Word(start=round(a, 3), end=round(b, 3), text=w.text))
+    words.sort(key=lambda w: w.start)
+
+    def overlaps(a_src, b_src):
+        """Like pairs, but a span only partly inside a segment keeps the part that is
+        (a sentence the cold open cuts off mid-way still captions its opening)."""
+        res, n = [], 0.0
+        for a, b, s in segs:
+            lo, hi = max(a_src, a), min(b_src, b)
+            if hi > lo:
+                res.append((n + (lo - a) / s, n + (hi - a) / s, lo, hi))
+            n += (b - a) / s
+        return res
 
     def spans(items):
         res = []
         for it in items or []:
-            a, b = rt(it.start), rt(it.end)
-            if a is not None and b is not None and b > a:
-                res.append(it.model_copy(update={"start": round(a, 3), "end": round(b, 3)}))
-        return res
+            for a, b, lo, hi in overlaps(it.start, it.end):
+                if b <= a:
+                    continue
+                upd = {"start": round(a, 3), "end": round(b, 3)}
+                if (lo > it.start + 1e-6 or hi < it.end - 1e-6) and isinstance(getattr(it, "text", None), str):
+                    inside = [w.text for w in src_words if w.start >= lo - 1e-6 and w.end <= hi + 1e-6]
+                    if not inside:
+                        continue
+                    upd["text"] = " ".join(inside)
+                res.append(it.model_copy(update=upd))
+        return sorted(res, key=lambda x: x.start)
+
+    joins = [round((segs[0][1] - segs[0][0]) / segs[0][2], 3)] if mark_first_join and len(segs) > 1 else []
+    cuts = sorted({round(x, 3) for c in analysis.scene_cuts or [] for x in remap_all(c, segs)} | set(joins))
 
     source = probe(out)
     source.source_kind = analysis.source.source_kind
@@ -190,7 +235,7 @@ def condense(analysis, cand, src_words: list, clips_dir: Path, log=None):
         "words": words,
         "sentences": spans(getattr(analysis, "sentences", None)),
         "speech_segments": spans(getattr(analysis, "speech_segments", None)),
-        "scene_cuts": [x for x in (rt(c) for c in analysis.scene_cuts or []) if x is not None],
+        "scene_cuts": cuts,
     })
     dur = float(source.duration or sum((b - a) / s for a, b, s in segs))
     cand_view = cand.model_copy(update={"start": 0.0, "end": dur, "duration": dur})

@@ -585,7 +585,7 @@ def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None
         "layout": [cfg.layout_lock, cfg.borders, cfg.layout_strict],
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
-        "max_edit": cfg.max_edit, "grade": cfg.grade, "smart_cuts": cfg.smart_cuts,
+        "max_edit": cfg.max_edit, "grade": cfg.grade, "smart_cuts": cfg.smart_cuts, "cold_open": cfg.cold_open,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -688,11 +688,31 @@ def _render_clips(
             # Smart cuts: tighten pauses (cut, speed up or keep each one), then run the
             # rest of the edit on that tightened clip so everything stays in sync.
             ana, orig_window = analysis, None
-            if cfg.smart_cuts and not cand.filler and not cand.part_index:
-                from .stages.smartcut import condense
+            tight = None
+            if (cfg.smart_cuts or cfg.cold_open) and not cand.filler and not cand.part_index:
+                from .stages.smartcut import plan_timeline, rebuild
                 try:
-                    tight = condense(analysis, cand, src_words, clips_dir, log=lambda m, c=cand: log(f"[cuts {c.id}] {m}"))
-                except Exception as exc:  # noqa: BLE001 - a clip without smart cuts beats a failed clip
+                    segs = [(cand.start, cand.end, 1.0)]
+                    if cfg.smart_cuts:
+                        segs = plan_timeline(src_words, cand.start, cand.end, str(analysis.source.path),
+                                             list(analysis.scene_cuts or []), bool(analysis.source.has_audio),
+                                             lambda m, c=cand: log(f"[cuts {c.id}] {m}"))
+                    hook = None
+                    if cfg.cold_open:
+                        from .stages.hook import choose as choose_hook
+                        hook = choose_hook(cand, src_words, str(analysis.source.path), clips_dir, cfg,
+                                           title_hint=getattr(analysis.source, "title", None) or "",
+                                           log=lambda m, c=cand: log(f"[hook {c.id}] {m}"))
+                        if hook:
+                            log(f"[hook {cand.id}] opens on: {hook['text'][:70]!r}")
+                            segs = [(hook["start"], hook["end"], 1.0)] + segs
+                            if hook.get("titles") and not cand.suggested_title:
+                                cand = cand.model_copy(update={"suggested_title": hook["titles"][0]})
+                        else:
+                            log(f"[hook {cand.id}] no line strong enough; the clip opens as it is")
+                    if hook or not (len(segs) <= 1 and segs[0][2] == 1.0):
+                        tight = rebuild(analysis, cand, src_words, segs, clips_dir, mark_first_join=bool(hook))
+                except Exception as exc:  # noqa: BLE001 - a clip without these edits beats a failed clip
                     log(f"[cuts {cand.id}] skipped ({str(exc)[:120]})")
                     tight = None
                 if tight:

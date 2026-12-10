@@ -173,6 +173,7 @@ def run(
     ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions", help="AI fixes misheard caption words"),
     max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit", help="Punch-ins on every spoken line"),
     smart_cuts: bool = typer.Option(None, "--smart-cuts/--no-smart-cuts", help="Cut, speed up or keep each pause"),
+    cold_open: bool = typer.Option(None, "--cold-open/--no-cold-open", help="Hook Engine: open on the most gripping line"),
     grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
@@ -235,6 +236,8 @@ def run(
         cfg.max_edit = max_edit
     if smart_cuts is not None:
         cfg.smart_cuts = smart_cuts
+    if cold_open is not None:
+        cfg.cold_open = cold_open
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
     if layout:
@@ -291,6 +294,7 @@ def rerender(
     ai_captions: bool = typer.Option(None, "--ai-captions/--no-ai-captions"),
     max_edit: bool = typer.Option(None, "--max-edit/--no-max-edit"),
     smart_cuts: bool = typer.Option(None, "--smart-cuts/--no-smart-cuts"),
+    cold_open: bool = typer.Option(None, "--cold-open/--no-cold-open"),
     grade: str = typer.Option(None, "--grade"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
@@ -316,6 +320,8 @@ def rerender(
         cfg.max_edit = max_edit
     if smart_cuts is not None:
         cfg.smart_cuts = smart_cuts
+    if cold_open is not None:
+        cfg.cold_open = cold_open
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
     if layout:
