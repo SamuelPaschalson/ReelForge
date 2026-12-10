@@ -6,6 +6,7 @@ import Pricing from "../components/Pricing.jsx";
 import FAQ from "../components/FAQ.jsx";
 import HeroDemo from "../components/landing/HeroDemo.jsx";
 import FeatureBento from "../components/landing/FeatureBento.jsx";
+import Tools from "../components/landing/Tools.jsx";
 import Industries from "../components/landing/Industries.jsx";
 import BentoFooter from "../components/landing/BentoFooter.jsx";
 import LaunchWaitlist from "../components/landing/LaunchWaitlist.jsx";
@@ -23,8 +24,8 @@ const PLATFORMS = [
 ];
 
 const STEPS = [
-  { Icon: UploadIcon, title: "Drop in a long video", body: "Upload a podcast, webinar, sermon or class, or paste a link." },
-  { Icon: TargetIcon, title: "AI finds the moments", body: "Every full-sentence window is scored for hook, payoff and pacing. The best ones rise." },
+  { Icon: UploadIcon, title: "Drop in a long video", body: "Upload a podcast, webinar, sermon, match or film, or paste a link." },
+  { Icon: TargetIcon, title: "AI finds the moments", body: "What's said is scored for hook, payoff and pacing. Crowd noise and fast cutting count too, so videos with little talking work." },
   { Icon: CropIcon, title: "Framed, captioned, checked", body: "Faces tracked to vertical, animated captions burned in, every export quality-checked." },
   { Icon: ShareIcon, title: "Published everywhere", body: "Post or schedule to YouTube, TikTok, Instagram and Facebook in one click." },
 ];
@@ -45,7 +46,7 @@ const AUTO = [
 const FACTS = [
   ["4", "platforms with one-click publishing"],
   ["8", "animated caption styles"],
-  ["2 fps", "face tracking with smooth camera moves"],
+  ["9", "free narrator voices for movie recaps"],
   ["~17s", "to restyle a finished project*"],
   ["$0", "to start, no card needed"],
 ];
@@ -92,7 +93,8 @@ function Hero() {
 
           <p className="mx-auto mt-6 max-w-xl animate-fade-up text-[17px] leading-relaxed text-cream-100/65 [animation-delay:650ms] lg:mx-0">
             RinDrow finds the moments worth posting, follows the speaker into vertical, adds
-            animated captions, and publishes everywhere. All in one place.
+            animated captions, and publishes everywhere. It also turns films into narrated
+            recaps and long videos into numbered parts.
           </p>
 
           <div className="mt-9 flex animate-fade-up flex-col items-center gap-3 [animation-delay:780ms] sm:flex-row sm:justify-center lg:justify-start">
@@ -289,6 +291,7 @@ export default function LandingView({ onCreated }) {
 
       <PlatformStrip />
       <HowItWorks />
+      <Tools />
       <FeatureBento />
       <Industries onUsePreset={applyPreset} />
       <Compare />
