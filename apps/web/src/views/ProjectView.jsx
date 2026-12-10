@@ -6,7 +6,7 @@ import StageTimeline from "../components/StageTimeline.jsx";
 import ClipCard from "../components/ClipCard.jsx";
 import ClipModal from "../components/ClipModal.jsx";
 import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
-import { LanguageSelect } from "../components/Uploader.jsx";
+import { LanguageSelect, intensityOf } from "../components/Uploader.jsx";
 import ConfirmAction from "../components/ConfirmAction.jsx";
 import CaptionPlacement from "../components/CaptionPlacement.jsx";
 import { STYLE_LOOKS } from "../components/CaptionPreview.jsx";
@@ -144,6 +144,7 @@ function Details({ project, languages }) {
     ["Sound effects", { subtle: "Subtle", punchy: "Punchy" }[o.sfx] || "Off"],
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],
     ["Transcription", QUALITY[o.model] || o.model],
+    ...(o.mode && o.mode !== "clips" ? [] : [["Edit intensity", ["As shot", "Clean", "Punchy", "Max"][intensityOf(o)] || "Custom"]]),
     ["Effects", [o.coldOpen && "Hook opener", o.pace && "Pace tightener", o.smartCuts && "Smart cuts", o.maxEdit && "Max edit", o.grade && `${o.grade[0].toUpperCase()}${o.grade.slice(1)} look`, o.hookTitle !== false && "Hook title", o.progressBar && "Progress bar", o.fadeOut !== false && "Fade out", o.burnCaptions === false && "No captions"].filter(Boolean).join(" · ") || "None"],
   ];
   if (o.captionLang) rows.push(["Captions in", languages?.[o.captionLang] || o.captionLang]);

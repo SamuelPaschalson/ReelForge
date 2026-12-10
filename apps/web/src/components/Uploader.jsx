@@ -91,6 +91,15 @@ export function LanguageSelect({ value, onChange, languages, disabled, includeOr
     </select>
   );
 }
+// Edit intensity: one choice that sets the editing switches (they stay editable under Effects).
+export const INTENSITIES = [
+  { id: 0, label: "As shot", hint: "No extra editing. Captions and your look only.", set: { smartCuts: false, pace: false, coldOpen: false, maxEdit: false, sfx: "off" } },
+  { id: 1, label: "Clean", hint: "Cuts dead air, um, uh and stutters. Laughs and reactions stay.", set: { smartCuts: true, pace: true, coldOpen: false, maxEdit: false, sfx: "off" } },
+  { id: 2, label: "Punchy", hint: "Clean, plus each clip opens on its strongest line, with soft sound effects.", set: { smartCuts: true, pace: true, coldOpen: true, maxEdit: false, sfx: "subtle" } },
+  { id: 3, label: "Max", hint: "Punchy, plus punch-ins on every other line and bigger sound effects.", set: { smartCuts: true, pace: true, coldOpen: true, maxEdit: true, sfx: "punchy" } },
+];
+export const intensityOf = (o) => INTENSITIES.find((l) => Object.entries(l.set).every(([k, v]) => (o[k] ?? (k === "sfx" ? "off" : false)) === v))?.id ?? null;
+
 const EXTS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"];
 
 function Chip({ active, onClick, children, title }) {
@@ -236,6 +245,12 @@ export default function Uploader({ onCreated, preset = null }) {
     if (preset.instruction != null) setInstruction(preset.instruction);
     setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
+
+  const intensity = intensityOf({ smartCuts, pace, coldOpen, maxEdit, sfx });
+  const setIntensity = (id) => {
+    const v = INTENSITIES[id].set;
+    setSmartCuts(v.smartCuts); setPace(v.pace); setColdOpen(v.coldOpen); setMaxEdit(v.maxEdit); setSfx(v.sfx);
+  };
 
   const maxMb = health?.limits?.maxUploadMb || 2048;
   const fileError = useMemo(() => {
@@ -650,6 +665,16 @@ export default function Uploader({ onCreated, preset = null }) {
               <span className="text-xs text-ink-400">({mmss(lengthBand.minLen)} to {mmss(lengthBand.maxLen)} per clip, up to 3 minutes)</span>
             </div>
           )}
+        </div>}
+        {projectMode === "clips" && <div>
+          <Field label="Edit intensity">
+            {INTENSITIES.map((l) => <Chip key={l.id} active={intensity === l.id} onClick={() => setIntensity(l.id)} title={l.hint}>{l.label}</Chip>)}
+            {intensity === null && <Chip active onClick={() => setMore(true)} title="You changed the editing switches under Effects">Custom</Chip>}
+          </Field>
+          <p className="mt-1.5 text-xs text-ink-400">
+            {intensity === null ? "Your own mix of editing switches. See Effects & AI options." : INTENSITIES[intensity].hint}
+            {intensity === 3 && aspect === "original" ? " Punch-ins are skipped in Original shape, which keeps the whole frame." : ""}
+          </p>
         </div>}
         <Field label="Brand kit">
           <Chip active={brandKitId === "none"} onClick={() => setBrandKitId("none")}>None</Chip>
