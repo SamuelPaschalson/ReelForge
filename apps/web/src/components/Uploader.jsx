@@ -205,6 +205,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [recapVoice, setRecapVoice] = useState("am_michael");
   const [recapSpoilers, setRecapSpoilers] = useState(true);
   const [elVoices, setElVoices] = useState([]);
+  const [clone, setClone] = useState({ open: false, url: "", busy: false, error: null, result: null });
   const [recapNotes, setRecapNotes] = useState("");
   const [recapRights, setRecapRights] = useState(false);
   const [partPreset, setPartPreset] = useState("5");
@@ -634,6 +635,39 @@ export default function Uploader({ onCreated, preset = null }) {
         )}
 
         {projectMode !== "recap" && (<>
+        {projectMode === "clips" && (
+          <div className="rounded-xl2 border border-line bg-cream-50 p-4">
+            {!clone.open ? (
+              <button type="button" onClick={() => setClone((c) => ({ ...c, open: true }))} className="text-sm font-semibold text-clay-600 hover:underline">
+                Copy the look of a Short you like
+              </button>
+            ) : (
+              <div className="grid gap-2">
+                <p className="text-sm font-semibold text-ink">Copy a look</p>
+                <p className="text-xs text-ink-400">Paste a link to a Short, Reel or TikTok. Your connected AI looks at a few frames and we match the captions, layout and pace with RinDrow's own styles. Takes about a minute.</p>
+                <div className="flex flex-wrap gap-2">
+                  <input className="input min-w-0 flex-1" value={clone.url} onChange={(e) => setClone((c) => ({ ...c, url: e.target.value }))} placeholder="https://..." aria-label="Link to a video whose look you like" />
+                  <button type="button" className="btn-primary px-4 py-2 text-sm" disabled={clone.busy || !normalizeLink(clone.url)} onClick={async () => {
+                    setClone((c) => ({ ...c, busy: true, error: null }));
+                    try {
+                      const r = await api.styleClone(normalizeLink(clone.url));
+                      setCaptionStyle(r.captionStyle); setBurnCaptions(r.burnCaptions !== false);
+                      setCapPlace({ y: r.captionY ?? null, animation: r.captionAnimation ?? null });
+                      setHookTitle(!!r.hookTitle); setProgressBar(!!r.progressBar); setAspect(r.aspect || aspect);
+                      if (r.reframe && r.reframe !== "auto") setReframe(r.reframe);
+                      if (INTENSITIES[r.intensity]) setIntensity(r.intensity);
+                      setClone((c) => ({ ...c, busy: false, result: r }));
+                    } catch (e) { setClone((c) => ({ ...c, busy: false, error: e.message })); }
+                  }}>{clone.busy && <Spinner width="15" height="15" />} {clone.busy ? "Looking..." : "Copy the look"}</button>
+                </div>
+                {clone.error && <p className="text-xs text-magenta">{clone.error}</p>}
+                {clone.result && (
+                  <p className="text-xs leading-relaxed text-ink-600"><b className="text-ink">Copied.</b> {clone.result.summary} Set to {STYLE_LOOKS[clone.result.captionStyle]?.label || clone.result.captionStyle} captions, {clone.result.aspect}, {INTENSITIES[clone.result.intensity]?.label} editing ({clone.result.cutsPerMin} cuts a minute){clone.result.progressBar ? ", progress bar" : ""}{clone.result.hookTitle ? ", title card" : ""}. Change anything below.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Aspect ratio">
             {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}

@@ -82,6 +82,7 @@ export const api = {
   project: (id) => call(`/api/projects/${id}`),
   cancel: (id) => call(`/api/projects/${id}/cancel`, { method: "POST" }),
   retry: (id) => call(`/api/projects/${id}/retry`, { method: "POST" }),
+  styleClone: (url) => call("/api/style-clone", { method: "POST", body: { url } }),
   rerender: (id, options) => call(`/api/projects/${id}/rerender`, { method: "POST", body: options }),
   clipEditor: (id, clipId) => call(`/api/projects/${id}/clips/${clipId}/editor`),
   editClip: (id, clipId, body) => call(`/api/projects/${id}/clips/${clipId}/edit`, { method: "POST", body }),

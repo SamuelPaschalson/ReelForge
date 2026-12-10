@@ -670,6 +670,44 @@ app.get("/api/account/ai-keys", requireUser, wrap(async (req, res) => {
   }
   res.json(await aiKeyStatus(req.user.id));
 }));
+// Style Clone: copy a reference Short's look into New project settings (the user's AI looks at six frames).
+const styleCloneUses = new Map(); // userId -> [timestamps]
+app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
+  const href = await validatePublicUrl(String(req.body?.url || ""));
+  const ai = await userAiConfig(req.user.id);
+  if (!aiAvailable(ai)) throw new HttpError(400, "Connect an AI key in Account settings to copy a style.");
+  const recent = (styleCloneUses.get(req.user.id) || []).filter((t) => Date.now() - t < 24 * 3600_000);
+  if (recent.length >= 20) throw new HttpError(429, "You've copied 20 styles today. Try again tomorrow.");
+  styleCloneUses.set(req.user.id, [...recent, Date.now()]);
+  const work = path.join(DATA_DIR, "style-clone", crypto.randomBytes(8).toString("hex"));
+  fs.mkdirSync(work, { recursive: true });
+  const out = path.join(work, "style.json");
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(PYTHON_BIN, ["-m", "reelforge", "style-clone", href, "--out", out, "--work", work], {
+        cwd: ENGINE_DIR, windowsHide: true,
+        env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", ...engineAiEnv(ai),
+          REELFORGE_MAX_SOURCE_S: "900",
+          REELFORGE_YTDLP_COOKIES: getSetting("YTDLP_COOKIES") || "", REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
+          REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") || "", REELFORGE_YTDLP_POT_URL: getSetting("YTDLP_POT_URL") || "" },
+      });
+      let err = "";
+      child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-3000); });
+      const timer = setTimeout(() => { child.kill(); reject(new HttpError(504, "Copying the style took too long. Try a shorter video.")); }, 5 * 60_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0 && fs.existsSync(out)) return resolve(JSON.parse(fs.readFileSync(out, "utf8")));
+        const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+        const msg = line && !/Traceback|request_id|\{'type'/.test(line) ? line.slice(6).trim().slice(0, 240) : "Couldn't copy the style from that video.";
+        reject(new HttpError(400, msg));
+      });
+    });
+    res.json(result);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}));
+
 // Narrator voices from the user's own ElevenLabs account (empty when no key is saved).
 app.get("/api/account/voices", requireUser, wrap(async (req, res) => {
   res.set("Cache-Control", "no-store").json({ voices: await elevenLabsVoices(await userAiConfig(req.user.id)) });

@@ -393,6 +393,24 @@ def translate(
     _echo(f"[done] translated {len(done)} clip(s) into {lang}")
 
 
+@app.command("style-clone")
+def style_clone(
+    input: str = typer.Argument(..., help="A link to, or file of, a Short whose look you like"),
+    out: Path = typer.Option(..., "--out", help="Where to write the settings (JSON)"),
+    work: Path = typer.Option(..., "--work", help="Scratch folder (download, frames)"),
+):
+    """Copy a reference video's look into RinDrow settings (needs the AI key)."""
+    cfg = Config.from_env()
+    from .styleclone import main as clone_main
+
+    try:
+        clone_main(input, out, work, cfg, log=lambda m: _echo(f"PROGRESS style: {m}"))
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo("DONE style")
+
+
 def _summary(manifest, render: bool) -> None:
     _echo("")
     _echo("=" * 64)
