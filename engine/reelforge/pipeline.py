@@ -452,6 +452,15 @@ def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, c
     return manifest
 
 
+def _film_title(project_dir: Path) -> str | None:
+    """Title of the film a recap reviews (from the original analysis)."""
+    try:
+        data = json.loads((Path(project_dir) / "analysis.json").read_text(encoding="utf-8"))
+        return ((data.get("source") or {}).get("title") or "").strip() or None
+    except (OSError, ValueError):
+        return None
+
+
 def _render_recap(project_dir: Path, cfg: Config, log, manifest: Manifest, previous=None, explicit=None) -> None:
     """The finished recap through the normal clip renderer: any format with smart framing,
     burned-in word captions, watermark, mirror, title card, progress bar, loop ending.
@@ -930,6 +939,18 @@ def _render_clips(
                     tmp = mp4_path.with_name(f"{cand.id}.emoji.mp4")
                     emoji_float.apply(mp4_path, floats, tmp, plan.out_w, plan.out_h, final_dur)
                     tmp.replace(mp4_path)
+
+            # Last step on the file: clean container metadata and honest tags (title, creator,
+            # and for recaps a credit to the reviewed work).
+            if cfg.clean_metadata or cfg.creator:
+                from .metadata import finalize, tags_for
+
+                credit = None
+                if cfg.mode == "recap":
+                    film = _film_title(project_dir)
+                    credit = f"Commentary and review of {film}" if film else "Commentary and review"
+                if not finalize(mp4_path, tags_for(cand.suggested_title, cfg.creator, credit), strip=cfg.clean_metadata):
+                    log(f"[render {cand.id}] couldn't rewrite the file's metadata; kept as rendered")
 
             # We don't keep reaction recordings: once the clip is made, delete the raw file
             # and note that the reaction is now part of the clip.

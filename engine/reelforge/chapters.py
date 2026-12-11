@@ -355,4 +355,8 @@ def make(out_dir: Path, topic: str, aspect: str, key: str, progress: ProgressFn,
                         "-movflags", "+faststart", str(final)], capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"Joining the chapters failed: {r.stderr[-200:]}")
+    import os
+
+    from .metadata import finalize, tags_for
+    finalize(final, tags_for(script.get("title"), os.environ.get("REELFORGE_CREATOR")))
     return final

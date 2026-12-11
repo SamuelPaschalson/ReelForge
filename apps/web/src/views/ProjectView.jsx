@@ -140,7 +140,7 @@ function Details({ project, languages }) {
     ...(o.mode === "parts"
       ? [["Made", "Sequential parts"], ["Part length", `about ${Math.floor(o.partLen / 60)}:${String(o.partLen % 60).padStart(2, "0")}`], ["Part numbers", o.partLabel === false ? "Off" : "On"]]
       : [["Clips requested", o.n], ["Clip length", o.minLen ? `${o.minLen} to ${o.maxLen} seconds` : "Auto"]]),
-    ["Metadata", o.cleanMetadata === false ? "Kept" : "Cleaned"],
+    ["Metadata", [o.cleanMetadata === false ? "Kept" : "Cleaned", o.creator && `by ${o.creator}`].filter(Boolean).join(" · ")],
     ["Watermark", { reelforge: "RinDrow", text: o.watermark ? `“${o.watermark}”` : "Text", logo: "Your logo" }[o.watermarkMode || (o.watermark ? "text" : "")] || "None"],
     ["Sound effects", { subtle: "Subtle", punchy: "Punchy" }[o.sfx] || "Off"],
     ["Audio", [o.trimSilence !== false && "Dead air trimmed", o.denoise && "Noise reduced"].filter(Boolean).join(" · ") || "As recorded"],

@@ -120,6 +120,7 @@ class Config:
     part_max_s: float | None = None        # hard limit per part (platform cap); default +15%
     part_label: bool = True                # "Part 1 of 4" card at the start of each part
     clean_metadata: bool = True            # strip source metadata from every export
+    creator: str | None = None             # written into each export as its artist/author
     # --- "movie recap" mode: one narrated recap of the whole video ---
     recap_style: str = "dramatic"          # dramatic | funny | explained | fast
     recap_minutes: float = 10.0            # narration length
@@ -166,6 +167,7 @@ class Config:
             hook_title=_env_bool("REELFORGE_HOOK_TITLE", True),
             progress_bar=_env_bool("REELFORGE_PROGRESS_BAR", False),
             watermark=os.environ.get("REELFORGE_WATERMARK") or None,
+            creator=(os.environ.get("REELFORGE_CREATOR") or "").strip()[:80] or None,
             llm_provider=os.environ.get("REELFORGE_LLM_PROVIDER", "claude").lower(),
             llm_model=os.environ.get("REELFORGE_LLM_MODEL") or (
                 os.environ.get("REELFORGE_GEMINI_MODEL", "gemini-flash-latest")

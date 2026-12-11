@@ -220,6 +220,8 @@ function parseOptions(body, plan) {
     // Spoken-language for transcription (Whisper): null = auto-detect. Free.
     language: typeof b.language === "string" && /^[a-z]{2,3}$/.test(b.language) ? b.language : null,
     cleanMetadata: boolOf(b.cleanMetadata, true),
+    // The name written into the file as its creator (artist/author tags).
+    creator: String(b.creator || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || null,
     // Link downloads: max height fetched (smaller = faster, less disk).
     quality: ["1080", "720", "480"].includes(String(b.quality)) ? String(b.quality) : "1080",
     burnCaptions: boolOf(b.burnCaptions, true),

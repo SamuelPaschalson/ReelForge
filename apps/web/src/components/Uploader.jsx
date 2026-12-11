@@ -214,6 +214,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [customSec, setCustomSec] = useState(0);
   const [partLabel, setPartLabel] = useState(true);
   const [cleanMetadata, setCleanMetadata] = useState(true);
+  const [creator, setCreator] = useState(() => localStorage.getItem("rf_creator") || "");
   const [duration, setDuration] = useState(null);
   const [minLen, setMinLen] = useState(20);
   const [maxLen, setMaxLen] = useState(45);
@@ -390,7 +391,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata,
+          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -870,7 +871,13 @@ export default function Uploader({ onCreated, preset = null }) {
                 ))}
               </div>
               <Toggle on={aiCaptions} onChange={setAiCaptions} label="AI caption check" hint="Your connected AI fixes misheard names, slang and spelling in the captions. Timing stays exact; your own edits always win" />
-              <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date and tag info from every export" />
+              <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date, encoder and tag info from every export, and writes the clip's title in its place" />
+              <div className="grid gap-1 sm:col-span-2">
+                <label className="text-xs font-semibold text-ink-500" htmlFor="rf-creator">Creator name in the file</label>
+                <input id="rf-creator" className="input" maxLength={80} value={creator} placeholder="e.g. your channel name"
+                  onChange={(e) => { setCreator(e.target.value); localStorage.setItem("rf_creator", e.target.value.slice(0, 80)); }} />
+                <p className="text-xs text-ink-400">Written into each video as its artist and author, so the file says who made it. Recaps also credit the film they review.</p>
+              </div>
               <Toggle on={burnCaptions} onChange={setBurnCaptions} label="Burn in captions" hint="Off gives a clean video; subtitle files are still included" />
               <Toggle on={normalizeAudio} onChange={setNormalizeAudio} label="Even out loudness" hint="Matches the volume TikTok, Reels and Shorts expect" />
             </div>

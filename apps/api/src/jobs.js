@@ -318,6 +318,7 @@ class JobRunner {
         REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
         REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") || "",
         REELFORGE_YTDLP_POT_URL: getSetting("YTDLP_POT_URL") || "",
+        REELFORGE_CREATOR: project.options?.creator || "",
       },
       detached: process.platform !== "win32",
       windowsHide: true,
