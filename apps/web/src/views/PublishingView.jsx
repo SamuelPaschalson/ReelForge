@@ -30,6 +30,58 @@ export function PublishStatus({ status }) {
   );
 }
 
+// Claims the user saw on a post (Content ID or a manual claim), tracked by hand.
+const CLAIMS = {
+  claimed: ["Claimed", "Claim received, not disputed yet", "border-honey/40 bg-honey/15 text-ink-700"],
+  disputed: ["Disputed", "Dispute sent, waiting on the claimant (up to 30 days on YouTube)", "border-clay/30 bg-clay-100 text-clay-600"],
+  released: ["Claim released", "The claimant dropped the claim", "border-pine/25 bg-pine-100 text-pine"],
+  upheld: ["Claim upheld", "The claimant kept the claim after the dispute", "border-magenta/30 bg-magenta-100 text-magenta"],
+  accepted: ["Claim accepted", "You accepted the claim (ads go to the owner)", "border-line bg-cream-100 text-ink-600"],
+  removed: ["Removed", "The video was taken down", "border-magenta/30 bg-magenta-100 text-magenta"],
+};
+const OPEN_CLAIM = (j) => j.claim && ["claimed", "disputed"].includes(j.claim.status);
+
+function ClaimForm({ j, onClose }) {
+  const [status, setStatus] = useState(j.claim?.status || "claimed");
+  const [by, setBy] = useState(j.claim?.by || "");
+  const [note, setNote] = useState(j.claim?.note || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const save = async (body) => {
+    setBusy(true);
+    setErr(null);
+    try { await api.setClaim(j.id, body); onClose(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="ml-[48px] mt-3 grid animate-fade-up gap-3 rounded-xl bg-cream-50 p-3.5 text-sm">
+      <div>
+        <p className="label">What happened?</p>
+        <div className="flex flex-wrap gap-2">
+          {Object.entries(CLAIMS).map(([k, [label, hint]]) => (
+            <button key={k} type="button" title={hint} onClick={() => setStatus(k)} className={`chip ${status === k ? "chip-on" : "chip-off"}`}>{label}</button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-ink-400">{CLAIMS[status][1]}.</p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input value={by} onChange={(e) => setBy(e.target.value.slice(0, 120))} placeholder="Claimed by (e.g. the studio's name)" className="input w-full" aria-label="Claimed by" />
+        <input value={note} onChange={(e) => setNote(e.target.value.slice(0, 400))} placeholder="Note (optional)" className="input w-full" aria-label="Note" />
+      </div>
+      {status === "claimed" && j.projectId && (
+        <p className="text-xs text-ink-500">
+          Made from a recap? Its <a href={`#/p/${j.projectId}`} className="font-semibold text-clay-600 hover:underline">Fair use report</a> has dispute text built from what the video actually does.
+        </p>
+      )}
+      {err && <p className="text-xs text-clay-600">{err}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button disabled={busy} onClick={() => save({ status, by, note })} className="btn-primary px-4 py-2 text-xs">{busy ? <Spinner width="12" height="12" /> : null} Save</button>
+        <button disabled={busy} onClick={onClose} className="btn-ghost px-4 py-2 text-xs">Cancel</button>
+        {j.claim && <button disabled={busy} onClick={() => save({ status: "none" })} className="ml-auto text-xs font-semibold text-ink-400 hover:text-clay-600">Clear claim</button>}
+      </div>
+    </div>
+  );
+}
+
 const PLATFORM_NAMES = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", facebook: "Facebook" };
 const WHEN = [["any", "Any time"], ["today", "Today"], ["7", "Last 7 days"], ["30", "Last 30 days"]];
 const GROUPS = {
@@ -37,6 +89,7 @@ const GROUPS = {
   active: (j) => ["scheduled", "queued", "uploading", "processing", "retrying"].includes(j.status),
   done: (j) => ["published", "inbox", "scheduled_remote"].includes(j.status),
   failed: (j) => j.status === "failed",
+  claims: (j) => !!j.claim,
 };
 
 function dayLabel(t) {
@@ -50,6 +103,7 @@ function dayLabel(t) {
 
 function JobRow({ j }) {
   const [open, setOpen] = useState(false);
+  const [claimOpen, setClaimOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const act = async (fn) => {
@@ -70,6 +124,13 @@ function JobRow({ j }) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <PublishStatus status={j.status} />
+          {j.claim && CLAIMS[j.claim.status] && (
+            <button onClick={() => setClaimOpen((v) => !v)} title={`${CLAIMS[j.claim.status][1]}${j.claim.by ? ` · ${j.claim.by}` : ""}`}
+              className={`badge ${CLAIMS[j.claim.status][2]}`}>{CLAIMS[j.claim.status][0]}</button>
+          )}
+          {!j.claim && ["published", "scheduled_remote", "inbox"].includes(j.status) && (
+            <button onClick={() => setClaimOpen((v) => !v)} className="btn-ghost px-3 py-1.5 text-xs" title="Got a copyright claim on this post? Track it here.">Claim?</button>
+          )}
           {j.result?.url && (
             <a href={j.result.url} target="_blank" rel="noreferrer" className="btn-ghost px-3 py-1.5 text-xs">
               View <ExternalIcon width="13" height="13" />
@@ -91,6 +152,10 @@ function JobRow({ j }) {
       {(j.error || j.result?.note || err) && (
         <p className={`mt-1.5 pl-[48px] text-xs ${err || j.status === "failed" || j.status === "retrying" ? "text-clay-600" : "text-ink-500"}`}>{err || j.error || j.result.note}</p>
       )}
+      {j.claim && (j.claim.by || j.claim.note) && !claimOpen && (
+        <p className="mt-1.5 pl-[48px] text-xs text-ink-500">{[j.claim.by && `Claimed by ${j.claim.by}`, j.claim.note].filter(Boolean).join(" · ")}</p>
+      )}
+      {claimOpen && <ClaimForm j={j} onClose={() => setClaimOpen(false)} />}
       {open && (
         <ul className="ml-[48px] mt-3 space-y-1 border-t border-line pt-3 text-xs text-ink-500">
           {(j.history || []).map((h, i) => (
@@ -149,12 +214,17 @@ export default function PublishingView() {
         <p className="mt-1 flex items-center gap-2 text-sm text-ink-500">
           {!live && <><Spinner width="12" height="12" /> Reconnecting… ·</>} Uploads retry automatically and never double-post
         </p>
+        {all.filter(OPEN_CLAIM).length > 0 && (
+          <button onClick={() => setFilter("claims")} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-honey/15 px-3 py-2 text-xs font-semibold text-ink-700 transition hover:bg-honey/25">
+            {all.filter(OPEN_CLAIM).length} open claim{all.filter(OPEN_CLAIM).length === 1 ? "" : "s"} to follow up · YouTube claimants have 30 days to answer a dispute
+          </button>
+        )}
       </div>
 
       {jobs && all.length > 0 && (
         <div className="card mb-5 grid gap-3 p-3 sm:p-4">
           <div className="flex flex-wrap items-center gap-2">
-            {Object.keys(GROUPS).map((f) => (
+            {Object.keys(GROUPS).filter((f) => f !== "claims" || counts.claims > 0).map((f) => (
               <button key={f} onClick={() => setFilter(f)} className={`chip capitalize ${filter === f ? "chip-on" : "chip-off"}`}>
                 {f} <span className="ml-1 text-ink-400">{counts[f]}</span>
               </button>

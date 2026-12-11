@@ -159,6 +159,7 @@ def run(
     recap_minutes: float = typer.Option(None, "--recap-minutes", help="Recap: narration minutes (1-20)"),
     recap_voice: str = typer.Option(None, "--recap-voice", help="Recap: voice id"),
     recap_spoilers: bool = typer.Option(None, "--recap-spoilers/--recap-no-spoilers"),
+    recap_strength: str = typer.Option(None, "--recap-strength", help="standard | strong (more commentary)"),
     recap_notes: str = typer.Option(None, "--recap-notes", help="Recap: style wishes"),
     part_len: float = typer.Option(None, "--part-len", help="Parts mode: target seconds per part"),
     part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
@@ -216,6 +217,8 @@ def run(
         cfg.recap_voice = recap_voice
     if recap_spoilers is not None:
         cfg.recap_spoilers = recap_spoilers
+    if recap_strength in ("standard", "strong"):
+        cfg.recap_strength = recap_strength
     if recap_notes:
         cfg.recap_notes = recap_notes.strip()[:500] or None
     if quality:
@@ -409,6 +412,19 @@ def style_clone(
         _fail(exc)
         return
     _echo("DONE style")
+
+
+@app.command("fair-use")
+def fair_use(project_dir: Path = typer.Argument(..., help="A finished recap's project folder")):
+    """Measure a recap's commentary and write recap/fair_use.json (no AI, a few milliseconds)."""
+    from .recap import fair_use_report
+
+    try:
+        r = fair_use_report(project_dir)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo(f"DONE fair-use {r['score']} {r['label']}")
 
 
 def _summary(manifest, render: bool) -> None:

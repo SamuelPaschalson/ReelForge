@@ -75,3 +75,48 @@ def test_recap_mode_passes_the_settings_check():
     from reelforge.config import Config
     cfg = Config(); cfg.mode = "recap"
     cfg.validate()
+
+
+def _fair_project(tmp_path, cut_len, quote_s=0.0):
+    import json
+    from reelforge.schemas import Analysis, SourceMedia
+    (tmp_path / "recap").mkdir()
+    cuts, t = [], 0.0
+    for i in range(int(60 / cut_len)):
+        src = 100.0 + i * 40.0          # spread across the film, never contiguous
+        cuts.append({"line": i, "src_start": src, "src_end": src + cut_len, "dur": cut_len})
+        t += cut_len
+    lines = [{"start": 0.0, "end": t - quote_s, "text": "Here the hero makes his worst choice and it costs him everything."}]
+    if quote_s:
+        lines.append({"start": t - quote_s, "end": t, "text": "I'm not going back.", "film": True})
+    (tmp_path / "recap" / "cuts.json").write_text(json.dumps(cuts))
+    (tmp_path / "recap" / "lines.json").write_text(json.dumps(lines))
+    (tmp_path / "recap" / "script.json").write_text(json.dumps({"characters": ["A"]}))
+    a = Analysis(source=SourceMedia(path="film.mp4", duration=5400.0, title="Some Film"))
+    (tmp_path / "analysis.json").write_text(a.model_dump_json())
+    return recap.fair_use_report(tmp_path)
+
+
+def test_fair_use_report_scores_commentary_and_drafts_a_true_dispute(tmp_path):
+    (tmp_path / "a").mkdir()
+    strong = _fair_project(tmp_path / "a", 2.0)
+    assert strong["label"] == "Strong" and strong["score"] >= 75
+    assert strong["stats"]["excerpts"] == 30 and strong["stats"]["max_excerpt_s"] == 2.0
+    assert "Some Film" in strong["dispute"] and "30 short excerpts" in strong["dispute"]
+    assert (tmp_path / "a" / "recap" / "fair_use.json").exists()
+
+    (tmp_path / "b").mkdir()
+    weak = _fair_project(tmp_path / "b", 20.0, quote_s=30.0)
+    assert weak["score"] < strong["score"] and weak["label"] != "Strong"
+    assert weak["advice"], "weak recaps say what would make them stronger"
+    assert "1 short quoted line " in weak["dispute"]
+
+
+def test_strong_commentary_quotes_less_of_the_film():
+    beats = recap.build_beats(600.0, [], _sents(100))
+    ids = [b["id"] for b in beats][:20]
+    data = {"lines": [{"text": f"Narration {i}.", "beats": [ids[i]]} for i in range(20)],
+            "moments": [{"after_line": i, "beat": ids[i], "quote": f"line {i}"} for i in range(0, 20, 2)]}
+    assert len(recap.clean_script(data, beats)["moments"]) == 6
+    assert len(recap.clean_script(data, beats, max_moments=2)["moments"]) == 2
+    assert recap.STRONG_CUT_MAX_S < recap.CUT_MAX_S

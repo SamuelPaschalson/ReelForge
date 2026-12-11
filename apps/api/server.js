@@ -220,6 +220,8 @@ function parseOptions(body, plan) {
     // Spoken-language for transcription (Whisper): null = auto-detect. Free.
     language: typeof b.language === "string" && /^[a-z]{2,3}$/.test(b.language) ? b.language : null,
     cleanMetadata: boolOf(b.cleanMetadata, true),
+    // The name written into the file as its creator (artist/author tags).
+    creator: String(b.creator || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || null,
     // Link downloads: max height fetched (smaller = faster, less disk).
     quality: ["1080", "720", "480"].includes(String(b.quality)) ? String(b.quality) : "1080",
     burnCaptions: boolOf(b.burnCaptions, true),
@@ -315,6 +317,7 @@ function recapOptions(b, boolOf) {
     recapMinutes: Math.round(Math.min(20, Math.max(1, Number(b.recapMinutes) || 10))),
     recapVoice: RECAP_VOICES.includes(b.recapVoice) || /^el:[A-Za-z0-9]{8,40}$/.test(String(b.recapVoice || "")) ? b.recapVoice : "am_michael",
     recapSpoilers: boolOf(b.recapSpoilers, true),
+    recapStrength: b.recapStrength === "strong" ? "strong" : "standard",
     recapNotes: String(b.recapNotes || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 500) || null,
   };
 }
@@ -1513,6 +1516,33 @@ app.post("/api/publish/:jobId/cancel", wrap(async (req, res) => {
   const j = publisher.cancel(req.params.jobId, req.user.id);
   if (!j) throw new HttpError(404, "Not found");
   res.json(publisher.view(j));
+}));
+
+app.post("/api/publish/:jobId/claim", wrap(async (req, res) => {
+  let j;
+  try { j = publisher.setClaim(req.params.jobId, req.user.id, req.body || {}); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+  if (!j) throw new HttpError(404, "Not found");
+  res.json(publisher.view(j));
+}));
+
+// Fair-use report for a recap: what it did with the film, a transformation score and a dispute draft.
+app.get("/api/projects/:id/fair-use", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (p.options?.mode !== "recap") throw new HttpError(404, "Fair-use reports are made for movie recaps.");
+  const f = path.join(PROJECTS_DIR, p.id, "recap", "fair_use.json");
+  // Recaps made before reports existed: measure them now from the saved edit (no AI, instant).
+  if (!fs.existsSync(f) && fs.existsSync(path.join(PROJECTS_DIR, p.id, "recap", "cuts.json"))) {
+    await new Promise((resolve) => {
+      const child = spawn(PYTHON_BIN, ["-m", "reelforge", "fair-use", path.join(PROJECTS_DIR, p.id)], {
+        cwd: ENGINE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+      });
+      const timer = setTimeout(() => child.kill(), 30_000);
+      child.on("close", () => { clearTimeout(timer); resolve(); });
+      child.on("error", () => { clearTimeout(timer); resolve(); });
+    });
+  }
+  if (!fs.existsSync(f)) throw new HttpError(404, "This recap was made before fair-use reports. Make a new recap to get one.");
+  res.set("Cache-Control", "no-store").json(JSON.parse(fs.readFileSync(f, "utf8")));
 }));
 
 app.post("/api/publish/:jobId/retry", wrap(async (req, res) => {

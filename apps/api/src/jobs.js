@@ -51,7 +51,8 @@ function engineArgs(project) {
   if (o.quality) args.push("--quality", String(o.quality));
   if (o.mode === "recap") {
     args.push("--mode", "recap", "--recap-style", o.recapStyle || "dramatic", "--recap-minutes", String(o.recapMinutes || 10));
-    args.push("--recap-voice", o.recapVoice || "am_michael", o.recapSpoilers === false ? "--recap-no-spoilers" : "--recap-spoilers");
+    args.push("--recap-voice", o.recapVoice || "am_michael", o.recapSpoilers === false ? "--recap-no-spoilers" : "--recap-spoilers",
+      "--recap-strength", o.recapStrength === "strong" ? "strong" : "standard");
     if (o.recapNotes) args.push("--recap-notes", o.recapNotes);
   }
   if (o.mode === "parts") {
@@ -317,6 +318,7 @@ class JobRunner {
         REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
         REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") || "",
         REELFORGE_YTDLP_POT_URL: getSetting("YTDLP_POT_URL") || "",
+        REELFORGE_CREATOR: project.options?.creator || "",
       },
       detached: process.platform !== "win32",
       windowsHide: true,

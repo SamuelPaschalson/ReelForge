@@ -146,3 +146,22 @@ test("platform errors are explained, and only logins ask to reconnect", async ()
   assert.ok(explainPublishError({ code: 4, message: "x" }).transient);
   assert.equal(explainPublishError({ message: "Something odd" }).msg, "Something odd");
 });
+
+test("claims: a user can record a claim on their own post, others can't", () => {
+  publisher.persist = async () => {};
+  publisher.tick = async () => {};
+  const clip = { id: "clip_09", title: "Claimed", aspect: "9:16", duration: 30 };
+  const [j] = publisher.create({ ownerId: "u_alice", projectId: "abcdefghijkl", clip, targets: [{ accountId: "yt_1" }], allowDuplicate: true });
+  assert.equal(publisher.setClaim(j.id, "u_mallory", { status: "claimed" }), null);
+  assert.throws(() => publisher.setClaim(j.id, "u_alice", { status: "evade" }), /Pick what happened/);
+  publisher.setClaim(j.id, "u_alice", { status: "claimed", by: "Studio\u0000 Films", note: "Content ID" });
+  let v = publisher.list({ ownerId: "u_alice" }).find((x) => x.id === j.id);
+  assert.equal(v.claim.status, "claimed");
+  assert.equal(v.claim.by, "Studio  Films");
+  publisher.setClaim(j.id, "u_alice", { status: "released" });
+  v = publisher.list({ ownerId: "u_alice" }).find((x) => x.id === j.id);
+  assert.equal(v.claim.status, "released");
+  assert.equal(v.claim.by, "Studio  Films", "earlier details are kept");
+  publisher.setClaim(j.id, "u_alice", { status: "none" });
+  assert.equal(publisher.list({ ownerId: "u_alice" }).find((x) => x.id === j.id).claim, null);
+});
