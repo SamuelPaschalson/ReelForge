@@ -401,6 +401,30 @@ def with_moments(cuts: list[dict], spans: list[tuple[float, float]], moments: li
     return out, line_spans, film_spans, silences
 
 
+# --------------------------------------------------------------------------- letterbox
+def detect_bars(src: str, duration: float, w: int, h: int) -> tuple[int, int, int, int] | None:
+    """Black bars baked into the film (letterbox / pillarbox): (cw, ch, x, y) of the real
+    picture, or None. Sampled at several points; only trusted when most samples agree."""
+    from collections import Counter
+    found = []
+    for k in range(8):
+        t = duration * (0.1 + 0.8 * k / 7)
+        r = subprocess.run([ffmpeg_bin(), "-v", "info", "-ss", f"{t:.2f}", "-i", src, "-t", "1.5", "-an",
+                            "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"], capture_output=True, text=True)
+        m = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", r.stderr)
+        if m:
+            found.append(tuple(int(v) for v in m[-1]))
+    if len(found) < 4:
+        return None
+    best, n = Counter(found).most_common(1)[0]
+    cw, ch, x, y = best
+    if n < len(found) / 2 or cw < w * 0.5 or ch < h * 0.5:
+        return None
+    if (h - ch) < h * 0.08 and (w - cw) < w * 0.08:     # no real bars
+        return None
+    return cw // 2 * 2, ch // 2 * 2, x, y
+
+
 # --------------------------------------------------------------------------- assembly
 def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
              bed_db: float = -18.0, log=print) -> Path:
@@ -440,7 +464,13 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
         f.unlink()
     w = ana.source.width or 1280
     h = ana.source.height or 720
-    scale = f"scale={w // 2 * 2}:{h // 2 * 2}:force_original_aspect_ratio=decrease,pad={w // 2 * 2}:{h // 2 * 2}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30"
+    bars = detect_bars(src, ana.source.duration, w, h)
+    pre = ""
+    if bars:   # keep only the real picture, so vertical versions fill the phone screen
+        w, h = bars[0], bars[1]
+        pre = f"crop={bars[0]}:{bars[1]}:{bars[2]}:{bars[3]},"
+        log(f"[recap] black bars removed: the picture is {w}x{h}")
+    scale = f"{pre}scale={w // 2 * 2}:{h // 2 * 2}:force_original_aspect_ratio=decrease,pad={w // 2 * 2}:{h // 2 * 2}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30"
     def cut(i: int, c: dict) -> None:
         p = parts / f"{i:04d}.mp4"
         cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{c['src_start']:.3f}", "-i", src, "-t", f"{c['dur']:.3f}",
@@ -480,3 +510,96 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
         f.unlink()
     log(f"[recap] done: {final.name}")
     return final
+
+
+# --------------------------------------------------------------------------- the recap as a clip
+def _script_words(text: str) -> list[str]:
+    return [w for w in re.split(r"\s+", text.strip()) if w]
+
+
+def narration_words(voice_wav: Path, lines: list[dict], cfg: Config, log=print) -> list:
+    """Word timings for the narration: Whisper listens to our own (clean) narration for the
+    timing, and the script supplies the exact words. Words Whisper missed are spread
+    evenly inside their line, so every script word gets a time."""
+    import difflib
+
+    from .media import extract_audio, load_wav_mono16k
+    from .schemas import Word
+    from .stages.transcribe import load_model
+
+    wav16 = voice_wav.with_name("narration16k.wav")
+    extract_audio(voice_wav, wav16)
+    model = load_model(cfg, lambda m: log(f"[recap] {m}"))
+    segs, _ = model.transcribe(load_wav_mono16k(wav16), word_timestamps=True, vad_filter=False,
+                               language=(cfg.language or None), condition_on_previous_text=False, beam_size=1)
+    heard = [(w.word.strip(), w.start, w.end) for s in segs for w in (s.words or []) if w.word.strip()]
+    norm = lambda t: re.sub(r"[^\w']", "", t.lower())  # noqa: E731
+    out = []
+    for ln in lines:
+        if ln.get("film"):
+            continue
+        script = _script_words(ln["text"])
+        inside = [h for h in heard if ln["start"] - 0.3 <= h[1] < ln["end"] + 0.1]
+        times: list[tuple[float, float] | None] = [None] * len(script)
+        sm = difflib.SequenceMatcher(a=[norm(w) for w in script], b=[norm(h[0]) for h in inside], autojunk=False)
+        for blk in sm.get_matching_blocks():
+            for k in range(blk.size):
+                times[blk.a + k] = (inside[blk.b + k][1], inside[blk.b + k][2])
+        # fill gaps evenly between known neighbours (or the line edges)
+        i = 0
+        while i < len(script):
+            if times[i] is not None:
+                i += 1
+                continue
+            j = i
+            while j < len(script) and times[j] is None:
+                j += 1
+            lo = times[i - 1][1] if i > 0 else ln["start"]
+            hi = times[j][0] if j < len(script) else max(lo + 0.2, ln["end"] - 0.35)
+            step = max(0.08, (hi - lo) / (j - i))
+            for k in range(i, j):
+                times[k] = (lo + step * (k - i), lo + step * (k - i + 1))
+            i = j
+        out += [Word(start=round(a, 3), end=round(max(b, a + 0.05), 3), text=w) for w, (a, b) in zip(script, times)]
+    return out
+
+
+def build_recap_analysis(project_dir: Path, cfg: Config, log=print) -> None:
+    """recap/analysis.json + recap/candidate.json: the finished recap described like any
+    source video, so the normal clip renderer (formats, smart framing, captions, watermark,
+    mirror, title card...) and Restyle work on it."""
+    from .media import probe
+    from .schemas import Analysis, ClipCandidate, ClipScores, Sentence, SpeechSegment, Word
+
+    project_dir = Path(project_dir)
+    out_dir = project_dir / "recap"
+    film = Analysis.model_validate_json((project_dir / "analysis.json").read_text(encoding="utf-8"))
+    lines = json.loads((out_dir / "lines.json").read_text(encoding="utf-8"))
+    cuts = json.loads((out_dir / "cuts.json").read_text(encoding="utf-8"))
+    script = json.loads((out_dir / "script.json").read_text(encoding="utf-8"))
+    src = probe(out_dir / "recap.mp4")
+
+    log("[recap] timing every word for the captions")
+    words = narration_words(out_dir / "narration.wav", lines, cfg, log)
+    # film moments: the film's own words, moved to where the moment plays in the recap
+    for m, f in zip(script.get("moments") or [], [x for x in lines if x.get("film")]):
+        shift = f["start"] - m["start"]
+        words += [Word(start=round(w.start + shift, 3), end=round(w.end + shift, 3), text=w.text)
+                  for w in film.words if w.start >= m["start"] - 0.05 and w.end <= m["end"] + 0.05]
+    words.sort(key=lambda w: w.start)
+    t, bounds = 0.0, []
+    for c in cuts:
+        t += c["dur"]
+        bounds.append(round(t, 3))
+    ana = Analysis(
+        source=src, language=film.language, words=words,
+        sentences=[Sentence(start=x["start"], end=x["end"], text=x["text"]) for x in lines],
+        speech_segments=[SpeechSegment(start=x["start"], end=x["end"]) for x in lines],
+        scene_cuts=bounds[:-1],
+    )
+    (out_dir / "analysis.json").write_text(ana.model_dump_json(), encoding="utf-8")
+    dur = round(src.duration, 3)
+    cand = ClipCandidate(id="clip_01", start=0.0, end=dur, duration=dur, selected=True,
+                         transcript=" ".join(x["text"] for x in lines if not x.get("film"))[:1200],
+                         suggested_title=script.get("title") or None, scores=ClipScores(final=1.0))
+    (out_dir / "candidate.json").write_text(cand.model_dump_json(), encoding="utf-8")

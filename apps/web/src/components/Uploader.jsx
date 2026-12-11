@@ -249,6 +249,9 @@ export default function Uploader({ onCreated, preset = null }) {
     setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
 
+  // Recaps start on the film's own shape; vertical is a choice, never a surprise crop.
+  useEffect(() => { if (projectMode === "recap") setAspect((a) => (a === "9:16" ? "original" : a)); }, [projectMode]);
+
   const intensity = intensityOf({ smartCuts, pace, coldOpen, maxEdit, sfx });
   const setIntensity = (id) => {
     const v = INTENSITIES[id].set;
@@ -634,7 +637,8 @@ export default function Uploader({ onCreated, preset = null }) {
           </div>
         )}
 
-        {projectMode !== "recap" && (<>
+        {(<>
+        {projectMode === "recap" && <p className="text-xs font-bold uppercase tracking-wider text-ink-400">How the recap looks</p>}
         {projectMode === "clips" && (
           <div className="rounded-xl2 border border-line bg-cream-50 p-4">
             {!clone.open ? (
@@ -669,7 +673,7 @@ export default function Uploader({ onCreated, preset = null }) {
           </div>
         )}
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Aspect ratio">
+          <Field label={projectMode === "recap" ? "Format" : "Aspect ratio"}>
             {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}
               title={a === "original" ? "The video's own shape, whole frame: no crop or zoom" : undefined}>{a === "original" ? "Original" : a}</Chip>)}
           </Field>
@@ -842,12 +846,12 @@ export default function Uploader({ onCreated, preset = null }) {
               <Toggle on={progressBar} onChange={setProgressBar} label="Progress bar" hint="Retention bar along the bottom edge" />
               <Toggle on={fadeOut && !loopEnd} onChange={(v) => { setFadeOut(v); if (v) setLoopEnd(false); }} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
               <Toggle on={loopEnd} onChange={(v) => { setLoopEnd(v); if (v) setFadeOut(false); }} label="Loop ending" hint="The last moment blends into the first frame, so replays on TikTok, Reels and Shorts feel seamless. Replaces the fade out" />
-              <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />
+              {projectMode !== "recap" && <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />}
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />
-              <Toggle on={coldOpen} onChange={setColdOpen} label="Hook opener" hint="Each clip opens on its most gripping line, then plays from the start. Viewers decide in the first 3 seconds. With an AI key, the AI picks the line and writes the hook title" />
-              <Toggle on={pace} onChange={setPace} label="Pace tightener" hint={'Cuts um, uh and stutters like "I I think" and trims dead air between sentences. Laughs, reactions and music stay'} />
-              <Toggle on={smartCuts} onChange={setSmartCuts} label="Smart cuts" hint="Tightens pauses inside each clip: empty ones are cut, slow ones with something to see are sped up, and strong moments (reactions, laughs, action) stay" />
+              {projectMode !== "recap" && <Toggle on={coldOpen} onChange={setColdOpen} label="Hook opener" hint="Each clip opens on its most gripping line, then plays from the start. Viewers decide in the first 3 seconds. With an AI key, the AI picks the line and writes the hook title" />}
+              {projectMode !== "recap" && <Toggle on={pace} onChange={setPace} label="Pace tightener" hint={'Cuts um, uh and stutters like "I I think" and trims dead air between sentences. Laughs, reactions and music stay'} />}
+              {projectMode !== "recap" && <Toggle on={smartCuts} onChange={setSmartCuts} label="Smart cuts" hint="Tightens pauses inside each clip: empty ones are cut, slow ones with something to see are sped up, and strong moments (reactions, laughs, action) stay" />}
               <Toggle on={maxEdit} onChange={setMaxEdit} label="Max edit" hint="High-energy recap style: the picture punches in on every other line and cuts back, like top commentary channels" />
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-xs font-semibold text-ink-500">Colour look</span>
@@ -876,6 +880,7 @@ export default function Uploader({ onCreated, preset = null }) {
             ) : (
               <WatermarkPicker value={wm} onChange={setWm} />
             )}
+            {projectMode !== "recap" && (
             <div>
               <div>
                 <label className="label flex items-center gap-1.5">
@@ -885,6 +890,7 @@ export default function Uploader({ onCreated, preset = null }) {
                   placeholder="e.g. funny moments, money advice" disabled={health && !health.llm} />
               </div>
             </div>
+            )}
           </div>
         )}
         </>)}

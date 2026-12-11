@@ -1041,13 +1041,17 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
 // Re-render with a new look (aspect / captions / effects), no re-transcription.
 app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
-  if (p.options?.mode === "recap") throw new HttpError(409, "Movie recaps can't be restyled yet. Start a new recap to change the style or voice.");
+  const isRecap = p.options?.mode === "recap";
+  if (isRecap && !fs.existsSync(path.join(PROJECTS_DIR, p.id, "recap", "candidate.json"))) {
+    throw new HttpError(409, "This recap was made before recaps could be restyled. Make a new recap to change its format or captions.");
+  }
   if (!store.get(p.id)) throw new HttpError(409, "This project can't be re-rendered.");
   if (jobs.isActive(p.id)) throw new HttpError(409, "This project is already processing.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) {
     throw new HttpError(409, "Nothing to re-render yet. The first run hasn't selected clips.");
   }
-  const merged = parseOptions({ ...p.options, ...req.body, model: p.options.model, n: p.options.n });
+  // a recap keeps its script, voice and rights confirmation: only the look changes
+  const merged = parseOptions({ ...p.options, ...req.body, model: p.options.model, n: p.options.n, ...(isRecap ? { mode: "recap", recapRights: true } : {}) });
   if (p.options.fill) merged.fill = true;
   await requireLlmForCaptions(merged, req);
   const kitId = req.body?.brandKitId;

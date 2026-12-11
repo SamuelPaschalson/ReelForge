@@ -408,10 +408,7 @@ def _add_visual_moments(analysis, project_dir, candidates, selected, cfg, log):
 def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, cfg, log) -> Manifest:
     """Script (AI, text only) -> local voice -> excerpts -> mix. The recap becomes clip_01,
     so the project page previews and downloads it like any clip."""
-    import shutil
-
     from . import recap
-    from .media import extract_poster
     from .voiceover import DEFAULT_VOICE, voice_label, voice_ok
 
     def as_stage(token):
@@ -426,43 +423,50 @@ def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, c
                                 cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"))
     log(f"[select] script ready: {len(script['lines'])} lines")
     write_atomic(project_dir / "candidates.json", "[]")
-    log("[render] 1 clips to render")
-    final = recap.assemble(project_dir, voice=cfg.recap_voice, log=as_stage("render"))
-
-    clips_dir = project_dir / "clips"
-    clips_dir.mkdir(exist_ok=True)
-    mp4 = clips_dir / "clip_01.mp4"
-    shutil.move(str(final), mp4)
+    recap.assemble(project_dir, voice=cfg.recap_voice, log=as_stage("render"))
+    recap.build_recap_analysis(project_dir, cfg, log=as_stage("render"))
     lines = json.loads((project_dir / "recap" / "lines.json").read_text(encoding="utf-8"))
-    srt = clips_dir / "clip_01.srt"
-    write_srt([Sentence(start=x["start"], end=x["end"], text=x["text"]) for x in lines], srt)
-    thumb = extract_poster(mp4, clips_dir / "clip_01.jpg", at=2.0)
-    dur = max((x["end"] for x in lines), default=0.0)
     src = analysis.source
     credit = f"Source: {src.title or 'the original film'}" + (f" ({src.source_url})" if src.source_url else "")
     narration = " ".join(x["text"] for x in lines if not x.get("film"))
-    w, h = src.width or 16, src.height or 9
-    out = ClipOutput(
-        id="clip_01", path=str(mp4), srt_path=str(srt), thumb=str(thumb) if thumb else None,
-        title=script.get("title") or (f"{src.title} recap" if src.title else "Movie recap"),
-        description=f"A narrated recap with commentary. {credit}. All rights to the original belong to their owners.",
-        transcript=narration[:1200], summary=next((x["text"] for x in lines if not x.get("film")), None),
-        reason=f"Movie recap: {cfg.recap_style}, about {cfg.recap_minutes:g} minutes, voice {voice_label(cfg.recap_voice)}.",
-        start=0.0, end=round(dur, 3), score=1.0,
-        aspect="16:9" if w >= h else "9:16", layout="recap", status="ready",
-        qa=QAReport(passed=True, playable=True, has_audio=True, not_black=True, duration_ok=True, captions_fit=True),
-    )
+    recap_meta = {
+        "title": script.get("title") or (f"{src.title} recap" if src.title else "Movie recap"),
+        "description": f"A narrated recap with commentary. {credit}. All rights to the original belong to their owners.",
+        "transcript": narration[:1200],
+        "summary": next((x["text"] for x in lines if not x.get("film")), None),
+        "reason": f"Movie recap: {cfg.recap_style}, about {cfg.recap_minutes:g} minutes, voice {voice_label(cfg.recap_voice)}.",
+    }
+    write_atomic(project_dir / "recap" / "meta.json", json.dumps(recap_meta, ensure_ascii=False))
     manifest = Manifest(
         project=project, project_dir=str(project_dir), source=analysis.source, language=analysis.language,
         transcript_srt=str(srt_path), analysis_json=str(analysis_path),
         candidates_json=str(project_dir / "candidates.json"),
         n_words=len(analysis.words), n_sentences=len(analysis.sentences), n_candidates=0, n_selected=1,
-        llm_used=True, n_requested=1, clips=[out], complete=True,
+        llm_used=True, n_requested=1, clips=[], complete=False,
     )
+    _render_recap(project_dir, cfg, log, manifest)
+    manifest.complete = True
     write_atomic(project_dir / "manifest.json", manifest.model_dump_json(indent=2))
-    log("[qa clip_01] OK")
-    log("[done] 1 clips ready")
+    log(f"[done] {sum(1 for c in manifest.clips if c.status == 'ready')} clips ready")
     return manifest
+
+
+def _render_recap(project_dir: Path, cfg: Config, log, manifest: Manifest, previous=None, explicit=None) -> None:
+    """The finished recap through the normal clip renderer: any format with smart framing,
+    burned-in word captions, watermark, mirror, title card, progress bar, loop ending.
+    The narration is designed, so nothing is trimmed, tightened or re-captioned by AI."""
+    out_dir = project_dir / "recap"
+    ana = Analysis.model_validate_json((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    cand = ClipCandidate.model_validate_json((out_dir / "candidate.json").read_text(encoding="utf-8"))
+    rcfg = dataclasses.replace(cfg, mode="recap", trim_silence=False, smart_cuts=False, pace=False, cold_open=False,
+                               ai_captions=False, fill=False, lead_pad_s=0.0, tail_pad_s=0.0)
+    _render_clips([cand], ana, project_dir, rcfg, log, manifest, previous, explicit=explicit)
+    meta_p = out_dir / "meta.json"
+    meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
+    for i, c in enumerate(manifest.clips):
+        if c.id == cand.id and c.status == "ready":
+            manifest.clips[i] = c.model_copy(update={k: v for k, v in meta.items() if v}, )
+
 
 
 def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
@@ -542,6 +546,16 @@ def rerender_project(
 
     cfg.validate()
     project_dir = project_dir.resolve()
+    if (project_dir / "recap" / "candidate.json").exists():
+        manifest_path = project_dir / "manifest.json"
+        manifest = Manifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+        manifest.complete = False
+        log(f"[render] re-rendering the recap as {cfg.aspect} / {cfg.caption_style_id}")
+        _render_recap(project_dir, cfg, log, manifest, {c.id: c for c in manifest.clips}, explicit={"clip_01"})
+        manifest.complete = True
+        write_atomic(manifest_path, manifest.model_dump_json(indent=2))
+        log(f"[done] {sum(1 for c in manifest.clips if c.status == 'ready')} clips ready")
+        return manifest
     analysis = Analysis.model_validate_json((project_dir / "analysis.json").read_text(encoding="utf-8"))
     cands = [ClipCandidate.model_validate(c) for c in
              json.loads((project_dir / "candidates.json").read_text(encoding="utf-8"))]
@@ -772,7 +786,7 @@ def _render_clips(
                 # extra picks and sequential parts are time windows, not speech: never trim them
                 trim_silence=cfg.trim_silence and not cand.filler and not cand.part_index,
                 strip_metadata=cfg.clean_metadata,
-                exact=bool(cand.part_index) or user_trim,
+                exact=bool(cand.part_index) or user_trim or cfg.mode == "recap",
                 src_w=ana.source.width, src_h=ana.source.height,
             )
             mp4_path = clips_dir / f"{cand.id}.mp4"

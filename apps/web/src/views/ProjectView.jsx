@@ -550,7 +550,7 @@ export default function ProjectView({ projectId }) {
                   <PlusIcon width="16" height="16" /> More clips
                 </button>
               )}
-              {!recapMode && (
+              {(
                 <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
                   <LayersIcon width="16" height="16" /> Restyle
                 </button>
