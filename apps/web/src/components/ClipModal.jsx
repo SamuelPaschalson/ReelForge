@@ -223,7 +223,7 @@ function plainError(m = "") {
 }
 
 // Before posting a recap: a plain heads-up about claims, with the score and where the dispute text lives.
-function RecapHeadsUp({ projectId }) {
+function RecapHeadsUp({ projectId, onClose }) {
   const [r, setR] = useState(null);
   const [gone, setGone] = useState(() => localStorage.getItem("rf_recap_headsup") === "1");
   useEffect(() => { api.fairUse(projectId).then(setR).catch(() => {}); }, [projectId]);
@@ -244,14 +244,19 @@ function RecapHeadsUp({ projectId }) {
         {r ? <> This recap scores <b className="text-ink">{r.score}/100 ({r.label})</b> for commentary.</> : null}
       </p>
       <p className="mt-1">
-        If a claim comes in, use the dispute text in the recap's <b className="text-ink">Fair use report</b>, and mark the claim on the Publishing page so you can follow it.
+        If a claim comes in, use the dispute text in the recap's{" "}
+        <button type="button" className="font-semibold text-clay-600 hover:underline" onClick={() => {
+          onClose?.();
+          setTimeout(() => window.dispatchEvent(new Event("rf-open-fair-use")), 60);
+        }}>Fair use report</button>, and mark the claim on the{" "}
+        <a href="#/publishing" className="font-semibold text-clay-600 hover:underline">Publishing page</a> (the "Claim?" button on the post) so you can follow it.
         Posting as private first shows you any claim before anyone sees the video.
       </p>
     </div>
   );
 }
 
-function PublishPanel({ clip, projectId, sourceTitle, recap }) {
+function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [selected, setSelected] = useState({});
@@ -359,7 +364,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap }) {
   const showPosts = jobs.length > 0 && latest > hiddenAt;
   return (
     <div className="space-y-4 text-sm">
-      {recap && <RecapHeadsUp projectId={projectId} />}
+      {recap && <RecapHeadsUp projectId={projectId} onClose={onClose} />}
       {showPosts && (
         <div ref={postsRef} className="relative scroll-mt-4 rounded-2xl border border-line bg-cream-50 p-3">
           <button type="button" aria-label="Dismiss" title="Dismiss"
@@ -583,7 +588,7 @@ export default function ClipModal({ clip, projectId, sourceTitle, recap = false,
             </div>
           </div>
           <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 md:min-h-0 md:flex-1 md:overflow-auto">
-            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} sourceTitle={sourceTitle} recap={recap} />}
+            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} sourceTitle={sourceTitle} recap={recap} onClose={onClose} />}
           </div>
         </div>
       </div>

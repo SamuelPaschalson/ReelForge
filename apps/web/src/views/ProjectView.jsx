@@ -382,6 +382,12 @@ function FairUsePanel({ project }) {
     api.fairUse(project.id).then((x) => live && setR(x)).catch((e) => live && setErr(e.message));
     return () => { live = false; };
   }, [project.id]);
+  // "Fair use report" link in a clip's Publish tab: open the details and bring them into view.
+  useEffect(() => {
+    const show = () => { setOpen(true); setTimeout(() => document.getElementById("fair-use")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+    window.addEventListener("rf-open-fair-use", show);
+    return () => window.removeEventListener("rf-open-fair-use", show);
+  }, []);
   if (err) return null;
   if (!r) return null;
   const tone = r.label === "Strong" ? "text-pine-600 bg-pine-100" : r.label === "Moderate" ? "text-[#9a5a00] bg-honey/15" : "text-magenta bg-magenta-100/60";
@@ -391,7 +397,7 @@ function FairUsePanel({ project }) {
     try { await navigator.clipboard.writeText(r.dispute); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
   };
   return (
-    <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+    <div id="fair-use" className="card mb-6 scroll-mt-24 animate-fade-up p-5 sm:p-6">
       <div className="flex flex-wrap items-center gap-4">
         <div className={`grid h-16 w-16 shrink-0 place-items-center rounded-2xl ${tone}`}>
           <div className="text-center leading-none"><span className="font-display text-2xl font-bold">{r.score}</span><span className="block text-[10px] font-bold uppercase tracking-wide">/ 100</span></div>
