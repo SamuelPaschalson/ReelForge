@@ -104,6 +104,8 @@ export const api = {
     call("/api/publish", { method: "POST", body, headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {} }),
   cancelPublish: (jobId) => call(`/api/publish/${jobId}/cancel`, { method: "POST" }),
   retryPublish: (jobId) => call(`/api/publish/${jobId}/retry`, { method: "POST" }),
+  setClaim: (jobId, body) => call(`/api/publish/${jobId}/claim`, { method: "POST", body }),
+  fairUse: (id) => call(`/api/projects/${id}/fair-use`),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
   brandKits: () => call("/api/brand-kits"),
   createKit: (name, config) => call("/api/brand-kits", { method: "POST", body: { name, config } }),

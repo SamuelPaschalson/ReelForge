@@ -34,6 +34,7 @@ function RetryButton({ onClick, busy, disabled, big = false }) {
 }
 import {
   PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, CpuIcon, InfoIcon, DownloadIcon, LinkIcon, ClockIcon,
+  GaugeIcon, CopyIcon, CheckIcon,
 } from "../components/Icons.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
@@ -361,6 +362,107 @@ function GuestBanner({ hours = 24 }) {
 
 // Movie recap -> numbered Shorts: a new "split into parts" project made from the finished recap.
 const SHORT_LENGTHS = [[60, "1 min"], [90, "1:30"], [180, "3 min"]];
+const FAIR_PARTS = [
+  ["narration", "Your narration", "How much of the runtime is your own voice."],
+  ["short excerpts", "Short excerpts", "Film shots kept short, cut to the commentary."],
+  ["little original sound", "Little original sound", "The film's own audio stays under your voice."],
+  ["small share of the film", "Small share of the film", "How little of the whole film is used."],
+  ["no long stretches", "No long stretches", "No long uninterrupted runs of the film."],
+];
+const mmss = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.round((s || 0) % 60)).padStart(2, "0")}`;
+
+// What a recap did with the film, measured from our own edit, with a dispute draft ready to paste.
+function FairUsePanel({ project }) {
+  const [r, setR] = useState(null);
+  const [err, setErr] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.fairUse(project.id).then((x) => live && setR(x)).catch((e) => live && setErr(e.message));
+    return () => { live = false; };
+  }, [project.id]);
+  if (err) return null;
+  if (!r) return null;
+  const tone = r.label === "Strong" ? "text-pine-600 bg-pine-100" : r.label === "Moderate" ? "text-[#9a5a00] bg-honey/15" : "text-magenta bg-magenta-100/60";
+  const bar = r.label === "Strong" ? "bg-pine-500" : r.label === "Moderate" ? "bg-honey" : "bg-magenta";
+  const st = r.stats || {};
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(r.dispute); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
+  };
+  return (
+    <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className={`grid h-16 w-16 shrink-0 place-items-center rounded-2xl ${tone}`}>
+          <div className="text-center leading-none"><span className="font-display text-2xl font-bold">{r.score}</span><span className="block text-[10px] font-bold uppercase tracking-wide">/ 100</span></div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <GaugeIcon width="16" height="16" className="text-ink-400" />
+            <h3 className="font-bold">Fair use report</h3>
+            <span className={`badge border-transparent ${tone}`}>{r.label} commentary</span>
+          </div>
+          <p className="mt-1 text-sm text-ink-500">
+            Your voice covers {Math.round((st.narration_share || 0) * 100)}% of the recap, the film appears in {st.excerpts} short excerpts
+            (about {Number(st.avg_excerpt_s || 0).toFixed(1)} s each) and {Math.round((st.film_share || 0) * 100)}% of the film is used.
+          </p>
+        </div>
+        <button onClick={() => setOpen((v) => !v)} className={`btn-ghost ${open ? "border-clay text-clay-600" : ""}`}>
+          {open ? "Hide details" : "See details and dispute text"}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-6 grid animate-fade-up gap-6 lg:grid-cols-2">
+          <div>
+            <p className="label">What the score is made of</p>
+            <ul className="space-y-3">
+              {FAIR_PARTS.map(([k, label, hint]) => {
+                const v = r.parts?.[k] ?? 0;
+                return (
+                  <li key={k} title={hint}>
+                    <div className="flex items-center justify-between text-sm"><span className="font-semibold text-ink">{label}</span><span className="text-ink-400">{Math.round(v * 100)}%</span></div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-cream-100"><div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.max(3, v * 100)}%` }} /></div>
+                  </li>
+                );
+              })}
+            </ul>
+            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              <dt className="text-ink-400">Narration</dt><dd className="text-right font-semibold">{mmss(st.narration_s)} of {mmss(st.runtime_s)}</dd>
+              <dt className="text-ink-400">Words written for it</dt><dd className="text-right font-semibold">{st.words}</dd>
+              <dt className="text-ink-400">Longest film excerpt</dt><dd className="text-right font-semibold">{Number(st.max_excerpt_s || 0).toFixed(1)} s</dd>
+              <dt className="text-ink-400">Longest stretch without a cut away</dt><dd className="text-right font-semibold">{Math.round(st.longest_run_s || 0)} s</dd>
+              <dt className="text-ink-400">Quoted lines with original sound</dt><dd className="text-right font-semibold">{st.quotes} ({Math.round(st.quote_s || 0)} s)</dd>
+              <dt className="text-ink-400">Film used</dt><dd className="text-right font-semibold">{mmss(st.film_used_s)} of {mmss(st.film_length_s)}</dd>
+            </dl>
+            {r.advice?.length > 0 && (
+              <div className="mt-5 rounded-xl bg-cream-50 p-4">
+                <p className="text-sm font-semibold text-ink">To make the next one stronger</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-ink-500">{r.advice.map((a) => <li key={a}>{a}</li>)}</ul>
+              </div>
+            )}
+          </div>
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="label mb-0">If you get a claim: dispute text</p>
+              <button onClick={copy} className="btn-ghost px-3 py-1.5 text-xs">{copied ? <><CheckIcon width="13" height="13" /> Copied</> : <><CopyIcon width="13" height="13" /> Copy</>}</button>
+            </div>
+            <textarea readOnly value={r.dispute} rows={12} className="input mt-2 w-full resize-y font-mono text-xs leading-relaxed" />
+            <p className="mt-2 text-xs text-ink-400">
+              Built from what this recap actually does, so every number in it is true. Read it, make it your own, and only dispute when you believe the use is fair.
+              On YouTube: Studio, Content, Restrictions, then "Dispute".{" "}
+              <a href="https://support.google.com/youtube/answer/2797454" target="_blank" rel="noreferrer" className="font-semibold text-clay-600 hover:underline">How disputes work</a>
+            </p>
+            <p className="mt-3 rounded-xl bg-cream-50 px-3 py-2.5 text-xs text-ink-500">
+              <InfoIcon width="13" height="13" className="mr-1 inline -translate-y-px text-ink-400" />
+              The score is a guide to how much commentary the recap adds. It isn't legal advice, and only the platform or a court decides fair use. Claims can still happen.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ShortsPanel({ project, onDone }) {
   const clip = (project.clips || [])[0];
   const [len, setLen] = useState(90);
@@ -672,6 +774,7 @@ export default function ProjectView({ projectId }) {
       {/* ------------------------------------------------ results */}
       {!working && more && project.status === "done" && <MorePanel project={project} have={clips.length} onDone={() => setMore(false)} />}
       {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
+      {!working && recapMode && project.status === "done" && <FairUsePanel project={project} />}
       {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
 
       {project.status === "done" && clips.length === 0 && (
@@ -722,6 +825,7 @@ export default function ProjectView({ projectId }) {
         clip={currentClip}
         projectId={project.id}
         sourceTitle={project.source?.title || ""}
+        recap={recapMode}
         onClose={() => setOpenClip(null)}
         onPrev={clipIndex > 0 ? () => setOpenClip(clips[clipIndex - 1]) : null}
         onNext={clipIndex >= 0 && clipIndex < clips.length - 1 ? () => setOpenClip(clips[clipIndex + 1]) : null}

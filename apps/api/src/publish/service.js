@@ -328,6 +328,26 @@ class PublishService extends EventEmitter {
     return j;
   }
 
+  // A Content ID (or other) claim the user saw on a post, and what they did about it.
+  setClaim(id, ownerId, body = {}) {
+    const j = this.get(id, ownerId);
+    if (!j) return null;
+    const STATES = ["claimed", "disputed", "released", "upheld", "accepted", "removed"];
+    if (body.status === null || body.status === "none") {
+      this.update(j, { claim: null });
+      return j;
+    }
+    if (!STATES.includes(body.status)) throw Object.assign(new Error("Pick what happened with the claim."), { status: 400 });
+    const clean = (v, n) => String(v || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n) || null;
+    const prev = j.claim || {};
+    this.update(j, { claim: {
+      status: body.status, by: clean(body.by, 120) ?? prev.by ?? null, note: clean(body.note, 400) ?? prev.note ?? null,
+      at: prev.at || Date.now(), updatedAt: Date.now(),
+    } });
+    log(j, `Claim marked: ${body.status}`);
+    return j;
+  }
+
   retry(id, ownerId) {
     const j = this.get(id, ownerId);
     if (!j) return null;

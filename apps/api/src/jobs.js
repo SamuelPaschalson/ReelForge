@@ -51,7 +51,8 @@ function engineArgs(project) {
   if (o.quality) args.push("--quality", String(o.quality));
   if (o.mode === "recap") {
     args.push("--mode", "recap", "--recap-style", o.recapStyle || "dramatic", "--recap-minutes", String(o.recapMinutes || 10));
-    args.push("--recap-voice", o.recapVoice || "am_michael", o.recapSpoilers === false ? "--recap-no-spoilers" : "--recap-spoilers");
+    args.push("--recap-voice", o.recapVoice || "am_michael", o.recapSpoilers === false ? "--recap-no-spoilers" : "--recap-spoilers",
+      "--recap-strength", o.recapStrength === "strong" ? "strong" : "standard");
     if (o.recapNotes) args.push("--recap-notes", o.recapNotes);
   }
   if (o.mode === "parts") {

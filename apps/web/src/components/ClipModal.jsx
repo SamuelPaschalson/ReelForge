@@ -222,7 +222,36 @@ function plainError(m = "") {
   return m || "Something went wrong while posting.";
 }
 
-function PublishPanel({ clip, projectId, sourceTitle }) {
+// Before posting a recap: a plain heads-up about claims, with the score and where the dispute text lives.
+function RecapHeadsUp({ projectId }) {
+  const [r, setR] = useState(null);
+  const [gone, setGone] = useState(() => localStorage.getItem("rf_recap_headsup") === "1");
+  useEffect(() => { api.fairUse(projectId).then(setR).catch(() => {}); }, [projectId]);
+  if (gone) return null;
+  return (
+    <div className="relative rounded-2xl bg-honey/10 p-3.5 pr-10 text-xs text-ink-600">
+      <button type="button" aria-label="Got it" title="Got it"
+        onClick={() => { localStorage.setItem("rf_recap_headsup", "1"); setGone(true); }}
+        className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full text-ink-400 transition hover:bg-honey/20 hover:text-ink">
+        <XIcon width="14" height="14" />
+      </button>
+      <p className="flex items-center gap-1.5 font-display text-sm font-bold text-ink">
+        <InfoIcon width="15" height="15" className="text-[#9a5a00]" /> Before you post a recap
+      </p>
+      <p className="mt-1">
+        Film studios use automatic matching (like YouTube's Content ID), so a recap can be claimed even when it's your own commentary.
+        A claim usually means ads go to the owner or the video is blocked in some countries; it isn't a strike.
+        {r ? <> This recap scores <b className="text-ink">{r.score}/100 ({r.label})</b> for commentary.</> : null}
+      </p>
+      <p className="mt-1">
+        If a claim comes in, use the dispute text in the recap's <b className="text-ink">Fair use report</b>, and mark the claim on the Publishing page so you can follow it.
+        Posting as private first shows you any claim before anyone sees the video.
+      </p>
+    </div>
+  );
+}
+
+function PublishPanel({ clip, projectId, sourceTitle, recap }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [selected, setSelected] = useState({});
@@ -330,6 +359,7 @@ function PublishPanel({ clip, projectId, sourceTitle }) {
   const showPosts = jobs.length > 0 && latest > hiddenAt;
   return (
     <div className="space-y-4 text-sm">
+      {recap && <RecapHeadsUp projectId={projectId} />}
       {showPosts && (
         <div ref={postsRef} className="relative scroll-mt-4 rounded-2xl border border-line bg-cream-50 p-3">
           <button type="button" aria-label="Dismiss" title="Dismiss"
@@ -484,7 +514,7 @@ function GuestPublish() {
   );
 }
 
-export default function ClipModal({ clip, projectId, sourceTitle, onClose, onPrev, onNext }) {
+export default function ClipModal({ clip, projectId, sourceTitle, recap = false, onClose, onPrev, onNext }) {
   const [tab, setTab] = useState("details");
   const { isGuest } = useAuth();
 
@@ -553,7 +583,7 @@ export default function ClipModal({ clip, projectId, sourceTitle, onClose, onPre
             </div>
           </div>
           <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 md:min-h-0 md:flex-1 md:overflow-auto">
-            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} sourceTitle={sourceTitle} />}
+            {tab === "details" ? <Details clip={clip} projectId={projectId} /> : tab === "edit" ? <ClipEditor key={clip.id} projectId={projectId} clip={clip} onSaved={onClose} /> : isGuest ? <GuestPublish /> : <PublishPanel key={clip.id} clip={clip} projectId={projectId} sourceTitle={sourceTitle} recap={recap} />}
           </div>
         </div>
       </div>

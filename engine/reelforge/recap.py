@@ -39,6 +39,12 @@ WORDS_PER_MIN = 150
 BEAT_MIN_S, BEAT_MAX_S = 4.0, 20.0
 MAX_PROMPT_CHARS = 160_000
 CUT_MIN_S, CUT_MAX_S = 1.2, 3.6
+STRONG_CUT_MAX_S = 2.4     # "Strong commentary": shorter excerpts
+STRONG_RULES = """
+Strong commentary is on: this recap must be commentary, not a retelling.
+- At least one line in three gives your own analysis, opinion, context or a judgement on a character's choice.
+- Keep each line's footage to 1 or 2 beats.
+- At most 2 moments."""
 
 SYSTEM = """You write narration scripts for movie recap videos, like the biggest recap channels. You get the film's dialogue split into numbered beats (B0001, B0002, ...), each with its time, a tag for what the picture is doing, and what is said.
 Work in this order, in the same answer:
@@ -222,7 +228,7 @@ def beats_prompt(beats: list[dict], title: str, style: str, minutes: float, lang
     )
 
 
-def clean_script(data: dict, beats: list[dict]) -> dict:
+def clean_script(data: dict, beats: list[dict], max_moments: int = 6) -> dict:
     ids = {b["id"] for b in beats}
     lines = []
     for ln in (data.get("lines") or [])[:400]:
@@ -243,7 +249,7 @@ def clean_script(data: dict, beats: list[dict]) -> dict:
         beat = str(m.get("beat") or "").strip().upper()
         beat = ("B" + beat.lstrip("B").zfill(4)) if re.fullmatch(r"B?\d{1,4}", beat) else beat
         quote = re.sub(r"\s+", " ", str(m.get("quote") or "")).strip()
-        if 0 <= after < len(lines) and beat in ids and quote and after - last >= 2 and len(moments) < 6:
+        if 0 <= after < len(lines) and beat in ids and quote and after - last >= 2 and len(moments) < max_moments:
             moments.append({"after_line": after, "beat": beat, "quote": quote[:200]})
             last = after
     return {"title": str(data.get("title") or "")[:120].strip(), "lines": lines, "moments": moments,
@@ -288,7 +294,8 @@ def locate_moments(moments: list[dict], beats: list[dict], sentences: list[dict]
 
 
 def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minutes: float = 10,
-                 language: str = "English", notes: str = "", spoilers: bool = True, log=print) -> dict:
+                 language: str = "English", notes: str = "", spoilers: bool = True, log=print,
+                 strength: str = "standard") -> dict:
     from .llm import generate_json
     from .schemas import Analysis
 
@@ -305,8 +312,11 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
     n_action = sum(1 for b in beats if "action" in (b.get("tag") or ""))
     prompt = beats_prompt(beats, ana.source.title or "", style, minutes, language, notes, spoilers)
     log(f"[recap] writing the script ({len(beats)} beats, {n_action} with action, {len(prompt) // 4:,} tokens approx)")
-    data = generate_json(prompt, cfg, SYSTEM, SCHEMA, max_tokens=int(minutes * WORDS_PER_MIN * 3.5) + 3500)
-    script = clean_script(data, beats)
+    strong = strength == "strong"
+    data = generate_json(prompt, cfg, SYSTEM + (STRONG_RULES if strong else ""), SCHEMA,
+                         max_tokens=int(minutes * WORDS_PER_MIN * 3.5) + 3500)
+    script = clean_script(data, beats, max_moments=2 if strong else 6)
+    script["strength"] = "strong" if strong else "standard"
     found = locate_moments(script["moments"], beats, sents)
     if script["moments"]:
         log(f"[recap] {len(found)} of {len(script['moments'])} film moments found in the dialogue")
@@ -320,7 +330,7 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
 
 
 # --------------------------------------------------------------------------- cuts
-def plan_cuts(lines: list[dict], durations: list[float], beats: list[dict]) -> list[dict]:
+def plan_cuts(lines: list[dict], durations: list[float], beats: list[dict], cut_max: float = CUT_MAX_S) -> list[dict]:
     """Footage for each narration line: short excerpts from its beats, never reused.
 
     Returns [{line, src_start, src_end, dur}] whose durs add up to each line's length.
@@ -335,7 +345,7 @@ def plan_cuts(lines: list[dict], durations: list[float], beats: list[dict]) -> l
         anchor = max(order) if order else last_beat
         order += list(range(anchor + 1, len(beats))) + list(range(anchor, -1, -1))
         seen, left = set(), need
-        per = max(CUT_MIN_S, min(CUT_MAX_S, need / max(1, min(3, len(ln.get("beats") or [1])))))
+        per = max(CUT_MIN_S, min(cut_max, need / max(1, min(3, len(ln.get("beats") or [1])))))
         for bi in order:
             if left <= 0.05:
                 break
@@ -449,7 +459,8 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
         log(f"[recap] {exc} Using the free RinDrow narrator instead.")
         spans = vo.synthesize_lines(texts, voice_wav, voice=vo.DEFAULT_VOICE, speed=speed, log=log, pauses=line_pauses(texts))
     durations = [b - a for a, b in spans]
-    cuts = plan_cuts(script["lines"], durations, beats)
+    cuts = plan_cuts(script["lines"], durations, beats,
+                     STRONG_CUT_MAX_S if script.get("strength") == "strong" else CUT_MAX_S)
     moments = script.get("moments") or []
     cuts, line_spans, film_spans, silences = with_moments(cuts, spans, moments)
     if silences:
@@ -603,3 +614,108 @@ def build_recap_analysis(project_dir: Path, cfg: Config, log=print) -> None:
                          transcript=" ".join(x["text"] for x in lines if not x.get("film"))[:1200],
                          suggested_title=script.get("title") or None, scores=ClipScores(final=1.0))
     (out_dir / "candidate.json").write_text(cand.model_dump_json(), encoding="utf-8")
+    try:
+        r = fair_use_report(project_dir)
+        log(f"[recap] transformation score {r['score']}/100 ({r['label'].lower()})")
+    except Exception as exc:  # noqa: BLE001 - the report is a helper; the recap is still made
+        log(f"[recap] fair-use report skipped ({str(exc)[:100]})")
+
+
+# --------------------------------------------------------------------------- fair-use report
+def _mmss(s: float) -> str:
+    s = int(round(s))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _ramp(x: float, good: float, bad: float) -> float:
+    """1 at `good` or better, 0 at `bad` or worse, linear between."""
+    if good < bad:
+        return max(0.0, min(1.0, (bad - x) / (bad - good)))
+    return max(0.0, min(1.0, (x - bad) / (good - bad)))
+
+
+def fair_use_report(project_dir: Path) -> dict:
+    """What the recap actually did with the film, measured from our own records, plus a
+    dispute draft. A transformation score is a guide to how strongly the video comments on
+    the work; it is not a legal opinion, and only a dispute or a court decides fair use."""
+    from .schemas import Analysis
+
+    project_dir = Path(project_dir)
+    out_dir = project_dir / "recap"
+    cuts = json.loads((out_dir / "cuts.json").read_text(encoding="utf-8"))
+    lines = json.loads((out_dir / "lines.json").read_text(encoding="utf-8"))
+    script = json.loads((out_dir / "script.json").read_text(encoding="utf-8"))
+    film = Analysis.model_validate_json((project_dir / "analysis.json").read_text(encoding="utf-8"))
+
+    total = sum(c["dur"] for c in cuts) or 1.0
+    narr = [x for x in lines if not x.get("film")]
+    quotes = [x for x in lines if x.get("film")]
+    narration_s = sum(x["end"] - x["start"] for x in narr)
+    quote_s = sum(x["end"] - x["start"] for x in quotes)
+    excerpts = [c for c in cuts if not c.get("moment")]
+    lens = [c["dur"] for c in excerpts] or [0.0]
+    # longest stretch of the film shown without a cut away
+    longest, run, prev_end = 0.0, 0.0, None
+    for c in cuts:
+        run = run + c["dur"] if prev_end is not None and abs(c["src_start"] - prev_end) < 0.15 else c["dur"]
+        longest = max(longest, run)
+        prev_end = c["src_end"]
+    spans = sorted((c["src_start"], c["src_end"]) for c in cuts)
+    used, cur = 0.0, None
+    for a, b in spans:
+        if cur and a <= cur[1]:
+            cur[1] = max(cur[1], b)
+        else:
+            if cur:
+                used += cur[1] - cur[0]
+            cur = [a, b]
+    if cur:
+        used += cur[1] - cur[0]
+    film_len = film.source.duration or 1.0
+    words = sum(len(x["text"].split()) for x in narr)
+
+    parts = {
+        "narration": (35, _ramp(narration_s / total, 0.8, 0.4)),
+        "short excerpts": (20, _ramp(sum(lens) / len(lens), 2.5, 6.0)),
+        "little original sound": (15, _ramp(quote_s / total, 0.05, 0.25)),
+        "small share of the film": (15, _ramp(used / film_len, 0.1, 0.4)),
+        "no long stretches": (15, _ramp(longest, 8.0, 30.0)),
+    }
+    score = round(sum(w * v for w, v in parts.values()))
+    label = "Strong" if score >= 75 else "Moderate" if score >= 50 else "Weak"
+    stats = {
+        "runtime_s": round(total, 1), "narration_s": round(narration_s, 1), "narration_share": round(narration_s / total, 3),
+        "words": words, "excerpts": len(excerpts), "avg_excerpt_s": round(sum(lens) / len(lens), 2),
+        "max_excerpt_s": round(max(lens), 2), "longest_run_s": round(longest, 1), "quotes": len(quotes),
+        "quote_s": round(quote_s, 1), "film_used_s": round(used, 1), "film_share": round(used / film_len, 3),
+        "film_length_s": round(film_len, 1),
+    }
+    # weakest parts, so the user knows what would strengthen it
+    tips = {
+        "narration": "Make the narration cover more of the runtime (pick Strong commentary or a longer recap).",
+        "short excerpts": "Use shorter excerpts (Strong commentary).",
+        "little original sound": "Use fewer film moments that play out loud.",
+        "small share of the film": "Recap fewer scenes, or make a shorter recap.",
+        "no long stretches": "Avoid long uninterrupted stretches of the film.",
+    }
+    advice = [tips[k] for k, (w, v) in sorted(parts.items(), key=lambda kv: kv[1][1]) if v < 0.7][:3]
+
+    source = film.source.title or "the original work"
+    examples = narr[:: max(1, len(narr) // 3)][:3]
+    ex = "; ".join(f'at {_mmss(x["start"])} ("{x["text"][:90].rstrip()}{"..." if len(x["text"]) > 90 else ""}")' for x in examples)
+    dispute = (
+        f"This video is a narrated recap and review of {source}, made for commentary and criticism.\n\n"
+        f"- Original narration, written and recorded for this video, runs for {_mmss(narration_s)} of the video's {_mmss(total)} "
+        f"({round(100 * narration_s / total)}%). It retells, explains and comments on the story throughout, for example {ex}.\n"
+        f"- The footage appears in {len(excerpts)} short excerpts (about {stats['avg_excerpt_s']:.1f} seconds each on average; "
+        f"the longest uninterrupted stretch is {stats['longest_run_s']:.0f} seconds), re-ordered and cut to illustrate the commentary. "
+        f"The original sound is lowered under the narration"
+        + (f", except for {len(quotes)} short quoted line{'s' if len(quotes) != 1 else ''} ({stats['quote_s']:.0f} seconds in total) that the commentary discusses.\n" if quotes else ".\n")
+        + f"- The video uses roughly {round(100 * used / film_len)}% of the original's running time and does not reproduce it as a whole. "
+        f"It is a summary with original commentary, and the source is credited in the description.\n\n"
+        "For these reasons I believe this use is transformative commentary and criticism, which is fair use."
+    )
+    report = {"score": score, "label": label, "stats": stats, "parts": {k: round(v, 2) for k, (_, v) in parts.items()},
+              "advice": advice, "dispute": dispute, "characters": len(script.get("characters") or [])}
+    (out_dir / "fair_use.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    return report

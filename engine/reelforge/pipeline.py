@@ -420,7 +420,8 @@ def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, c
         cfg.recap_voice = DEFAULT_VOICE
     log(f"[select] writing your {cfg.recap_style} recap script")
     script = recap.write_script(project_dir, cfg, cfg.recap_style, cfg.recap_minutes, cfg.recap_language,
-                                cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"))
+                                cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"),
+                                strength=cfg.recap_strength)
     log(f"[select] script ready: {len(script['lines'])} lines")
     write_atomic(project_dir / "candidates.json", "[]")
     recap.assemble(project_dir, voice=cfg.recap_voice, log=as_stage("render"))
