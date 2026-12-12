@@ -160,6 +160,8 @@ def run(
     recap_voice: str = typer.Option(None, "--recap-voice", help="Recap: voice id"),
     recap_spoilers: bool = typer.Option(None, "--recap-spoilers/--recap-no-spoilers"),
     recap_strength: str = typer.Option(None, "--recap-strength", help="standard | strong (more commentary)"),
+    recap_language: str = typer.Option(None, "--recap-language", help="Recap narration language (English, Spanish, ...)"),
+    recap_dub: bool = typer.Option(False, "--recap-dub", help="Re-voice the copied recap script in --recap-language"),
     recap_notes: str = typer.Option(None, "--recap-notes", help="Recap: style wishes"),
     part_len: float = typer.Option(None, "--part-len", help="Parts mode: target seconds per part"),
     part_max: float = typer.Option(None, "--part-max", help="Parts mode: hard limit per part (platform cap)"),
@@ -219,6 +221,12 @@ def run(
         cfg.recap_spoilers = recap_spoilers
     if recap_strength in ("standard", "strong"):
         cfg.recap_strength = recap_strength
+    if recap_language:
+        from .voiceover import LANGUAGES
+        if recap_language not in LANGUAGES:
+            raise typer.BadParameter(f"--recap-language must be one of {', '.join(LANGUAGES)}")
+        cfg.recap_language = recap_language
+    cfg.recap_dub = bool(recap_dub)
     if recap_notes:
         cfg.recap_notes = recap_notes.strip()[:500] or None
     if quality:

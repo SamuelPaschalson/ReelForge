@@ -38,7 +38,41 @@ VOICES = {
     "bf_emma": ("Emma (UK, female)", "en-gb"),
     "bm_george": ("George (UK, storyteller male)", "en-gb"),
     "bm_fable": ("Fable (UK, male)", "en-gb"),
+    # Other languages (language versions of recaps)
+    "em_alex": ("Alex (Spanish, male)", "es"),
+    "ef_dora": ("Dora (Spanish, female)", "es"),
+    "ff_siwis": ("Siwis (French, female)", "fr-fr"),
+    "pm_alex": ("Alex (Portuguese, male)", "pt-br"),
+    "pf_dora": ("Dora (Portuguese, female)", "pt-br"),
+    "hm_omega": ("Omega (Hindi, male)", "hi"),
+    "hf_alpha": ("Alpha (Hindi, female)", "hi"),
+    "im_nicola": ("Nicola (Italian, male)", "it"),
+    "if_sara": ("Sara (Italian, female)", "it"),
+    "zm_yunxi": ("Yunxi (Chinese, male)", "cmn"),
+    "zf_xiaoxiao": ("Xiaoxiao (Chinese, female)", "cmn"),
 }
+
+# Languages a recap can be re-voiced in: name -> (Whisper code, free narrator voices, first is default)
+LANGUAGES = {
+    "English": ("en", ["am_michael", "bm_george", "af_heart"]),
+    "Spanish": ("es", ["em_alex", "ef_dora"]),
+    "French": ("fr", ["ff_siwis"]),
+    "Portuguese": ("pt", ["pm_alex", "pf_dora"]),
+    "Hindi": ("hi", ["hm_omega", "hf_alpha"]),
+    "Italian": ("it", ["im_nicola", "if_sara"]),
+    "Chinese": ("zh", ["zm_yunxi", "zf_xiaoxiao"]),
+}
+
+
+def voice_for(language: str, voice: str) -> str:
+    """The voice to use for a language: the chosen one if it speaks it (or is ElevenLabs,
+    which is multilingual), else that language's default narrator."""
+    code, voices = LANGUAGES.get(language, LANGUAGES["English"])
+    if is_elevenlabs(voice) or voice in voices:
+        return voice
+    if voice in VOICES and VOICES[voice][1].split("-")[0] == VOICES[voices[0]][1].split("-")[0]:
+        return voice  # e.g. any US or UK narrator for English
+    return voices[0]
 DEFAULT_VOICE = "am_michael"
 GAP_S = 0.18      # breath between sentences
 MAX_CHARS = 20000  # one script; a 15-minute recap is ~2,300 words (~13k chars)

@@ -127,6 +127,7 @@ class Config:
     recap_voice: str = "am_michael"        # voiceover.VOICES id
     recap_language: str = "English"
     recap_spoilers: bool = True
+    recap_dub: bool = False                 # translate an existing recap script instead of writing one
     recap_strength: str = "standard"          # standard | strong (more commentary, shorter excerpts)
     recap_notes: str | None = None
 

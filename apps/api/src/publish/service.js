@@ -299,7 +299,7 @@ class PublishService extends EventEmitter {
   }
 
   // targets: [{ accountId, title, description, hashtags, privacy, scheduleAt, tiktokMode }]
-  create({ ownerId, projectId, clip, targets, allowDuplicate = false, sourceKey = null }) {
+  create({ ownerId, projectId, clip, targets, allowDuplicate = false, sourceKey = null, features = null }) {
     const created = [];
     const sig = clipSignature(clip, sourceKey);
     if (!allowDuplicate) {
@@ -341,6 +341,7 @@ class PublishService extends EventEmitter {
         clipId: clip.id,
         clipTitle: clip.title || clip.id,
         sig,
+        features, // how the clip was made, for Results
         accountId: account.id,
         platform: account.platform,
         accountName: account.name,

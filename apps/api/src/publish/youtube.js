@@ -30,6 +30,8 @@ const UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=r
 const SCOPES = [
   "https://www.googleapis.com/auth/youtube.upload",
   "https://www.googleapis.com/auth/youtube.readonly",
+  // How much of each video people watched, for Results (no RinDrow cost).
+  "https://www.googleapis.com/auth/yt-analytics.readonly",
 ];
 
 const withExpiry = (t) => ({ ...t, expires_at: Date.now() + (t.expires_in || 3600) * 1000 });
