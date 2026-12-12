@@ -5,7 +5,8 @@
 //     the YouTube Analytics API, when the channel granted yt-analytics.readonly
 //     (asked for on new connections; older connections just don't get it).
 // No AI and no RinDrow cost. Stats are refreshed at most every 6 hours per post,
-// for posts from the last 90 days.
+// for posts from the last 90 days. YouTube API data is never kept more than 30 days
+// without a refresh, and goes when the channel is disconnected (expireStats).
 import { accounts } from "./publish/accounts.js";
 import { providerFor } from "./publish/service.js";
 
@@ -16,6 +17,7 @@ const YTA = "https://youtubeanalytics.googleapis.com/v2/reports";
 export const ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly";
 export const STALE_MS = 6 * H;
 export const WINDOW_MS = 90 * DAY;
+export const KEEP_MS = 30 * DAY;
 const LIVE = new Set(["published", "scheduled_remote"]);
 
 async function getJson(url, token) {
@@ -45,10 +47,21 @@ export function dueJobs(jobs, { now = Date.now(), ownerId = null, force = false 
     && (force || !j.stats || now - (j.stats.at || 0) >= STALE_MS));
 }
 
+/** Drop stats that are over 30 days old or whose channel is no longer connected. */
+export function expireStats(publisher, { now = Date.now(), accountOk = (id) => accounts.get(id)?.status === "ok" } = {}) {
+  let n = 0;
+  for (const j of publisher.jobs) {
+    if (!j.stats) continue;
+    if (now - (j.stats.at || 0) > KEEP_MS || !accountOk(j.accountId)) { publisher.update(j, { stats: null }); n += 1; }
+  }
+  return n;
+}
+
 /**
  * Refresh stats. deps: { publisher, getJsonFn?, tokenFn?, now? }. Returns { updated, accounts, errors }.
  */
 export async function refreshStats({ publisher, ownerId = null, force = false, now = Date.now(), getJsonFn = getJson, tokenFn = freshToken }) {
+  if (!ownerId) expireStats(publisher, { now });
   const due = dueJobs(publisher.jobs, { now, ownerId, force });
   const byAccount = new Map();
   for (const j of due) {

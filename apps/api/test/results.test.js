@@ -7,7 +7,7 @@ import path from "node:path";
 
 process.env.REELFORGE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rindrow-res-"));
 const { analyse, settingsFrom, titleKind, lengthBucket } = await import("../src/insights.js");
-const { refreshStats, dueJobs } = await import("../src/results.js");
+const { refreshStats, dueJobs, expireStats } = await import("../src/results.js");
 const { accounts } = await import("../src/publish/accounts.js");
 
 const post = (views, f, title = "A thing happened", extra = {}) => ({ views, title, features: { mode: "clips", captionStyle: "bold_center", duration: 30, ...f }, createdAt: Date.UTC(2026, 11, 1, 19), ...extra });
@@ -63,4 +63,16 @@ test("stats come back from YouTube in batches, with watch time when the channel 
   assert.ok(!updates.includes("old"), "older than 90 days is left alone");
   assert.deepEqual(jobs[1].stats, { views: 120, likes: 7, comments: 0, avgViewPct: 64.3, avgViewS: 18, at: now });
   assert.equal(dueJobs(jobs, { now: now + 3600_000 }).length, 0, "not again for 6 hours");
+});
+
+test("YouTube numbers are never kept over 30 days without a refresh, or after the channel is disconnected", () => {
+  const now = Date.now();
+  const jobs = [
+    { id: "fresh", accountId: "a1", stats: { views: 5, at: now - 86400_000 } },
+    { id: "stale", accountId: "a1", stats: { views: 5, at: now - 31 * 86400_000 } },
+    { id: "gone", accountId: "a2", stats: { views: 5, at: now } },
+  ];
+  const publisher = { jobs, update: (j, patch) => Object.assign(j, patch) };
+  assert.equal(expireStats(publisher, { now, accountOk: (id) => id === "a1" }), 2);
+  assert.deepEqual(jobs.map((j) => !!j.stats), [true, false, false]);
 });
