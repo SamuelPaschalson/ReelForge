@@ -96,3 +96,8 @@ test("a language version never deletes the original's uploaded video", () => {
   assert.ok(has(orig.files.upload), "the original's upload is kept");
   assert.ok(!has(path.join(PROJECTS, dub.id, "recap", "narration.wav")), "the version's own files still go");
 });
+
+test("RETENTION_ENABLED=false turns the clock off", () => {
+  assert.equal(retentionConfig(() => null).enabled, true);
+  assert.equal(retentionConfig((k) => (k === "RETENTION_ENABLED" ? "false" : null)).enabled, false);
+});

@@ -416,13 +416,16 @@ function clipView(projectId, c) {
 }
 
 function storageView(p) {
-  const d = retentionDeadlines(p, retentionConfig(getSetting));
+  const cfg = retentionConfig(getSetting);
+  if (!cfg.enabled) return { sourceUntil: null, mediaUntil: null, sourceGone: !!p.sourcePurgedAt, mediaGone: !!p.mediaPurgedAt };
+  const d = retentionDeadlines(p, cfg);
   return { sourceUntil: d.sourceAt, mediaUntil: d.mediaAt, sourceGone: !!p.sourcePurgedAt, mediaGone: !!p.mediaPurgedAt };
 }
 
 // Hourly: delete source videos and finished videos past their time (retention.js).
 function runPurge() {
   if (process.env.DESKTOP_MODE === "1") return; // the desktop app keeps files on the user's own computer
+  if (!retentionConfig(getSetting).enabled) return; // RETENTION_ENABLED=false: nothing is deleted automatically
   try {
     const pending = new Map();
     for (const j of publisher.jobs) {
