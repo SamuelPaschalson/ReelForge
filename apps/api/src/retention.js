@@ -17,7 +17,10 @@ const isMedia = (f) => MEDIA_EXT.has(path.extname(f).toLowerCase());
 
 export function retentionConfig(getSetting = () => null) {
   const num = (k, d) => { const v = Number(getSetting(k) ?? process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
+  // RETENTION_ENABLED=false keeps everything until it's deleted by hand (e.g. your own install).
+  const enabled = String(getSetting("RETENTION_ENABLED") ?? process.env.RETENTION_ENABLED ?? "true").trim().toLowerCase() !== "false";
   return {
+    enabled,
     sourceMs: Math.min(7 * DAY, Math.max(HOUR, num("RETENTION_SOURCE_HOURS", 48) * HOUR)),
     failedMs: Math.min(7 * DAY, Math.max(HOUR, num("RETENTION_FAILED_HOURS", 24) * HOUR)),
     mediaMs: Math.min(7 * DAY, Math.max(DAY, num("RETENTION_MEDIA_DAYS", 6) * DAY)),

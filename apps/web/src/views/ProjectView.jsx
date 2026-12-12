@@ -620,7 +620,7 @@ function StorageNote({ storage }) {
   const day = (t) => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   let text;
   if (storage.mediaGone) text = "These videos were deleted to keep storage lean. Titles, captions and transcripts are still here; make the project again to get the videos back.";
-  else if (storage.sourceGone) text = `The original video was cleared, so Restyle and More clips are off. Your clips stay downloadable until ${day(storage.mediaUntil)}.`;
+  else if (storage.sourceGone) text = `The original video was cleared, so Restyle and More clips are off. ${storage.mediaUntil ? `Your clips stay downloadable until ${day(storage.mediaUntil)}.` : "Your clips are kept until you delete them."}`;
   else if (storage.mediaUntil) text = `RinDrow keeps videos for a few days: download what you want to keep by ${day(storage.mediaUntil)}. Restyle and More clips work until ${day(storage.sourceUntil)}.`;
   if (!text) return null;
   return (
