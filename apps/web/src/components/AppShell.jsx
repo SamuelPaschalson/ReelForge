@@ -14,6 +14,7 @@ import { navigate } from "../router.js";
 const NAV = [
   ["Projects", "/projects", FilmIcon],
   ["Publishing", "/publishing", ShareIcon],
+  ["Autopilot", "/autopilot", BoltIcon],
   ["Channels", "/accounts", LinkIcon],
   ["Brand kit", "/brand", LayersIcon],
   ["Analytics", "/analytics", GaugeIcon],
@@ -24,6 +25,7 @@ const TITLES = {
   "/projects": "Projects",
   "/new": "New project",
   "/publishing": "Publishing",
+  "/autopilot": "Autopilot",
   "/accounts": "Channels",
   "/brand": "Brand kit",
   "/analytics": "Analytics",

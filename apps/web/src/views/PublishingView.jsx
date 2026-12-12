@@ -118,6 +118,7 @@ function JobRow({ j }) {
         <PlatformBadge platform={j.platform} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium" title={j.title || j.clipTitle}>
+            {j.autopilot && <span className="mr-1.5 rounded-md bg-pine-100 px-1.5 py-0.5 text-[11px] font-bold text-pine">Autopilot</span>}
             {j.series?.part && <span className="mr-1.5 rounded-md bg-clay-100 px-1.5 py-0.5 text-[11px] font-bold text-clay-600">Series {j.series.part}/{j.series.total}</span>}
             {j.title || j.clipTitle}
           </p>

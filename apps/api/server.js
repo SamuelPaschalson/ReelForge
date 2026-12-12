@@ -29,6 +29,7 @@ import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
 import { planSeries } from "./src/publish/series.js";
+import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
@@ -1566,6 +1567,111 @@ app.post("/api/publish", wrap(async (req, res) => {
   res.status(201).json(created);
 }));
 
+// ---------------------------------------------------------------- autopilot
+// Watches a YouTube channel or playlist and turns every new upload into posts.
+const autopilots = new Autopilots();
+const AUTOPILOT_KEYS = ["aspect", "captionStyle", "model", "brandKitId", "hookTitle", "progressBar", "coldOpen", "pace",
+  "smartCuts", "loopEnd", "creator", "cleanMetadata", "partLen", "partLabel", "watermarkMode", "watermark", "sfx", "denoise", "grade", "language"];
+
+async function autopilotUser(id) {
+  if (!dbEnabled()) return null;
+  return qOne(`SELECT * FROM users WHERE id = ? AND status = 'active'`, [id]);
+}
+
+async function startAutopilotProject(user, ap, run) {
+  const active = store.list().filter((p) => p.ownerId === user.id && ["queued", "running"].includes(p.status)).length;
+  if (active >= MAX_ACTIVE_PER_USER) return { wait: true };
+  const body = { ...ap.settings, mode: ap.mode, n: Math.max(4, ap.post.perVideo * 2) };
+  const options = parseOptions(body, user.plan);
+  if (options.mode === "recap") throw new AutopilotError(400, "Autopilot makes clips and parts, not recaps.");
+  await requireLlmForCaptions(options, { user });
+  if (body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, user.id, body.brandKitId);
+  enforcePlanWatermark(options, user);
+  enforcePlanOverlays(options, user);
+  const est = creditBreakdown({ durationSec: 0, options });
+  if (Number(user.credits) < est.total) throw new AutopilotError(402, "Not enough credits for the next video.");
+  const href = await validatePublicUrl(run.url);
+  const id = nanoid(12);
+  fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
+  const project = store.create({ id, ownerId: user.id, source: { kind: "url", name: href, input: href, title: run.title || undefined },
+    options: { ...options, autopilotId: ap.id }, idempotencyKey: null });
+  try {
+    jobs.enqueue(id);
+  } catch (e) {
+    store.update(id, { status: "error", error: e.message }, { immediate: true });
+    return { wait: true };
+  }
+  persistProject(project);
+  return { id };
+}
+
+async function scheduleAutopilotPosts(user, ap, p, posts) {
+  let n = 0;
+  for (const post of posts) {
+    const clip = (p.clips || []).find((c) => c.id === post.clipId);
+    if (!clip) continue;
+    const targets = ap.post.accountIds.filter((id) => accounts.getOwned(id, user.id)).map((accountId) => ({
+      accountId, scheduleAt: post.scheduleAt, autopilot: ap.id,
+      ...(post.title ? { title: post.title, description: post.description, hashtags: post.hashtags } : (ap.post.hashtags?.length ? { hashtags: [...(clip.hashtags || []), ...ap.post.hashtags].slice(0, 12) } : {})),
+      privacy: accounts.getOwned(accountId, user.id)?.platform === "youtube" ? ap.post.privacy : undefined,
+      tiktokMode: "draft",
+    }));
+    if (!targets.length) throw new AutopilotError(400, "The channels this autopilot posts to aren't connected any more.");
+    try {
+      n += publisher.create({ ownerId: user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p) }).length;
+    } catch (e) {
+      if (e.code !== "similar") throw e; // a near-duplicate is skipped, the rest still go out
+    }
+  }
+  return n;
+}
+
+const autopilotDeps = {
+  loadUser: autopilotUser,
+  startProject: startAutopilotProject,
+  getProject: (id) => (id ? store.get(id) || null : null),
+  schedule: scheduleAutopilotPosts,
+};
+
+function autopilotGuard(req) {
+  if (process.env.DESKTOP_MODE === "1") throw new HttpError(404, "Autopilot runs on RinDrow online.");
+  if (!dbEnabled()) throw new HttpError(503, "Autopilot needs the database.");
+}
+const apWrap = (fn) => wrap(async (req, res) => {
+  autopilotGuard(req);
+  try { await fn(req, res); } catch (e) {
+    if (e instanceof AutopilotError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+});
+
+app.get("/api/autopilots", requireUser, apWrap(async (req, res) => {
+  res.json(autopilots.mine(req.user.id).map(autopilotView));
+}));
+app.post("/api/autopilots", requireUser, apWrap(async (req, res) => {
+  const b = req.body || {};
+  const settings = Object.fromEntries(AUTOPILOT_KEYS.filter((k) => b.settings?.[k] !== undefined).map((k) => [k, b.settings[k]]));
+  const ap = await autopilots.create(req.user, { ...b, settings }, { accountOk: (id) => !!accounts.getOwned(id, req.user.id) });
+  setImmediate(() => autopilots.tick(autopilotDeps).catch(() => {}));
+  res.status(201).json(autopilotView(ap));
+}));
+app.patch("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
+  res.json(autopilotView(autopilots.update(req.user, req.params.id, req.body || {})));
+}));
+app.post("/api/autopilots/:id/check", requireUser, apWrap(async (req, res) => {
+  const ap = autopilots.get(req.params.id, req.user.id);
+  if (!ap) throw new HttpError(404, "Autopilot not found.");
+  if (Date.now() - (ap.lastManualCheck || 0) < 60_000) throw new HttpError(429, "Checked a moment ago. Try again in a minute.");
+  ap.lastManualCheck = Date.now();
+  ap.lastCheckAt = 0;
+  await autopilots.tick(autopilotDeps);
+  res.json(autopilotView(autopilots.get(req.params.id, req.user.id)));
+}));
+app.delete("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
+  autopilots.remove(req.user, req.params.id);
+  res.json({ ok: true });
+}));
+
 // Same source video, whichever project it came through (links only; uploads match by words).
 const sourceKeyOf = (p) => (p.source?.kind === "url" ? String(p.source.input || p.source.name || "").replace(/[?&](t|si|feature)=[^&]*/g, "") : null);
 
@@ -2035,6 +2141,7 @@ if (dbEnabled()) {
   setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
   setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
   setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
+  if (process.env.DESKTOP_MODE !== "1") setInterval(() => autopilots.tick(autopilotDeps).catch((e) => console.warn("[autopilot]", e.message)), 60_000).unref();
 }
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }

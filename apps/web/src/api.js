@@ -119,6 +119,11 @@ export const api = {
     if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
     return data;
   },
+  autopilots: () => call("/api/autopilots"),
+  createAutopilot: (body) => call("/api/autopilots", { method: "POST", body }),
+  updateAutopilot: (id, body) => call(`/api/autopilots/${id}`, { method: "PATCH", body }),
+  checkAutopilot: (id) => call(`/api/autopilots/${id}/check`, { method: "POST" }),
+  deleteAutopilot: (id) => call(`/api/autopilots/${id}`, { method: "DELETE" }),
   fairUse: (id) => call(`/api/projects/${id}/fair-use`),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
   brandKits: () => call("/api/brand-kits"),

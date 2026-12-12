@@ -359,6 +359,7 @@ class PublishService extends EventEmitter {
         // YouTube schedules natively (publishAt): upload ahead of time, but no more than a few hours
         // early, so a long series doesn't spend the day's upload quota all at once.
         scheduleAt,
+        autopilot: t.autopilot ? String(t.autopilot).slice(0, 40) : null,
         series: t.series && typeof t.series === "object"
           ? { id: String(t.series.id).slice(0, 40), part: Number(t.series.part) || null, total: Number(t.series.total) || null }
           : null,
