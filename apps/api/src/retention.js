@@ -74,7 +74,7 @@ export function mediaFiles(p, projectsDir = PROJECTS_DIR, uploadsDir = UPLOADS_D
     else source.push(f); // source.mp4, audio.wav, recap footage/narration/recap.mp4, reaction uploads, render leftovers
   }
   // the uploaded original lives in uploads/
-  const input = p.source?.input;
+  const input = p.source?.dubOf ? null : p.source?.input; // a language version borrows its original's file
   if (input && inside(path.resolve(input), uploadsDir) && fs.existsSync(input)) source.push(path.resolve(input));
   return { source, finished };
 }

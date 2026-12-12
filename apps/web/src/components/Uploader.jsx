@@ -6,6 +6,7 @@ import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } fro
 import CaptionPlacement from "./CaptionPlacement.jsx";
 import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
 import { pendingUpload } from "./CreateHero.jsx";
+import VoicePreview from "./VoicePreview.jsx";
 import { normalizeLink } from "../linkUrl.js";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
@@ -617,6 +618,7 @@ export default function Uploader({ onCreated, preset = null }) {
                   {elVoices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.detail ? `: ${v.detail}` : ""}</option>)}
                 </optgroup>}
               </select>
+              <VoicePreview voice={recapVoice} voices={elVoices} />
               {!elVoices.length && <p className="w-full text-xs text-ink-400">Want ElevenLabs voices? Add your own ElevenLabs key in <a href="#/settings" className="font-semibold text-clay-600 hover:underline">Settings</a>.</p>}
             </Field>
             <Field label="Commentary">

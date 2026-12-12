@@ -85,3 +85,14 @@ test("running projects are never touched; stray uploads and scratch files go aft
   assert.ok(!has(stray) && !has(scratch) && !has(path.join(ROOT, "style-clone", "abc")));
   assert.ok(has(fresh), "an upload from minutes ago may be a project starting");
 });
+
+test("a language version never deletes the original's uploaded video", () => {
+  const now = 100 * D;
+  const orig = project("origDub0001", { finishedAt: now - H, upload: true }); // still within its 2 days
+  const dub = { id: "dubbed00001", status: "done", finishedAt: now - 3 * D, createdAt: now - 3 * D - H,
+    source: { kind: "upload", input: orig.files.upload, dubOf: "origDub0001" } };
+  put(path.join(PROJECTS, dub.id, "recap", "narration.wav"), 100);
+  purge({ projects: [orig.p, dub], now, cfg, projectsDir: PROJECTS, uploadsDir: UPLOADS, dataDir: ROOT });
+  assert.ok(has(orig.files.upload), "the original's upload is kept");
+  assert.ok(!has(path.join(PROJECTS, dub.id, "recap", "narration.wav")), "the version's own files still go");
+});

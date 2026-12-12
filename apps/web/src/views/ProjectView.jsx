@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, createProject, newIdempotencyKey, useLiveEvents, withToken } from "../api.js";
-import { requireAccount, useAuth } from "../auth.js";
+import { authApi, requireAccount, useAuth } from "../auth.js";
+import VoicePreview from "../components/VoicePreview.jsx";
 import { navigate } from "../router.js";
 import StageTimeline from "../components/StageTimeline.jsx";
 import ClipCard from "../components/ClipCard.jsx";
@@ -35,7 +36,7 @@ function RetryButton({ onClick, busy, disabled, big = false }) {
 }
 import {
   PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, CpuIcon, InfoIcon, DownloadIcon, LinkIcon, ClockIcon,
-  GaugeIcon, CopyIcon, CheckIcon, CalendarIcon, ArrowRight,
+  GaugeIcon, CopyIcon, CheckIcon, CalendarIcon, ArrowRight, CaptionsIcon,
 } from "../components/Icons.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
@@ -629,6 +630,87 @@ function StorageNote({ storage }) {
   );
 }
 
+// Language versions: the same recap translated and voiced in another language, as its
+// own project so it can post to a channel for that audience.
+const DUB_LANGUAGES = {
+  English: [["am_michael", "Michael: calm, US male"], ["bm_george", "George: storyteller, UK male"], ["af_heart", "Heart: warm, US female"]],
+  Spanish: [["em_alex", "Alex: male"], ["ef_dora", "Dora: female"]],
+  French: [["ff_siwis", "Siwis: female"]],
+  Portuguese: [["pm_alex", "Alex: Brazilian male"], ["pf_dora", "Dora: Brazilian female"]],
+  Hindi: [["hm_omega", "Omega: male"], ["hf_alpha", "Alpha: female"]],
+  Italian: [["im_nicola", "Nicola: male"], ["if_sara", "Sara: female"]],
+  Chinese: [["zm_yunxi", "Yunxi: Mandarin male"], ["zf_xiaoxiao", "Xiaoxiao: Mandarin female"]],
+};
+function LanguagesPanel({ project, onDone }) {
+  const own = project.options?.recapLanguage || "English";
+  const made = project.languageVersions || [];
+  const choices = Object.keys(DUB_LANGUAGES).filter((l) => l !== own);
+  const [language, setLanguage] = useState(choices.find((l) => !made.some((m) => m.language === l)) || choices[0]);
+  const [voice, setVoice] = useState(DUB_LANGUAGES[language][0][0]);
+  const [elVoices, setElVoices] = useState([]);
+  const [state, setState] = useState({ busy: false, error: null });
+  useEffect(() => { authApi.voices().then((r) => setElVoices(r.voices || [])).catch(() => {}); }, []);
+  const pick = (l) => { setLanguage(l); setVoice(DUB_LANGUAGES[l][0][0]); setState({ busy: false, error: null }); };
+  const existing = made.find((m) => m.language === language && m.status !== "error");
+  const make = async () => {
+    setState({ busy: true, error: null });
+    try {
+      const r = await api.dub(project.id, language, voice);
+      onDone();
+      navigate(`/p/${r.id}`);
+    } catch (e) {
+      setState({ busy: false, error: e.message });
+    }
+  };
+  return (
+    <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <CaptionsIcon width="18" height="18" className="text-clay" />
+        <h3 className="font-bold">Make this recap in another language</h3>
+        <span className="text-xs text-ink-400">The same story and film moments, translated and read by a narrator for that language, with captions to match. Post it to a channel for that audience.</span>
+      </div>
+      <div className="mt-5 grid gap-5 md:grid-cols-2">
+        <div><p className="label">Language</p><div className="flex flex-wrap gap-2">
+          {choices.map((l) => (
+            <button key={l} onClick={() => pick(l)} className={`chip ${language === l ? "chip-on" : "chip-off"}`}>
+              {l}{made.some((m) => m.language === l && m.status !== "error") ? " (made)" : ""}
+            </button>
+          ))}
+        </div></div>
+        <div><p className="label">Narrator</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={voice} onChange={(e) => setVoice(e.target.value)} className="input w-full sm:w-auto">
+              <optgroup label="RinDrow narrators (free)">
+                {DUB_LANGUAGES[language].map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </optgroup>
+              {elVoices.length > 0 && <optgroup label="Your ElevenLabs voices (speak every language)">
+                {elVoices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.detail ? `: ${v.detail}` : ""}</option>)}
+              </optgroup>}
+            </select>
+            <VoicePreview voice={voice} voices={elVoices} />
+          </div>
+        </div>
+      </div>
+      {made.length > 0 && (
+        <p className="mt-4 text-sm text-ink-500">
+          Versions so far:{" "}
+          {made.map((m, i) => (
+            <span key={m.id}>{i > 0 && ", "}<a href={`#/p/${m.id}`} className="font-semibold text-clay-600 hover:underline">{m.language}</a>{m.status !== "done" ? ` (${m.status === "error" ? "failed" : "working"})` : ""}</span>
+          ))}
+        </p>
+      )}
+      <p className="mt-4 text-xs text-ink-400">Uses one AI call to translate the script, and processing credits for the video's length, like any recap.</p>
+      {state.error && <p className="mt-3 text-sm text-magenta">{state.error}</p>}
+      <div className="mt-4 flex gap-2">
+        {existing
+          ? <a href={`#/p/${existing.id}`} className="btn-primary px-5 py-2.5 text-sm">Open the {language} version <ArrowRight width="16" height="16" /></a>
+          : <button className="btn-primary px-5 py-2.5 text-sm" onClick={make} disabled={state.busy}>{state.busy && <Spinner width="16" height="16" />} Make the {language} version</button>}
+        <button className="btn-ghost text-sm" onClick={onDone}>Close</button>
+      </div>
+    </div>
+  );
+}
+
 function ShortsPanel({ project, onDone }) {
   const clip = (project.clips || [])[0];
   const [len, setLen] = useState(90);
@@ -682,6 +764,7 @@ export default function ProjectView({ projectId }) {
   const [missing, setMissing] = useState(false);
   const [openClip, setOpenClip] = useState(null);
   const [restyle, setRestyle] = useState(false);
+  const [langs, setLangs] = useState(false);
   const [shorts, setShorts] = useState(false);
   const [series, setSeries] = useState(false);
   const [more, setMore] = useState(false);
@@ -831,6 +914,11 @@ export default function ProjectView({ projectId }) {
                   <FilmIcon width="16" height="16" /> Make Shorts
                 </button>
               )}
+              {recapMode && !srcGone && !project.source?.dubOf && (
+                <button onClick={() => setLangs((v) => !v)} className={`btn-ghost ${langs ? "border-clay text-clay-600" : ""}`}>
+                  <CaptionsIcon width="16" height="16" /> Languages
+                </button>
+              )}
               {partsMode && clips.length > 1 && !mediaGone && (
                 <button onClick={() => setSeries((v) => !v)} className={`btn-ghost ${series ? "border-clay text-clay-600" : ""}`}>
                   <CalendarIcon width="16" height="16" /> Schedule series
@@ -950,6 +1038,7 @@ export default function ProjectView({ projectId }) {
       {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
       {!working && project.status === "done" && clips.length > 0 && <StorageNote storage={project.storage} />}
       {!working && series && partsMode && project.status === "done" && <SeriesPanel project={project} onDone={() => setSeries(false)} />}
+      {!working && langs && recapMode && project.status === "done" && <LanguagesPanel project={project} onDone={() => setLangs(false)} />}
       {!working && recapMode && project.status === "done" && <FairUsePanel project={project} />}
       {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
 

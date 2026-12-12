@@ -447,8 +447,12 @@ function projectView(p) {
     id: p.id,
     status: p.status,
     job: p.job || "run",
-    source: { kind: p.source.kind, name: p.source.name, title: p.source.title || null },
+    source: { kind: p.source.kind, name: p.source.name, title: p.source.title || null, dubOf: p.source.dubOf || null },
     options: p.options,
+    languageVersions: p.options?.mode === "recap" && !p.source.dubOf
+      ? store.list().filter((d) => d.source?.dubOf === p.id && d.ownerId === p.ownerId)
+        .map((d) => ({ id: d.id, language: d.options?.recapLanguage, status: d.status }))
+      : [],
     stages: STAGES.map((s) => ({ key: s, state: p.stages?.[s] || "pending" })),
     progress: p.progress ?? (p.status === "done" ? 100 : 0),
     message: p.message,
@@ -508,7 +512,8 @@ function deleteProjectFiles(p) {
   deleteProjectRow(p.id);
   setTimeout(() => {
     fs.rmSync(path.join(PROJECTS_DIR, p.id), { recursive: true, force: true });
-    if (p.source?.kind === "upload" && p.source.input?.startsWith(UPLOADS_DIR)) fs.rmSync(p.source.input, { force: true });
+    // a language version runs on its original's file: that one isn't ours to delete
+    if (p.source?.kind === "upload" && !p.source.dubOf && p.source.input?.startsWith(UPLOADS_DIR)) fs.rmSync(p.source.input, { force: true });
   }, 1500); // let a just-killed process release its file handles (Windows)
 }
 
@@ -776,6 +781,38 @@ app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
   }
 }));
 
+// "Play sample" for the free narrators: spoken once by the local voice model (no AI cost),
+// then served from disk. ElevenLabs voices carry their own preview link.
+const SAMPLE_LINES = {
+  English: "They thought the house was empty. They were wrong. And what happened next changed everything.",
+  Spanish: "Creían que la casa estaba vacía. Se equivocaban. Y lo que pasó después lo cambió todo.",
+  French: "Ils pensaient que la maison était vide. Ils avaient tort. Et ce qui s'est passé ensuite a tout changé.",
+  Portuguese: "Eles achavam que a casa estava vazia. Estavam enganados. E o que aconteceu depois mudou tudo.",
+  Hindi: "उन्हें लगा कि घर खाली है। वे गलत थे। और आगे जो हुआ, उसने सब कुछ बदल दिया।",
+  Italian: "Pensavano che la casa fosse vuota. Si sbagliavano. E quello che è successo dopo ha cambiato tutto.",
+  Chinese: "他们以为房子是空的。他们错了。接下来发生的事改变了一切。",
+};
+const voiceSamples = new Map(); // voice -> Promise while it's being made
+app.get("/api/voices/:voice/sample", wrap(async (req, res) => {
+  const voice = String(req.params.voice || "");
+  const language = Object.keys(DUB_LANGUAGES).find((l) => DUB_LANGUAGES[l].includes(voice));
+  if (!language) throw new HttpError(404, "Unknown voice.");
+  const dir = path.join(DATA_DIR, "voice-samples");
+  const file = path.join(dir, `${voice}.wav`);
+  if (!fs.existsSync(file)) {
+    if (!voiceSamples.has(voice)) {
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = path.join(dir, `${voice}.${crypto.randomBytes(4).toString("hex")}.part.wav`);
+      voiceSamples.set(voice, runEngine(["voice", "--out", tmp, "--text", SAMPLE_LINES[language], "--voice", voice], 180_000, null,
+        "We couldn't play this voice right now. Try again.")
+        .then(() => fs.renameSync(tmp, file))
+        .finally(() => { voiceSamples.delete(voice); fs.rmSync(tmp, { force: true }); }));
+    }
+    await voiceSamples.get(voice);
+  }
+  res.set("Cache-Control", "public, max-age=604800").type("audio/wav").sendFile(file);
+}));
+
 // Narrator voices from the user's own ElevenLabs account (empty when no key is saved).
 app.get("/api/account/voices", requireUser, wrap(async (req, res) => {
   res.set("Cache-Control", "no-store").json({ voices: await elevenLabsVoices(await userAiConfig(req.user.id)) });
@@ -1016,6 +1053,62 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   res.json(projectView(store.get(p.id)));
 }));
 
+// Language versions of a recap: the same script, translated line by line and voiced by
+// a narrator for that language, as a new project (so it posts to its own channel).
+// Transcript, beats and script are copied, so only the translation is an AI call.
+export const DUB_LANGUAGES = {
+  English: ["am_michael", "am_fenrir", "am_puck", "af_heart", "af_bella", "af_nicole", "bm_george", "bm_fable", "bf_emma"],
+  Spanish: ["em_alex", "ef_dora"],
+  French: ["ff_siwis"],
+  Portuguese: ["pm_alex", "pf_dora"],
+  Hindi: ["hm_omega", "hf_alpha"],
+  Italian: ["im_nicola", "if_sara"],
+  Chinese: ["zm_yunxi", "zf_xiaoxiao"],
+};
+app.post("/api/projects/:id/dub", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (p.options?.mode !== "recap" || p.source?.dubOf) throw new HttpError(409, "Language versions are made from a finished movie recap.");
+  if (p.status !== "done") throw new HttpError(409, "Wait for this recap to finish first.");
+  const language = String(req.body?.language || "");
+  const voices = DUB_LANGUAGES[language];
+  if (!voices) throw new HttpError(400, "Choose a language.");
+  if (language === (p.options.recapLanguage || "English")) throw new HttpError(400, `This recap is already in ${language}.`);
+  const raw = String(req.body?.voice || "");
+  const voice = voices.includes(raw) || /^el:[A-Za-z0-9]{8,40}$/.test(raw) ? raw : voices[0];
+  requireSource(p);
+  const dir = path.join(PROJECTS_DIR, p.id);
+  const files = ["analysis.json", "recap/beats.json", "recap/script.json"];
+  if (!files.every((f) => fs.existsSync(path.join(dir, f)))) throw new HttpError(409, "This recap was made before language versions existed. Make a new recap first.");
+  let input;
+  try { input = JSON.parse(fs.readFileSync(path.join(dir, "analysis.json"), "utf-8")).source?.path; } catch { input = null; }
+  if (!input || !fs.existsSync(input)) throw new HttpError(410, "The original video was cleared to keep storage lean (RinDrow keeps it for 2 days). Start a new recap with the video to make more.");
+  const same = store.list().find((d) => d.source?.dubOf === p.id && d.options?.recapLanguage === language && d.status !== "error");
+  if (same) throw new HttpError(409, `There's already a ${language} version.`);
+  const active = store.list().filter((d) => d.ownerId === req.user.id && ["queued", "running"].includes(d.status)).length;
+  if (active >= MAX_ACTIVE_PER_USER) throw new HttpError(429, `You already have ${active} video${active === 1 ? "" : "s"} processing. Wait for one to finish.`);
+  const ai = await userAiConfig(req.user.id);
+  if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
+  const options = { ...p.options, recapLanguage: language, recapVoice: voice, recapDub: true, recapRights: true };
+  if (process.env.DESKTOP_MODE !== "1") {
+    const est = creditBreakdown({ durationSec: sourceSecondsOf(p.id) || 0, options });
+    if (Number(req.user.credits) < est.total) {
+      throw new HttpError(402, `This needs about ${est.total} credit${est.total === 1 ? "" : "s"}, but you have ${req.user.credits}. Add credits or upgrade your plan to keep going.`);
+    }
+  }
+  const id = nanoid(12);
+  const to = path.join(PROJECTS_DIR, id);
+  fs.mkdirSync(path.join(to, "recap"), { recursive: true });
+  for (const f of files) fs.copyFileSync(path.join(dir, f), path.join(to, f));
+  const baseTitle = (p.source.title || p.clips?.[0]?.title || "Recap").slice(0, 150);
+  const source = { kind: "upload", name: path.basename(input), input, title: `${baseTitle} (${language})`, dubOf: p.id };
+  const ticket = await reserveDesktopRun(id, options, sourceSecondsOf(p.id));
+  const project = store.create({ id, ownerId: req.user.id, source, options, idempotencyKey: null });
+  if (ticket) store.update(id, { desktopTicketId: ticket.ticketId, desktopTicketSettled: false }, { immediate: true });
+  await enqueueDesktopRun(id, ticket);
+  persistProject(project);
+  res.status(201).json({ id });
+}));
+
 // Translated subtitles (.srt) for every clip of a project, in one engine run.
 // Cached per line by the engine, so asking again is instant.
 const translating = new Map(); // `${projectId}:${lang}` -> Promise
@@ -1025,7 +1118,7 @@ function runEngine(args, timeoutMs, ai, failMessage = "We couldn't translate the
       cwd: ENGINE_DIR,
       env: {
         ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8",
-        ...engineAiEnv(ai),
+        ...(ai ? engineAiEnv(ai) : {}),
       },
       windowsHide: true,
     });

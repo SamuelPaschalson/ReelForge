@@ -127,6 +127,7 @@ export const api = {
   checkAutopilot: (id) => call(`/api/autopilots/${id}/check`, { method: "POST" }),
   deleteAutopilot: (id) => call(`/api/autopilots/${id}`, { method: "DELETE" }),
   fairUse: (id) => call(`/api/projects/${id}/fair-use`),
+  dub: (id, language, voice) => call(`/api/projects/${id}/dub`, { method: "POST", body: { language, voice } }),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
   brandKits: () => call("/api/brand-kits"),
   createKit: (name, config) => call("/api/brand-kits", { method: "POST", body: { name, config } }),

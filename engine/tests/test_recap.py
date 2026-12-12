@@ -120,3 +120,47 @@ def test_strong_commentary_quotes_less_of_the_film():
     assert len(recap.clean_script(data, beats)["moments"]) == 6
     assert len(recap.clean_script(data, beats, max_moments=2)["moments"]) == 2
     assert recap.STRONG_CUT_MAX_S < recap.CUT_MAX_S
+
+
+def test_language_version_translates_every_line_and_keeps_the_structure(tmp_path, monkeypatch):
+    import json
+    from reelforge import llm
+    from reelforge.config import Config
+
+    (tmp_path / "recap").mkdir()
+    script = {"title": "The Keeper", "lines": [{"text": f"Line {i}.", "beats": [f"B{i:04d}"]} for i in range(70)],
+              "moments": [{"after_line": 3, "beat": "B0003", "quote": "Run."}], "language": "English"}
+    (tmp_path / "recap" / "script.json").write_text(json.dumps(script))
+    calls = []
+
+    def fake(prompt, cfg, system, schema, max_tokens=0):
+        calls.append(prompt)
+        n = int(prompt.split(". ")[1].split(" lines")[0])
+        return {"title": "El Guardián", "lines": [f"{k + 1}. Línea traducida." for k in range(n)]}
+
+    monkeypatch.setattr(llm, "generate_json", fake)
+    cfg = Config(llm_provider="claude")
+    monkeypatch.setattr(Config, "llm_enabled", property(lambda self: True))
+    out = recap.translate_script(tmp_path, cfg, "Spanish", log=lambda m: None)
+    assert len(calls) == 2, "60 lines per request"
+    assert out["title"] == "El Guardián" and out["language"] == "Spanish"
+    assert len(out["lines"]) == 70 and out["lines"][5] == {"text": "Línea traducida.", "beats": ["B0005"]}
+    assert out["moments"] == script["moments"]
+
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"title": "x", "lines": ["only one"]})
+    (tmp_path / "recap" / "script.json").write_text(json.dumps(script))
+    import pytest
+    with pytest.raises(RuntimeError, match="every line"):
+        recap.translate_script(tmp_path, cfg, "French", log=lambda m: None)
+
+
+def test_chinese_captions_are_cut_into_short_runs_and_voices_follow_the_language():
+    from reelforge.voiceover import voice_for
+
+    words = recap._script_words("没有人知道养蜂人回来了。")
+    assert len(words) >= 3 and "".join(words) == "没有人知道养蜂人回来了。"
+    assert recap._script_words("Nadie lo sabía.") == ["Nadie", "lo", "sabía."]
+    assert voice_for("Spanish", "am_michael") == "em_alex"
+    assert voice_for("Spanish", "ef_dora") == "ef_dora"
+    assert voice_for("English", "am_fenrir") == "am_fenrir" and voice_for("English", "ef_dora") == "am_michael"
+    assert voice_for("Hindi", "el:abc12345xyz") == "el:abc12345xyz"

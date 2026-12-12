@@ -296,6 +296,9 @@ def run_pipeline(
     if analysis is None:
         analysis = transcribe(source, project_dir, cfg, progress=lambda m: log(f"[transcribe] {m}"))
         write_atomic(analysis_path, analysis.model_dump_json(indent=2))
+    if cfg.recap_dub and analysis.source.source_url and not source.source_url:
+        # a language version runs on the original's file: keep its link and title for the credit
+        source.source_url, source.title = analysis.source.source_url, analysis.source.title
     analysis.source = source  # paths may have moved since the cache was written
     from .stages.transcribe import tidy_words
 
@@ -425,14 +428,23 @@ def _recap(input_str, project, project_dir, analysis, analysis_path, srt_path, c
     def as_stage(token):
         return lambda m: log(m.replace("[recap]", f"[{token}]", 1) if m.startswith("[recap]") else f"[{token}] {m}")
 
+    from .voiceover import LANGUAGES, voice_for
+
     if not voice_ok(cfg.recap_voice):
         if cfg.recap_voice.startswith("el:"):
             log("[select] no ElevenLabs key saved: using the free RinDrow narrator")
         cfg.recap_voice = DEFAULT_VOICE
-    log(f"[select] writing your {cfg.recap_style} recap script")
-    script = recap.write_script(project_dir, cfg, cfg.recap_style, cfg.recap_minutes, cfg.recap_language,
-                                cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"),
-                                strength=cfg.recap_strength)
+    cfg.recap_voice = voice_for(cfg.recap_language, cfg.recap_voice)
+    if cfg.recap_dub:
+        # A language version: the same recap, translated and re-voiced (no new script).
+        log(f"[select] translating the recap into {cfg.recap_language}")
+        script = recap.translate_script(project_dir, cfg, cfg.recap_language, log=as_stage("select"))
+        cfg = dataclasses.replace(cfg, language=LANGUAGES[cfg.recap_language][0])  # captions listen in that language
+    else:
+        log(f"[select] writing your {cfg.recap_style} recap script")
+        script = recap.write_script(project_dir, cfg, cfg.recap_style, cfg.recap_minutes, cfg.recap_language,
+                                    cfg.recap_notes or "", cfg.recap_spoilers, log=as_stage("select"),
+                                    strength=cfg.recap_strength)
     log(f"[select] script ready: {len(script['lines'])} lines")
     write_atomic(project_dir / "candidates.json", "[]")
     recap.assemble(project_dir, voice=cfg.recap_voice, log=as_stage("render"))
