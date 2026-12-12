@@ -30,6 +30,7 @@ import { publisher, providersView, startOAuth, finishOAuth, providerFor, compose
 import { PublishError } from "./src/publish/http.js";
 import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
+import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
@@ -412,6 +413,33 @@ function clipView(projectId, c) {
   };
 }
 
+function storageView(p) {
+  const d = retentionDeadlines(p, retentionConfig(getSetting));
+  return { sourceUntil: d.sourceAt, mediaUntil: d.mediaAt, sourceGone: !!p.sourcePurgedAt, mediaGone: !!p.mediaPurgedAt };
+}
+
+// Hourly: delete source videos and finished videos past their time (retention.js).
+function runPurge() {
+  if (process.env.DESKTOP_MODE === "1") return; // the desktop app keeps files on the user's own computer
+  try {
+    const pending = new Map();
+    for (const j of publisher.jobs) {
+      if (!["scheduled", "queued", "retrying", "uploading", "processing"].includes(j.status)) continue;
+      if (!pending.has(j.projectId)) pending.set(j.projectId, new Set());
+      pending.get(j.projectId).add(j.clipId);
+    }
+    const r = purgeMedia({
+      projects: store.list(),
+      pendingClips: (id) => pending.get(id) || new Set(),
+      mark: (id, patch) => { store.update(id, patch, { immediate: true }); const p = store.get(id); if (p) persistProject(p); },
+      cfg: retentionConfig(getSetting),
+    });
+    if (r.files) console.log(`[storage] cleared ${r.files} file(s), ${(r.bytes / 1e6).toFixed(0)} MB from ${r.projects} project(s)`);
+  } catch (e) {
+    console.warn(`[storage] purge failed: ${e.message}`);
+  }
+}
+
 function projectView(p) {
   return {
     id: p.id,
@@ -433,6 +461,7 @@ function projectView(p) {
     createdAt: p.createdAt,
     startedAt: p.startedAt || null,
     finishedAt: p.finishedAt || null,
+    storage: storageView(p),
     clips: (p.options?.mode === "parts"
       ? [...(p.clips || [])].sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0))
       : p.clips || []).map((c) => clipView(p.id, c)),
@@ -462,6 +491,14 @@ async function findProject(req, id) {
     throw new HttpError(404, "Not found");
   }
   return p;
+}
+
+// The source video is deleted a couple of days after a project finishes (see retention.js);
+// anything that has to go back to it explains that instead of failing.
+function requireSource(p) {
+  if (p.sourcePurgedAt) {
+    throw new HttpError(410, "The original video was cleared to keep storage lean (RinDrow keeps it for 2 days). Start a new project with the video to make more.");
+  }
 }
 
 function deleteProjectFiles(p) {
@@ -944,6 +981,7 @@ app.post("/api/projects/:id/retry", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   if (jobs.isActive(p.id)) return res.json(projectView(p));
   if (!store.get(p.id)) throw new HttpError(409, "This project can't be retried.");
+  requireSource(p);
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   let newTicket = null;
   if (process.env.DESKTOP_MODE === "1") {
@@ -964,6 +1002,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
   if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
   if (p.options.mode === "recap") throw new HttpError(409, "This project is a movie recap. Start a new recap for a different version.");
+  requireSource(p);
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   const n = req.body?.n != null ? Math.min(100, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n; // up to 100 per project
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
@@ -1033,6 +1072,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   const lang = req.body?.lang;
   if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
+  requireSource(p);
   const ai = await userAiConfig(req.user?.id);
   if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
@@ -1052,6 +1092,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
 // Re-render with a new look (aspect / captions / effects), no re-transcription.
 app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
+  requireSource(p);
   const isRecap = p.options?.mode === "recap";
   if (isRecap && !fs.existsSync(path.join(PROJECTS_DIR, p.id, "recap", "candidate.json"))) {
     throw new HttpError(409, "This recap was made before recaps could be restyled. Make a new recap to change its format or captions.");
@@ -1307,6 +1348,7 @@ app.post("/api/projects/:id/clips/:clipId/reaction", (req, res, next) => reactio
   const { clipId } = req.params;
   if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
   if (!req.file) throw new HttpError(400, "Choose a video file (MP4, MOV, WEBM or MKV).");
+  if (p.sourcePurgedAt) { fs.rmSync(req.file.path, { force: true }); requireSource(p); }
   const dir = path.join(PROJECTS_DIR, p.id, "clips");
   const file = path.join(dir, `${clipId}.edits.json`);
   if (!fs.existsSync(path.join(dir, `${clipId}.plan.json`))) { fs.rmSync(req.file.path, { force: true }); throw new HttpError(409, "This clip can't be edited yet."); }
@@ -1333,6 +1375,7 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
   const { clipId } = req.params;
   if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
   if (jobs.isActive(p.id)) throw new HttpError(409, "This project is processing. Try again when it finishes.");
+  requireSource(p);
   const dir = path.join(PROJECTS_DIR, p.id);
   const analysis = readJson(path.join(dir, "analysis.json"));
   if (!analysis || !clipBounds(dir, clipId)) throw new HttpError(409, "This clip can't be edited yet.");
@@ -1561,6 +1604,7 @@ app.post("/api/publish", wrap(async (req, res) => {
   const p = await findProject(req, projectId);
   const clip = (p.clips || []).find((c) => c.id === clipId);
   if (!clip) throw new HttpError(404, "Clip not found.");
+  if (!publisher.clipFile(p.id, clip.id)) throw new HttpError(410, "This clip's video was deleted (RinDrow keeps videos for 6 days). Make it again to post it.");
   if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
   const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p) });
   idem.remember(scope, key, fp, created);
@@ -1700,6 +1744,7 @@ app.post("/api/publish/series", wrap(async (req, res) => {
   const ids = Array.isArray(b.accountIds) ? [...new Set(b.accountIds.map(String))] : [];
   if (!ids.length || ids.length > 5) throw new HttpError(400, "Pick 1-5 channels.");
   const plan = seriesPlanFor(p, b);
+  if (plan.some((step) => !publisher.clipFile(p.id, step.clipId))) throw new HttpError(410, "Some parts' videos were deleted (RinDrow keeps videos for 6 days). Make them again to schedule the series.");
   const seriesId = `ser_${crypto.randomBytes(6).toString("hex")}`;
   const created = [];
   try {
@@ -2145,6 +2190,8 @@ if (dbEnabled()) {
 }
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
+setTimeout(runPurge, 2 * 60_000).unref();
+setInterval(runPurge, 60 * 60_000).unref();
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
   console.log(`RinDrow API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);

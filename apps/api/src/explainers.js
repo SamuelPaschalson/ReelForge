@@ -303,7 +303,8 @@ export function deleteExplainer(user, id) {
 export function videoPath(user, id) {
   const m = getFor(user, id);
   const file = path.join(dirOf(id), "explainer.mp4");
-  if (m.status !== "done" || !fs.existsSync(file)) throw new ExplainerError(404, "No video yet.");
+  if (m.status !== "done") throw new ExplainerError(404, "No video yet.");
+  if (!fs.existsSync(file)) throw new ExplainerError(410, "This video was deleted (RinDrow keeps videos for 6 days). Make it again from the same topic.");
   return { file, title: m.title };
 }
 

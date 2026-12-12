@@ -613,6 +613,22 @@ function SeriesPanel({ project, onDone }) {
   );
 }
 
+// RinDrow doesn't keep videos: say when they go, and what's left after.
+function StorageNote({ storage }) {
+  if (!storage) return null;
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  let text;
+  if (storage.mediaGone) text = "These videos were deleted to keep storage lean. Titles, captions and transcripts are still here; make the project again to get the videos back.";
+  else if (storage.sourceGone) text = `The original video was cleared, so Restyle and More clips are off. Your clips stay downloadable until ${day(storage.mediaUntil)}.`;
+  else if (storage.mediaUntil) text = `RinDrow keeps videos for a few days: download what you want to keep by ${day(storage.mediaUntil)}. Restyle and More clips work until ${day(storage.sourceUntil)}.`;
+  if (!text) return null;
+  return (
+    <p className="mb-5 flex items-start gap-2 rounded-xl bg-cream-50 px-3.5 py-2.5 text-xs text-ink-500">
+      <ClockIcon width="14" height="14" className="mt-px shrink-0 text-ink-400" /> {text}
+    </p>
+  );
+}
+
 function ShortsPanel({ project, onDone }) {
   const clip = (project.clips || [])[0];
   const [len, setLen] = useState(90);
@@ -736,6 +752,8 @@ export default function ProjectView({ projectId }) {
   const isUrl = project.source?.kind === "url";
   const partsMode = project.options?.mode === "parts";
   const recapMode = project.options?.mode === "recap";
+  const srcGone = !!project.storage?.sourceGone;
+  const mediaGone = !!project.storage?.mediaGone;
   const downloadAll = async () => {
     try {
       await requireAccount("Create a free account to download your clips");
@@ -798,27 +816,27 @@ export default function ProjectView({ projectId }) {
           {["error", "canceled"].includes(project.status) && <RetryButton busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />}
           {project.status === "done" && clips.length > 0 && (
             <>
-              {!partsMode && !recapMode && (
+              {!partsMode && !recapMode && !srcGone && (
                 <button onClick={() => { setMore((v) => !v); setRestyle(false); }} className={`btn-ghost ${more ? "border-clay text-clay-600" : ""}`}>
                   <PlusIcon width="16" height="16" /> More clips
                 </button>
               )}
-              {(
+              {!srcGone && (
                 <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
                   <LayersIcon width="16" height="16" /> Restyle
                 </button>
               )}
-              {recapMode && (
+              {recapMode && !mediaGone && (
                 <button onClick={() => setShorts((v) => !v)} className={`btn-ghost ${shorts ? "border-clay text-clay-600" : ""}`}>
                   <FilmIcon width="16" height="16" /> Make Shorts
                 </button>
               )}
-              {partsMode && clips.length > 1 && (
+              {partsMode && clips.length > 1 && !mediaGone && (
                 <button onClick={() => setSeries((v) => !v)} className={`btn-ghost ${series ? "border-clay text-clay-600" : ""}`}>
                   <CalendarIcon width="16" height="16" /> Schedule series
                 </button>
               )}
-              <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
+              {!mediaGone && <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>}
             </>
           )}
           <ConfirmAction
@@ -930,6 +948,7 @@ export default function ProjectView({ projectId }) {
       {/* ------------------------------------------------ results */}
       {!working && more && project.status === "done" && <MorePanel project={project} have={clips.length} onDone={() => setMore(false)} />}
       {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
+      {!working && project.status === "done" && clips.length > 0 && <StorageNote storage={project.storage} />}
       {!working && series && partsMode && project.status === "done" && <SeriesPanel project={project} onDone={() => setSeries(false)} />}
       {!working && recapMode && project.status === "done" && <FairUsePanel project={project} />}
       {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
