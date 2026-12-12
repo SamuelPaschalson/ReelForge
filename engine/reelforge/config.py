@@ -118,7 +118,7 @@ class Config:
     mode: str = "clips"                    # clips (best moments) | parts (sequential split)
     part_len_s: float = 300.0              # target length of each part
     part_max_s: float | None = None        # hard limit per part (platform cap); default +15%
-    part_label: bool = True                # "Part 1 of 4" card at the start of each part
+    part_label: bool = False               # "Part 1 of 4" card instead of the part's hook (loses feed viewers)
     clean_metadata: bool = True            # strip source metadata from every export
     creator: str | None = None             # written into each export as its artist/author
     # --- "movie recap" mode: one narrated recap of the whole video ---

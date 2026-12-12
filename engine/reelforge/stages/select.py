@@ -235,6 +235,35 @@ def score_window(
     )
 
 
+def clean_starts(sentences: list[Sentence]) -> list[bool]:
+    """Which "sentences" really start one. Our sentences also split at long pauses and a
+    length cap, so some begin mid-thought ("of hesitation, the ..."). A clean start
+    follows a sentence end or a clear pause and doesn't open on a continuation word.
+    If the transcript has almost no punctuation (some languages), pauses decide alone,
+    and if that still leaves too few starts, every sentence is allowed."""
+    n = len(sentences)
+    if not n:
+        return []
+    punct = sum(1 for x in sentences if ends_sentence(x.text)) >= max(2, n // 5)
+    out = []
+    for i, cur in enumerate(sentences):
+        if i == 0:
+            out.append(True)
+            continue
+        prev = sentences[i - 1]
+        gap = cur.start - prev.end
+        first = cur.text.strip()
+        ok = (ends_sentence(prev.text) or gap >= 1.0) if punct else gap >= 0.5
+        if first[:1].isalpha() and first[:1].islower() and punct and gap < 1.0:
+            ok = False
+        if _first_word(first) in _CONTINUATION and gap < 1.0:
+            ok = False
+        out.append(ok)
+    if sum(out) < max(3, n // 8):
+        return [True] * n
+    return out
+
+
 def generate_candidates(
     sentences: list[Sentence],
     speech: list[SpeechSegment],
@@ -245,6 +274,7 @@ def generate_candidates(
     sig = Signals.build(speech, cuts)
     candidates: list[ClipCandidate] = []
     n = len(sentences)
+    starts = clean_starts(sentences)
     for i in range(n):
         for j in range(i, n):
             start = sentences[i].start
@@ -254,6 +284,8 @@ def generate_candidates(
                 continue
             if duration > cfg.max_clip_s:
                 break  # windows only grow; no point extending further
+            if not starts[i]:
+                break  # a clip never opens mid-sentence
             window = sentences[i : j + 1]
             heuristic = score_window(window, cfg.min_clip_s, cfg.max_clip_s, sig)
             candidates.append(
@@ -475,23 +507,29 @@ def part_count(duration: float, target: float, hard_max: float) -> int:
 
 
 def best_cut(t: float, window: float, words: list, cuts: list[float]) -> float:
-    """The most natural cut near t: a pause between words (longer is better,
-    a sentence end is best), a scene change, else t itself."""
-    best, best_score = t, -1e9
+    """The most natural cut near t. A sentence end wins clearly (so the next part opens on
+    a full sentence, never "of hesitation, the..."); then a long pause; a scene change
+    adds a little when it falls in that gap. A scene change on its own is used only where
+    nobody is speaking near t (music, action)."""
+    best, best_score, spoken = t, -1e9, False
     for a, b in zip(words, words[1:]):
         if b.start < t - window or a.end > t + window:
             continue
+        spoken = True
         gap = max(0.0, b.start - a.end)
         mid = (a.end + b.start) / 2
-        score = min(gap, 1.5) * 2.0 + (1.5 if ends_sentence(a.text) else 0.0) - abs(mid - t) / max(window, 1.0)
+        score = (min(gap, 1.5) * 1.5 + (4.0 if ends_sentence(a.text) else 0.0)
+                 - abs(mid - t) / max(window, 1.0))
+        if any(a.end - 0.25 <= c <= b.start + 0.25 for c in cuts):
+            score += 0.8
         if score > best_score:
             best, best_score = mid, score
-    for c in cuts:
-        if abs(c - t) <= window:
-            score = 1.0 - abs(c - t) / max(window, 1.0)
-            # a scene change inside a pause is perfect; on its own it's still decent
-            if score > best_score:
-                best, best_score = c, score
+    if not spoken:
+        for c in cuts:
+            if abs(c - t) <= window:
+                score = 1.0 - abs(c - t) / max(window, 1.0)
+                if score > best_score:
+                    best, best_score = c, score
     return best
 
 
@@ -504,7 +542,7 @@ def plan_parts(
     if n == 1:
         return [(0.0, round(duration, 3))]
     ideal = duration / n
-    window = min(20.0, ideal * 0.08)
+    window = min(25.0, ideal * 0.12)  # wide enough to reach a sentence end
     bounds = [0.0]
     for k in range(1, n):
         t = k * ideal

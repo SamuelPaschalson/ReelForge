@@ -8,6 +8,7 @@ import ClipModal from "../components/ClipModal.jsx";
 import { StatusPill, timeAgo } from "../components/ProjectTile.jsx";
 import { LanguageSelect, intensityOf } from "../components/Uploader.jsx";
 import ConfirmAction from "../components/ConfirmAction.jsx";
+import PlatformIcon from "../components/PlatformIcon.jsx";
 import CaptionPlacement from "../components/CaptionPlacement.jsx";
 import { STYLE_LOOKS } from "../components/CaptionPreview.jsx";
 import { playPreview } from "../components/WatermarkPicker.jsx";
@@ -34,7 +35,7 @@ function RetryButton({ onClick, busy, disabled, big = false }) {
 }
 import {
   PlusIcon, Spinner, FilmIcon, StopIcon, RefreshIcon, TrashIcon, LayersIcon, CpuIcon, InfoIcon, DownloadIcon, LinkIcon, ClockIcon,
-  GaugeIcon, CopyIcon, CheckIcon,
+  GaugeIcon, CopyIcon, CheckIcon, CalendarIcon, ArrowRight,
 } from "../components/Icons.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
@@ -469,6 +470,165 @@ function FairUsePanel({ project }) {
   );
 }
 
+const CADENCE = [[12, "Twice a day"], [24, "Every day"], [48, "Every 2 days"], [168, "Every week"]];
+const pad2 = (n) => String(n).padStart(2, "0");
+const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+// Series calendar: every part scheduled at a steady pace, each post pointing to the next.
+function SeriesPanel({ project, onDone }) {
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(18, 0, 0, 0);
+  const [accts, setAccts] = useState(null);
+  const [picked, setPicked] = useState({});
+  const [start, setStart] = useState(localInput(tomorrow));
+  const [every, setEvery] = useState(24);
+  const [baseTitle, setBaseTitle] = useState((project.source?.title || "").slice(0, 80));
+  const [description, setDescription] = useState("");
+  const [tags, setTags] = useState("");
+  const [ytPrivacy, setYtPrivacy] = useState("public");
+  const [plan, setPlan] = useState(null);
+  const [state, setState] = useState({ busy: false, error: null, done: null });
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  useEffect(() => {
+    api.accounts().then((d) => {
+      const ok = (d.accounts || []).filter((a) => a.status === "ok");
+      setAccts(ok);
+      if (ok.length === 1) setPicked({ [ok[0].id]: true });
+    }).catch(() => setAccts([]));
+  }, []);
+
+  const body = useMemo(() => ({
+    projectId: project.id, start: new Date(start).toISOString(), everyHours: every, baseTitle, description,
+    hashtags: tags.split(/[\s,]+/).filter(Boolean), timeZone: tz,
+  }), [project.id, start, every, baseTitle, description, tags, tz]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.seriesPreview(body).then((p) => { setPlan(p); setState((s) => ({ ...s, error: null })); })
+        .catch((e) => { setPlan(null); setState((s) => ({ ...s, error: e.message })); });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [body]);
+
+  const chosen = (accts || []).filter((a) => picked[a.id]);
+  const schedule = async (anyway = false) => {
+    setState({ busy: true, error: null, done: null });
+    try {
+      const r = await api.scheduleSeries({ ...body, accountIds: chosen.map((a) => a.id), privacy: { youtube: ytPrivacy }, tiktokMode: "draft", ...(anyway ? { allowDuplicate: true } : {}) });
+      setState({ busy: false, error: null, done: r });
+    } catch (e) {
+      setState({ busy: false, error: e.message, done: null, similar: e.code === "similar" });
+    }
+  };
+
+  if (state.done) {
+    const last = plan?.[plan.length - 1];
+    return (
+      <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-pine-100 text-pine"><CheckIcon width="20" height="20" /></span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-bold">Series scheduled</h3>
+            <p className="text-sm text-ink-500">{plan?.length} parts on {chosen.length} channel{chosen.length === 1 ? "" : "s"}{last ? `, the last one ${fmtWhen(last.scheduleAt)}` : ""}. Follow it on Publishing.</p>
+          </div>
+          <a href="#/publishing" className="btn-primary px-5 py-2.5 text-sm">Open Publishing <ArrowRight width="15" height="15" /></a>
+          <button onClick={onDone} className="btn-ghost px-4 py-2.5 text-sm">Close</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card mb-6 animate-fade-up p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <CalendarIcon width="18" height="18" className="text-clay" />
+        <h3 className="font-bold">Schedule the series</h3>
+        <span className="text-xs text-ink-400">One part at a time, at a steady pace. Each post tells viewers when the next part drops.</span>
+      </div>
+      {accts && !accts.length ? (
+        <div className="mt-5 rounded-xl bg-cream-50 p-4 text-sm text-ink-600">
+          Connect a channel first. <a href="#/accounts" className="font-semibold text-clay-600 hover:underline">Connect YouTube or TikTok</a>
+        </div>
+      ) : (
+        <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="grid content-start gap-4">
+            <div>
+              <p className="label">Channels</p>
+              <div className="flex flex-wrap gap-2">
+                {!accts && <Spinner width="16" height="16" />}
+                {(accts || []).map((a) => (
+                  <button key={a.id} onClick={() => setPicked((p) => ({ ...p, [a.id]: !p[a.id] }))} className={`chip ${picked[a.id] ? "chip-on" : "chip-off"}`}>
+                    <PlatformIcon platform={a.platform} size={16} /> {a.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><label className="label" htmlFor="ser-start">Part 1 goes out</label>
+                <input id="ser-start" type="datetime-local" className="input w-full" value={start} onChange={(e) => setStart(e.target.value)} /></div>
+              <div><p className="label">Then</p><div className="flex flex-wrap gap-2">
+                {CADENCE.map(([h, l]) => <button key={h} onClick={() => setEvery(h)} className={`chip ${every === h ? "chip-on" : "chip-off"}`}>{l}</button>)}
+              </div></div>
+            </div>
+            <div><label className="label" htmlFor="ser-title">Series title</label>
+              <input id="ser-title" className="input w-full" maxLength={80} value={baseTitle} onChange={(e) => setBaseTitle(e.target.value)} placeholder="e.g. The Heist, explained" />
+              <p className="mt-1 text-xs text-ink-400">Each post is titled "{baseTitle || "Series title"} | Part 1 of {plan?.length || "N"}".</p></div>
+            <div><label className="label" htmlFor="ser-desc">Description (optional)</label>
+              <textarea id="ser-desc" rows={3} className="input w-full resize-y" maxLength={1200} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A line about the series. The part number and when the next part drops are added for you." /></div>
+            <div><label className="label" htmlFor="ser-tags">Hashtags</label>
+              <input id="ser-tags" className="input w-full" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="#recap #movies" /></div>
+            {chosen.some((a) => a.platform === "youtube") && (
+              <div><p className="label">On YouTube, each part becomes</p><div className="flex flex-wrap gap-2">
+                {[["public", "Public"], ["unlisted", "Unlisted"]].map(([k, l]) => <button key={k} onClick={() => setYtPrivacy(k)} className={`chip ${ytPrivacy === k ? "chip-on" : "chip-off"}`}>{l}</button>)}
+              </div><p className="mt-1 text-xs text-ink-400">Uploaded privately a few hours early; YouTube makes it {ytPrivacy} at the time, so any claim shows up first.</p></div>
+            )}
+            {chosen.some((a) => a.platform === "tiktok") && <p className="text-xs text-ink-400">TikTok parts land in your TikTok drafts at their time, ready to post with a sound.</p>}
+          </div>
+          <div>
+            <p className="label">Calendar</p>
+            <ol className="max-h-80 space-y-1.5 overflow-auto rounded-xl bg-cream-50 p-3">
+              {(plan || []).map((s) => (
+                <li key={s.clipId} className="flex items-center gap-3 rounded-lg bg-paper px-3 py-2 text-sm">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-clay-100 text-xs font-bold text-clay-600">{s.part}</span>
+                  <span className="min-w-0 flex-1 truncate" title={s.title}>{s.title}</span>
+                  <span className="shrink-0 text-xs text-ink-400">{fmtWhen(s.scheduleAt)}</span>
+                </li>
+              ))}
+              {!plan && !state.error && <li className="grid place-items-center py-6 text-clay"><Spinner width="18" height="18" /></li>}
+            </ol>
+            {state.error && <p className="mt-2 text-sm text-clay-600">{state.error}</p>}
+            {state.similar && <button onClick={() => schedule(true)} disabled={state.busy} className="mt-2 text-xs font-semibold text-clay-600 hover:underline">Schedule anyway</button>}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button disabled={state.busy || !plan || !chosen.length} onClick={() => schedule()} className="btn-primary px-5 py-2.5 text-sm disabled:opacity-60">
+                {state.busy ? <Spinner width="15" height="15" /> : <CalendarIcon width="15" height="15" />} Schedule {plan?.length || ""} parts
+              </button>
+              <button onClick={onDone} className="btn-ghost px-4 py-2.5 text-sm">Cancel</button>
+              {!chosen.length && accts?.length > 0 && <span className="text-xs text-ink-400">Pick a channel.</span>}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// RinDrow doesn't keep videos: say when they go, and what's left after.
+function StorageNote({ storage }) {
+  if (!storage) return null;
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  let text;
+  if (storage.mediaGone) text = "These videos were deleted to keep storage lean. Titles, captions and transcripts are still here; make the project again to get the videos back.";
+  else if (storage.sourceGone) text = `The original video was cleared, so Restyle and More clips are off. Your clips stay downloadable until ${day(storage.mediaUntil)}.`;
+  else if (storage.mediaUntil) text = `RinDrow keeps videos for a few days: download what you want to keep by ${day(storage.mediaUntil)}. Restyle and More clips work until ${day(storage.sourceUntil)}.`;
+  if (!text) return null;
+  return (
+    <p className="mb-5 flex items-start gap-2 rounded-xl bg-cream-50 px-3.5 py-2.5 text-xs text-ink-500">
+      <ClockIcon width="14" height="14" className="mt-px shrink-0 text-ink-400" /> {text}
+    </p>
+  );
+}
+
 function ShortsPanel({ project, onDone }) {
   const clip = (project.clips || [])[0];
   const [len, setLen] = useState(90);
@@ -481,7 +641,7 @@ function ShortsPanel({ project, onDone }) {
     try {
       const r = await createProject({
         idempotencyKey: newIdempotencyKey(),
-        options: { fromClip: `${project.id}/${clip.id}`, mode: "parts", partLen: len, partLabel: true, aspect: "9:16",
+        options: { fromClip: `${project.id}/${clip.id}`, mode: "parts", partLen: len, partLabel: false, aspect: "9:16",
           captionStyle, reframe: "auto", model: "base", durationSec: Math.round(total) },
       });
       onDone();
@@ -496,7 +656,7 @@ function ShortsPanel({ project, onDone }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <FilmIcon width="18" height="18" className="text-clay" />
         <h3 className="font-bold">Make Shorts from this recap</h3>
-        <span className="text-xs text-ink-400">Vertical parts with captions and "Part 1 of {n || "N"}", ready for TikTok, Reels and Shorts.</span>
+        <span className="text-xs text-ink-400">Vertical parts with captions, each opening on its own hook, ready for TikTok, Reels and Shorts. Schedule them as a series afterwards.</span>
       </div>
       <div className="mt-5 grid gap-5 md:grid-cols-2">
         <div><p className="label">Length of each part</p><div className="flex flex-wrap gap-2">
@@ -523,6 +683,7 @@ export default function ProjectView({ projectId }) {
   const [openClip, setOpenClip] = useState(null);
   const [restyle, setRestyle] = useState(false);
   const [shorts, setShorts] = useState(false);
+  const [series, setSeries] = useState(false);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -591,6 +752,8 @@ export default function ProjectView({ projectId }) {
   const isUrl = project.source?.kind === "url";
   const partsMode = project.options?.mode === "parts";
   const recapMode = project.options?.mode === "recap";
+  const srcGone = !!project.storage?.sourceGone;
+  const mediaGone = !!project.storage?.mediaGone;
   const downloadAll = async () => {
     try {
       await requireAccount("Create a free account to download your clips");
@@ -653,22 +816,27 @@ export default function ProjectView({ projectId }) {
           {["error", "canceled"].includes(project.status) && <RetryButton busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />}
           {project.status === "done" && clips.length > 0 && (
             <>
-              {!partsMode && !recapMode && (
+              {!partsMode && !recapMode && !srcGone && (
                 <button onClick={() => { setMore((v) => !v); setRestyle(false); }} className={`btn-ghost ${more ? "border-clay text-clay-600" : ""}`}>
                   <PlusIcon width="16" height="16" /> More clips
                 </button>
               )}
-              {(
+              {!srcGone && (
                 <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
                   <LayersIcon width="16" height="16" /> Restyle
                 </button>
               )}
-              {recapMode && (
+              {recapMode && !mediaGone && (
                 <button onClick={() => setShorts((v) => !v)} className={`btn-ghost ${shorts ? "border-clay text-clay-600" : ""}`}>
                   <FilmIcon width="16" height="16" /> Make Shorts
                 </button>
               )}
-              <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>
+              {partsMode && clips.length > 1 && !mediaGone && (
+                <button onClick={() => setSeries((v) => !v)} className={`btn-ghost ${series ? "border-clay text-clay-600" : ""}`}>
+                  <CalendarIcon width="16" height="16" /> Schedule series
+                </button>
+              )}
+              {!mediaGone && <button onClick={downloadAll} className="btn-ghost"><DownloadIcon width="16" height="16" /> Download all</button>}
             </>
           )}
           <ConfirmAction
@@ -780,6 +948,8 @@ export default function ProjectView({ projectId }) {
       {/* ------------------------------------------------ results */}
       {!working && more && project.status === "done" && <MorePanel project={project} have={clips.length} onDone={() => setMore(false)} />}
       {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
+      {!working && project.status === "done" && clips.length > 0 && <StorageNote storage={project.storage} />}
+      {!working && series && partsMode && project.status === "done" && <SeriesPanel project={project} onDone={() => setSeries(false)} />}
       {!working && recapMode && project.status === "done" && <FairUsePanel project={project} />}
       {!working && restyle && project.status === "done" && <RestylePanel project={project} workspace={workspace} onDone={() => setRestyle(false)} />}
 

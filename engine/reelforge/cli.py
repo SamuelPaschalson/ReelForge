@@ -414,6 +414,24 @@ def style_clone(
     _echo("DONE style")
 
 
+@app.command("cover")
+def cover(
+    out: Path = typer.Option(..., "--out", help="Where to write the cover (JPG)"),
+    video: Path = typer.Option(None, "--video", help="Take a frame from this clip"),
+    at: float = typer.Option(0.0, "--at", help="Seconds into the clip"),
+    image: Path = typer.Option(None, "--image", help="Or use this picture"),
+):
+    """Make a post cover: a frame of the clip or the user's picture, as a JPG under 2 MB."""
+    from .metadata import make_cover
+
+    try:
+        make_cover(out, video=video, at=at, image=image)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo("DONE cover")
+
+
 @app.command("fair-use")
 def fair_use(project_dir: Path = typer.Argument(..., help="A finished recap's project folder")):
     """Measure a recap's commentary and write recap/fair_use.json (no AI, a few milliseconds)."""

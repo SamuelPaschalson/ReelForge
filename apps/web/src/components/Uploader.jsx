@@ -212,7 +212,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [partPreset, setPartPreset] = useState("5");
   const [customMin, setCustomMin] = useState(5);
   const [customSec, setCustomSec] = useState(0);
-  const [partLabel, setPartLabel] = useState(true);
+  const [partLabel, setPartLabel] = useState(false);
   const [cleanMetadata, setCleanMetadata] = useState(true);
   const [creator, setCreator] = useState(() => localStorage.getItem("rf_creator") || "");
   const [duration, setDuration] = useState(null);
@@ -593,7 +593,7 @@ export default function Uploader({ onCreated, preset = null }) {
                 </p>
               )}
             </div>
-            <Toggle on={partLabel} onChange={setPartLabel} label="Part number on each video" hint={"Shows \u201cPart 1 of 4\u201d over the first seconds"} />
+            <Toggle on={partLabel} onChange={setPartLabel} label="Part number on each video" hint={"Shows \u201cPart 1 of 4\u201d instead of a hook. Off is better for Shorts: viewers from the feed swipe away from Part 5. The part number still goes in the post title"} />
           </div>
         )}
 

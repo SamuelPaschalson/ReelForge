@@ -174,6 +174,46 @@ export async function finishOAuth(providerId, { code, state, error }) {
 }
 
 // --- jobs ------------------------------------------------------------------
+// What a clip shows and says, to spot near-duplicates across projects.
+// The cover the user picked for a clip: { kind: "frame"|"image", t, file } or null.
+export function readCover(projectId, clipId) {
+  try {
+    const dir = path.join(PROJECTS_DIR, projectId, "clips");
+    const info = JSON.parse(fs.readFileSync(path.join(dir, `${clipId}.cover.json`), "utf8"));
+    const file = path.join(dir, `${clipId}.cover.jpg`);
+    return { kind: info.kind === "image" ? "image" : "frame", t: Number.isFinite(info.t) ? info.t : null, file: fs.existsSync(file) ? file : null };
+  } catch {
+    return null;
+  }
+}
+
+export function clipSignature(clip, sourceKey) {
+  const words = String(clip.transcript || "").toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean).slice(0, 160);
+  return { src: sourceKey ? String(sourceKey).slice(0, 300) : null, start: Number(clip.start) || 0, end: Number(clip.end) || 0, words: words.join(" ") };
+}
+
+function shingles(text) {
+  const w = text.split(" ").filter(Boolean);
+  const out = new Set();
+  for (let i = 0; i + 2 < w.length; i++) out.add(`${w[i]} ${w[i + 1]} ${w[i + 2]}`);
+  return out;
+}
+
+export function isSimilar(a, b) {
+  if (a.src && a.src === b.src && a.end > a.start && b.end > b.start) {
+    const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
+    if (overlap > 0.5 * Math.min(a.end - a.start, b.end - b.start)) return true; // the same moment again
+  }
+  const x = shingles(a.words || "");
+  const y = shingles(b.words || "");
+  if (x.size < 8 || y.size < 8) return false;
+  let both = 0;
+  for (const s of x) if (y.has(s)) both += 1;
+  return both / Math.min(x.size, y.size) >= 0.5; // says the same thing
+}
+
+const YT_EARLY_MS = 3 * 3600_000; // YouTube uploads start up to 3 h before their publish time
+
 class PublishService extends EventEmitter {
   constructor() {
     super();
@@ -223,8 +263,16 @@ class PublishService extends EventEmitter {
     this.jobs = this.jobs.filter((j) => j.ownerId !== ownerId);
   }
 
+  // A live or finished post on this account that shows the same moment or says the same thing.
+  similarPost(ownerId, accountId, sig, projectId, clipId) {
+    const since = Date.now() - 45 * 86400_000;
+    return this.jobs.find((j) => j.ownerId === ownerId && j.accountId === accountId && j.sig
+      && !["failed", "canceled"].includes(j.status) && j.createdAt >= since
+      && !(j.projectId === projectId && j.clipId === clipId) && isSimilar(sig, j.sig)) || null;
+  }
+
   view(j) {
-    const { remote, dedupeKey, ...rest } = j;
+    const { remote, dedupeKey, sig, ...rest } = j;
     return rest;
   }
 
@@ -251,8 +299,21 @@ class PublishService extends EventEmitter {
   }
 
   // targets: [{ accountId, title, description, hashtags, privacy, scheduleAt, tiktokMode }]
-  create({ ownerId, projectId, clip, targets, allowDuplicate = false }) {
+  create({ ownerId, projectId, clip, targets, allowDuplicate = false, sourceKey = null }) {
     const created = [];
+    const sig = clipSignature(clip, sourceKey);
+    if (!allowDuplicate) {
+      // Near-duplicates on one channel: YouTube shows both less. Ask before posting.
+      for (const t of targets) {
+        const twin = this.similarPost(ownerId, t.accountId, sig, projectId, clip.id);
+        if (twin) {
+          const when = new Date(twin.scheduleAt || twin.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+          throw new PublishError(
+            `${twin.accountName} already has a very similar post (${when}): "${(twin.title || twin.clipTitle || "").slice(0, 70)}". `
+            + "Near-duplicates make the platform show both to fewer people.", { status: 409, code: "similar" });
+        }
+      }
+    }
     for (const t of targets) {
       const account = accounts.getOwned(t.accountId, ownerId);
       if (!account) throw new PublishError(`Unknown account ${t.accountId}.`);
@@ -279,6 +340,7 @@ class PublishService extends EventEmitter {
         projectId,
         clipId: clip.id,
         clipTitle: clip.title || clip.id,
+        sig,
         accountId: account.id,
         platform: account.platform,
         accountName: account.name,
@@ -294,12 +356,19 @@ class PublishService extends EventEmitter {
         tiktokMode: account.platform === "tiktok" ? (t.tiktokMode === "direct" ? "direct" : "draft") : undefined,
         aspect: clip.aspect,
         duration: clip.duration,
-        // YouTube schedules natively (publishAt), so upload right away.
+        // YouTube schedules natively (publishAt): upload ahead of time, but no more than a few hours
+        // early, so a long series doesn't spend the day's upload quota all at once.
         scheduleAt,
-        status: scheduleAt && scheduleAt > now && account.platform !== "youtube" ? "scheduled" : "queued",
+        autopilot: t.autopilot ? String(t.autopilot).slice(0, 40) : null,
+        series: t.series && typeof t.series === "object"
+          ? { id: String(t.series.id).slice(0, 40), part: Number(t.series.part) || null, total: Number(t.series.total) || null }
+          : null,
+        status: scheduleAt && scheduleAt > now && (account.platform !== "youtube" || scheduleAt > now + YT_EARLY_MS) ? "scheduled" : "queued",
         attempts: 0,
         polls: 0,
-        nextAttemptAt: account.platform === "youtube" ? now : (scheduleAt || now),
+        nextAttemptAt: account.platform === "youtube"
+          ? (scheduleAt && scheduleAt > now + YT_EARLY_MS ? scheduleAt - YT_EARLY_MS : now)
+          : (scheduleAt || now),
         remote: {},
         result: null,
         error: null,
@@ -316,6 +385,19 @@ class PublishService extends EventEmitter {
     }
     setImmediate(() => this.tick().catch(() => {}));
     return created;
+  }
+
+  // Every post of a series that hasn't gone out yet.
+  cancelSeries(seriesId, ownerId) {
+    const out = [];
+    for (const j of this.jobs) {
+      if (j.ownerId !== ownerId || j.series?.id !== seriesId) continue;
+      if (!["scheduled", "queued", "retrying"].includes(j.status)) continue;
+      log(j, "Canceled with the rest of the series");
+      this.update(j, { status: "canceled" });
+      out.push(this.view(j));
+    }
+    return out;
   }
 
   cancel(id, ownerId) {
@@ -395,6 +477,7 @@ class PublishService extends EventEmitter {
       job: j,
       account,
       file,
+      cover: readCover(j.projectId, j.clipId),
       size: fs.statSync(file).size,
       duration: j.duration,
       text: composeText(j.platform, j, { title: j.clipTitle, aspect: j.aspect, duration: j.duration }),

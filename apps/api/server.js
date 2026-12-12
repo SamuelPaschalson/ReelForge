@@ -28,6 +28,9 @@ import { openStream, throttle } from "./src/sse.js";
 import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
+import { planSeries } from "./src/publish/series.js";
+import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
+import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
@@ -328,7 +331,7 @@ function partsOptions(b, boolOf) {
   const len = Math.round(Math.min(10800, Math.max(15, Number(b.partLen) || 300)));
   const rawMax = Number(b.partMax);
   const max = Number.isFinite(rawMax) && rawMax >= len ? Math.round(Math.min(10800, rawMax)) : null;
-  return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, true) };
+  return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, false) };
 }
 
 async function requireLlmForCaptions(options, req) {
@@ -391,6 +394,11 @@ async function syncDesktopAssets(options, ownerId) {
   }
 }
 
+function coverInfo(projectId, clipId) {
+  const info = readJson(path.join(PROJECTS_DIR, projectId, "clips", `${clipId}.cover.json`));
+  return info ? { kind: info.kind, t: info.t ?? null, url: `/api/projects/${projectId}/clips/${clipId}/cover?v=${info.at || 0}` } : null;
+}
+
 function clipView(projectId, c) {
   const base = `/api/projects/${projectId}/clips/${c.id}`;
   const v = c.version ? `?v=${c.version}` : "";
@@ -401,7 +409,35 @@ function clipView(projectId, c) {
     downloadUrl: `${base}/download`,
     srtUrl: `${base}/srt`,
     translateUrl: `/api/projects/${projectId}/translate`,
+    cover: coverInfo(projectId, c.id),
   };
+}
+
+function storageView(p) {
+  const d = retentionDeadlines(p, retentionConfig(getSetting));
+  return { sourceUntil: d.sourceAt, mediaUntil: d.mediaAt, sourceGone: !!p.sourcePurgedAt, mediaGone: !!p.mediaPurgedAt };
+}
+
+// Hourly: delete source videos and finished videos past their time (retention.js).
+function runPurge() {
+  if (process.env.DESKTOP_MODE === "1") return; // the desktop app keeps files on the user's own computer
+  try {
+    const pending = new Map();
+    for (const j of publisher.jobs) {
+      if (!["scheduled", "queued", "retrying", "uploading", "processing"].includes(j.status)) continue;
+      if (!pending.has(j.projectId)) pending.set(j.projectId, new Set());
+      pending.get(j.projectId).add(j.clipId);
+    }
+    const r = purgeMedia({
+      projects: store.list(),
+      pendingClips: (id) => pending.get(id) || new Set(),
+      mark: (id, patch) => { store.update(id, patch, { immediate: true }); const p = store.get(id); if (p) persistProject(p); },
+      cfg: retentionConfig(getSetting),
+    });
+    if (r.files) console.log(`[storage] cleared ${r.files} file(s), ${(r.bytes / 1e6).toFixed(0)} MB from ${r.projects} project(s)`);
+  } catch (e) {
+    console.warn(`[storage] purge failed: ${e.message}`);
+  }
 }
 
 function projectView(p) {
@@ -425,6 +461,7 @@ function projectView(p) {
     createdAt: p.createdAt,
     startedAt: p.startedAt || null,
     finishedAt: p.finishedAt || null,
+    storage: storageView(p),
     clips: (p.options?.mode === "parts"
       ? [...(p.clips || [])].sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0))
       : p.clips || []).map((c) => clipView(p.id, c)),
@@ -454,6 +491,14 @@ async function findProject(req, id) {
     throw new HttpError(404, "Not found");
   }
   return p;
+}
+
+// The source video is deleted a couple of days after a project finishes (see retention.js);
+// anything that has to go back to it explains that instead of failing.
+function requireSource(p) {
+  if (p.sourcePurgedAt) {
+    throw new HttpError(410, "The original video was cleared to keep storage lean (RinDrow keeps it for 2 days). Start a new project with the video to make more.");
+  }
 }
 
 function deleteProjectFiles(p) {
@@ -936,6 +981,7 @@ app.post("/api/projects/:id/retry", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   if (jobs.isActive(p.id)) return res.json(projectView(p));
   if (!store.get(p.id)) throw new HttpError(409, "This project can't be retried.");
+  requireSource(p);
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   let newTicket = null;
   if (process.env.DESKTOP_MODE === "1") {
@@ -956,6 +1002,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
   if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
   if (p.options.mode === "recap") throw new HttpError(409, "This project is a movie recap. Start a new recap for a different version.");
+  requireSource(p);
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   const n = req.body?.n != null ? Math.min(100, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n; // up to 100 per project
   if ((p.clips || []).length >= n) throw new HttpError(409, `You already have ${n} clips.`);
@@ -1025,6 +1072,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
   const lang = req.body?.lang;
   if (!isLanguage(lang)) throw new HttpError(400, "Pick a language.");
+  requireSource(p);
   const ai = await userAiConfig(req.user?.id);
   if (!aiAvailable(ai)) throw new HttpError(503, "Add an AI key in Account settings, or choose a provider configured by RinDrow, to use AI features.");
   if (!fs.existsSync(path.join(PROJECTS_DIR, p.id, "candidates.json"))) throw new HttpError(409, "This project has no clips yet.");
@@ -1044,6 +1092,7 @@ app.post("/api/projects/:id/translate", wrap(async (req, res) => {
 // Re-render with a new look (aspect / captions / effects), no re-transcription.
 app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   const p = await findProject(req, req.params.id);
+  requireSource(p);
   const isRecap = p.options?.mode === "recap";
   if (isRecap && !fs.existsSync(path.join(PROJECTS_DIR, p.id, "recap", "candidate.json"))) {
     throw new HttpError(409, "This recap was made before recaps could be restyled. Make a new recap to change its format or captions.");
@@ -1299,6 +1348,7 @@ app.post("/api/projects/:id/clips/:clipId/reaction", (req, res, next) => reactio
   const { clipId } = req.params;
   if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
   if (!req.file) throw new HttpError(400, "Choose a video file (MP4, MOV, WEBM or MKV).");
+  if (p.sourcePurgedAt) { fs.rmSync(req.file.path, { force: true }); requireSource(p); }
   const dir = path.join(PROJECTS_DIR, p.id, "clips");
   const file = path.join(dir, `${clipId}.edits.json`);
   if (!fs.existsSync(path.join(dir, `${clipId}.plan.json`))) { fs.rmSync(req.file.path, { force: true }); throw new HttpError(409, "This clip can't be edited yet."); }
@@ -1325,6 +1375,7 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
   const { clipId } = req.params;
   if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
   if (jobs.isActive(p.id)) throw new HttpError(409, "This project is processing. Try again when it finishes.");
+  requireSource(p);
   const dir = path.join(PROJECTS_DIR, p.id);
   const analysis = readJson(path.join(dir, "analysis.json"));
   if (!analysis || !clipBounds(dir, clipId)) throw new HttpError(409, "This clip can't be edited yet.");
@@ -1433,6 +1484,61 @@ function sendClip(ext, { download = false, type } = {}) {
   });
 }
 
+// Post cover: a frame of the clip ({ t } in seconds) or the user's picture (multipart "file").
+// YouTube gets it as the thumbnail; TikTok and Instagram use the chosen frame.
+const coverUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+function runCover(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_BIN, ["-m", "reelforge", "cover", ...args], { cwd: ENGINE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-2000); });
+    const timer = setTimeout(() => child.kill(), 60_000);
+    child.on("error", () => { clearTimeout(timer); reject(new HttpError(500, "Couldn't make the cover.")); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve();
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(400, line && !/Traceback/.test(line) ? line.slice(6).trim().slice(0, 200) : "Couldn't make the cover."));
+    });
+  });
+}
+app.post("/api/projects/:id/clips/:clipId/cover", requireUser, (req, res, next) => coverUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Covers can be up to 8 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const clipId = req.params.clipId;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  const dir = path.join(PROJECTS_DIR, p.id, "clips");
+  const video = path.join(dir, `${clipId}.mp4`);
+  if (!fs.existsSync(video)) throw new HttpError(404, "That clip isn't ready.");
+  const out = path.join(dir, `${clipId}.cover.jpg`);
+  let info;
+  if (req.file) {
+    const ext = sniffImage(req.file.buffer);
+    if (!ext) throw new HttpError(400, "Use a PNG, JPG or WebP picture.");
+    const tmp = path.join(dir, `${clipId}.cover-upload.${ext}`);
+    fs.writeFileSync(tmp, req.file.buffer);
+    try { await runCover(["--out", out, "--image", tmp]); } finally { fs.rmSync(tmp, { force: true }); }
+    info = { kind: "image", t: null, at: Date.now() };
+  } else {
+    const t = Number(req.body?.t);
+    const clip = (p.clips || []).find((c) => c.id === clipId);
+    if (!Number.isFinite(t) || t < 0 || (clip?.duration && t > clip.duration)) throw new HttpError(400, "Pick a moment inside the clip.");
+    await runCover(["--out", out, "--video", video, "--at", String(t)]);
+    info = { kind: "frame", t: Math.round(t * 100) / 100, at: Date.now() };
+  }
+  fs.writeFileSync(path.join(dir, `${clipId}.cover.json`), JSON.stringify(info));
+  res.json({ ...info, coverUrl: `/api/projects/${p.id}/clips/${clipId}/cover?v=${info.at}` });
+}));
+app.delete("/api/projects/:id/clips/:clipId/cover", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (!CLIP_ID_RE.test(req.params.clipId)) throw new HttpError(404, "Not found");
+  for (const ext of [".cover.jpg", ".cover.json"]) fs.rmSync(path.join(PROJECTS_DIR, p.id, "clips", `${req.params.clipId}${ext}`), { force: true });
+  res.json({ ok: true });
+}));
+app.get("/api/projects/:id/clips/:clipId/cover", sendClip(".cover.jpg"));
+
 app.get("/api/projects/:id/clips/:clipId/video", sendClip(".mp4"));
 app.get("/api/projects/:id/clips/:clipId/thumb", sendClip(".jpg"));
 app.get("/api/projects/:id/clips/:clipId/download", sendClip(".mp4", { download: true }));
@@ -1498,10 +1604,169 @@ app.post("/api/publish", wrap(async (req, res) => {
   const p = await findProject(req, projectId);
   const clip = (p.clips || []).find((c) => c.id === clipId);
   if (!clip) throw new HttpError(404, "Clip not found.");
+  if (!publisher.clipFile(p.id, clip.id)) throw new HttpError(410, "This clip's video was deleted (RinDrow keeps videos for 6 days). Make it again to post it.");
   if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
-  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate });
+  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p) });
   idem.remember(scope, key, fp, created);
   res.status(201).json(created);
+}));
+
+// ---------------------------------------------------------------- autopilot
+// Watches a YouTube channel or playlist and turns every new upload into posts.
+const autopilots = new Autopilots();
+const AUTOPILOT_KEYS = ["aspect", "captionStyle", "model", "brandKitId", "hookTitle", "progressBar", "coldOpen", "pace",
+  "smartCuts", "loopEnd", "creator", "cleanMetadata", "partLen", "partLabel", "watermarkMode", "watermark", "sfx", "denoise", "grade", "language"];
+
+async function autopilotUser(id) {
+  if (!dbEnabled()) return null;
+  return qOne(`SELECT * FROM users WHERE id = ? AND status = 'active'`, [id]);
+}
+
+async function startAutopilotProject(user, ap, run) {
+  const active = store.list().filter((p) => p.ownerId === user.id && ["queued", "running"].includes(p.status)).length;
+  if (active >= MAX_ACTIVE_PER_USER) return { wait: true };
+  const body = { ...ap.settings, mode: ap.mode, n: Math.max(4, ap.post.perVideo * 2) };
+  const options = parseOptions(body, user.plan);
+  if (options.mode === "recap") throw new AutopilotError(400, "Autopilot makes clips and parts, not recaps.");
+  await requireLlmForCaptions(options, { user });
+  if (body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, user.id, body.brandKitId);
+  enforcePlanWatermark(options, user);
+  enforcePlanOverlays(options, user);
+  const est = creditBreakdown({ durationSec: 0, options });
+  if (Number(user.credits) < est.total) throw new AutopilotError(402, "Not enough credits for the next video.");
+  const href = await validatePublicUrl(run.url);
+  const id = nanoid(12);
+  fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
+  const project = store.create({ id, ownerId: user.id, source: { kind: "url", name: href, input: href, title: run.title || undefined },
+    options: { ...options, autopilotId: ap.id }, idempotencyKey: null });
+  try {
+    jobs.enqueue(id);
+  } catch (e) {
+    store.update(id, { status: "error", error: e.message }, { immediate: true });
+    return { wait: true };
+  }
+  persistProject(project);
+  return { id };
+}
+
+async function scheduleAutopilotPosts(user, ap, p, posts) {
+  let n = 0;
+  for (const post of posts) {
+    const clip = (p.clips || []).find((c) => c.id === post.clipId);
+    if (!clip) continue;
+    const targets = ap.post.accountIds.filter((id) => accounts.getOwned(id, user.id)).map((accountId) => ({
+      accountId, scheduleAt: post.scheduleAt, autopilot: ap.id,
+      ...(post.title ? { title: post.title, description: post.description, hashtags: post.hashtags } : (ap.post.hashtags?.length ? { hashtags: [...(clip.hashtags || []), ...ap.post.hashtags].slice(0, 12) } : {})),
+      privacy: accounts.getOwned(accountId, user.id)?.platform === "youtube" ? ap.post.privacy : undefined,
+      tiktokMode: "draft",
+    }));
+    if (!targets.length) throw new AutopilotError(400, "The channels this autopilot posts to aren't connected any more.");
+    try {
+      n += publisher.create({ ownerId: user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p) }).length;
+    } catch (e) {
+      if (e.code !== "similar") throw e; // a near-duplicate is skipped, the rest still go out
+    }
+  }
+  return n;
+}
+
+const autopilotDeps = {
+  loadUser: autopilotUser,
+  startProject: startAutopilotProject,
+  getProject: (id) => (id ? store.get(id) || null : null),
+  schedule: scheduleAutopilotPosts,
+};
+
+function autopilotGuard(req) {
+  if (process.env.DESKTOP_MODE === "1") throw new HttpError(404, "Autopilot runs on RinDrow online.");
+  if (!dbEnabled()) throw new HttpError(503, "Autopilot needs the database.");
+}
+const apWrap = (fn) => wrap(async (req, res) => {
+  autopilotGuard(req);
+  try { await fn(req, res); } catch (e) {
+    if (e instanceof AutopilotError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+});
+
+app.get("/api/autopilots", requireUser, apWrap(async (req, res) => {
+  res.json(autopilots.mine(req.user.id).map(autopilotView));
+}));
+app.post("/api/autopilots", requireUser, apWrap(async (req, res) => {
+  const b = req.body || {};
+  const settings = Object.fromEntries(AUTOPILOT_KEYS.filter((k) => b.settings?.[k] !== undefined).map((k) => [k, b.settings[k]]));
+  const ap = await autopilots.create(req.user, { ...b, settings }, { accountOk: (id) => !!accounts.getOwned(id, req.user.id) });
+  setImmediate(() => autopilots.tick(autopilotDeps).catch(() => {}));
+  res.status(201).json(autopilotView(ap));
+}));
+app.patch("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
+  res.json(autopilotView(autopilots.update(req.user, req.params.id, req.body || {})));
+}));
+app.post("/api/autopilots/:id/check", requireUser, apWrap(async (req, res) => {
+  const ap = autopilots.get(req.params.id, req.user.id);
+  if (!ap) throw new HttpError(404, "Autopilot not found.");
+  if (Date.now() - (ap.lastManualCheck || 0) < 60_000) throw new HttpError(429, "Checked a moment ago. Try again in a minute.");
+  ap.lastManualCheck = Date.now();
+  ap.lastCheckAt = 0;
+  await autopilots.tick(autopilotDeps);
+  res.json(autopilotView(autopilots.get(req.params.id, req.user.id)));
+}));
+app.delete("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
+  autopilots.remove(req.user, req.params.id);
+  res.json({ ok: true });
+}));
+
+// Same source video, whichever project it came through (links only; uploads match by words).
+const sourceKeyOf = (p) => (p.source?.kind === "url" ? String(p.source.input || p.source.name || "").replace(/[?&](t|si|feature)=[^&]*/g, "") : null);
+
+// --- Series calendar: schedule every part of a project, one per day (or chosen cadence).
+function seriesPlanFor(p, b) {
+  const clips = (p.clips || []).filter((c) => c.status !== "failed");
+  try {
+    return planSeries({
+      clips, start: Number(new Date(b.start)), everyHours: Number(b.everyHours) || 24,
+      baseTitle: b.baseTitle ?? p.source?.title ?? "", description: b.description || "",
+      hashtags: Array.isArray(b.hashtags) ? b.hashtags : [], timeZone: typeof b.timeZone === "string" ? b.timeZone.slice(0, 64) : undefined,
+    });
+  } catch (e) {
+    throw new HttpError(400, e.message);
+  }
+}
+
+app.post("/api/publish/series/preview", wrap(async (req, res) => {
+  const p = await findProject(req, req.body?.projectId);
+  res.json(seriesPlanFor(p, req.body || {}));
+}));
+
+app.post("/api/publish/series", wrap(async (req, res) => {
+  const b = req.body || {};
+  const p = await findProject(req, b.projectId);
+  const ids = Array.isArray(b.accountIds) ? [...new Set(b.accountIds.map(String))] : [];
+  if (!ids.length || ids.length > 5) throw new HttpError(400, "Pick 1-5 channels.");
+  const plan = seriesPlanFor(p, b);
+  if (plan.some((step) => !publisher.clipFile(p.id, step.clipId))) throw new HttpError(410, "Some parts' videos were deleted (RinDrow keeps videos for 6 days). Make them again to schedule the series.");
+  const seriesId = `ser_${crypto.randomBytes(6).toString("hex")}`;
+  const created = [];
+  try {
+    for (const step of plan) {
+      const clip = p.clips.find((c) => c.id === step.clipId);
+      const targets = ids.map((accountId) => ({
+        accountId, title: step.title, description: step.description, hashtags: step.hashtags,
+        scheduleAt: step.scheduleAt, privacy: b.privacy?.[accounts.getOwned(accountId, req.user.id)?.platform] || undefined,
+        tiktokMode: b.tiktokMode === "direct" ? "direct" : "draft",
+        series: { id: seriesId, part: step.part, total: step.total },
+      }));
+      created.push(...publisher.create({ ownerId: req.user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p), allowDuplicate: !!b.allowDuplicate }));
+    }
+  } catch (e) {
+    publisher.cancelSeries(seriesId, req.user.id); // all or nothing
+    throw new HttpError(400, e.message);
+  }
+  res.status(201).json({ seriesId, jobs: created });
+}));
+
+app.post("/api/publish/series/:seriesId/cancel", wrap(async (req, res) => {
+  res.json(publisher.cancelSeries(String(req.params.seriesId), req.user.id));
 }));
 
 app.get("/api/publish/preview", wrap(async (req, res) => {
@@ -1921,9 +2186,12 @@ if (dbEnabled()) {
   setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
   setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
   setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
+  if (process.env.DESKTOP_MODE !== "1") setInterval(() => autopilots.tick(autopilotDeps).catch((e) => console.warn("[autopilot]", e.message)), 60_000).unref();
 }
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
+setTimeout(runPurge, 2 * 60_000).unref();
+setInterval(runPurge, 60 * 60_000).unref();
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
   console.log(`RinDrow API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);

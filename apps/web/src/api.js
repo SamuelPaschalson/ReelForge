@@ -105,6 +105,25 @@ export const api = {
   cancelPublish: (jobId) => call(`/api/publish/${jobId}/cancel`, { method: "POST" }),
   retryPublish: (jobId) => call(`/api/publish/${jobId}/retry`, { method: "POST" }),
   setClaim: (jobId, body) => call(`/api/publish/${jobId}/claim`, { method: "POST", body }),
+  seriesPreview: (body) => call("/api/publish/series/preview", { method: "POST", body }),
+  scheduleSeries: (body) => call("/api/publish/series", { method: "POST", body }),
+  cancelSeries: (id) => call(`/api/publish/series/${id}/cancel`, { method: "POST" }),
+  setCoverFrame: (projectId, clipId, t) => call(`/api/projects/${projectId}/clips/${clipId}/cover`, { method: "POST", body: { t } }),
+  removeCover: (projectId, clipId) => call(`/api/projects/${projectId}/clips/${clipId}/cover`, { method: "DELETE" }),
+  uploadCover: async (projectId, clipId, file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    let res;
+    try { res = await fetch(`/api/projects/${projectId}/clips/${clipId}/cover`, { method: "POST", body: fd }); } catch { throw new ApiError("Can't reach the RinDrow server.", 0); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
+    return data;
+  },
+  autopilots: () => call("/api/autopilots"),
+  createAutopilot: (body) => call("/api/autopilots", { method: "POST", body }),
+  updateAutopilot: (id, body) => call(`/api/autopilots/${id}`, { method: "PATCH", body }),
+  checkAutopilot: (id) => call(`/api/autopilots/${id}/check`, { method: "POST" }),
+  deleteAutopilot: (id) => call(`/api/autopilots/${id}`, { method: "DELETE" }),
   fairUse: (id) => call(`/api/projects/${id}/fair-use`),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
   brandKits: () => call("/api/brand-kits"),

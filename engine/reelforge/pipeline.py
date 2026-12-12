@@ -188,7 +188,14 @@ def _progress_color(cfg: Config) -> str:
 
 def _effects_for(cand: ClipCandidate, cfg: Config, title: str | None = None) -> EffectsPlan:
     title = title if title is not None else cand.suggested_title
-    show = cfg.part_label if cand.part_index else cfg.hook_title
+    if cand.part_index:
+        # Parts: the "Part N of M" card if asked for, else the part's own hook (when the AI wrote one).
+        plain = bool(re.fullmatch(r"Part \d+ of \d+", (title or "").strip()))
+        if cfg.part_label:
+            title = f"Part {cand.part_index} of {cand.part_total}" if cand.part_total else title
+        show = cfg.part_label or (cfg.hook_title and not plain)
+    else:
+        show = cfg.hook_title
     return EffectsPlan(
         hook_title=(title if show else None),
         # a "none" progress colour in the brand kit means no bar
@@ -325,6 +332,10 @@ def run_pipeline(
         each = analysis.source.duration / max(1, n)
         log(f"[select] splitting into {n} part{'s' if n != 1 else ''} of about {int(each // 60)}:{int(each % 60):02d}")
         log(f"[select] {n} candidates -> {n} selected")
+        if n > 1:
+            from .stages.parthooks import write as write_part_hooks
+            if write_part_hooks(candidates, getattr(analysis.source, "title", None) or "", project_dir, cfg, log):
+                log("[select] each part opens on its own hook")
         return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
                        candidates, False, cfg, log, render, resume)
     log("[select] generating candidate windows")

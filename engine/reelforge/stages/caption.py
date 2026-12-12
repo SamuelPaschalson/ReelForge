@@ -266,7 +266,7 @@ def build_ass(
         title = escape(fx.hook_title.strip())[:90]
         lines.append(dialogue(
             0.0, end,
-            r"{\fad(120,260)\fscx85\fscy85\t(0,140,\fscx104\fscy104)\t(140,240,\fscx100\fscy100)}"
+            r"{\fad(0,260)\fscx92\fscy92\t(0,140,\fscx104\fscy104)\t(140,240,\fscx100\fscy100)}"
             + title,
             layer=2, style_name="Hook",
         ))

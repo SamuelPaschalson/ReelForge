@@ -104,6 +104,7 @@ function dayLabel(t) {
 function JobRow({ j }) {
   const [open, setOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
+  const [stopAll, setStopAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const act = async (fn) => {
@@ -116,7 +117,11 @@ function JobRow({ j }) {
       <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
         <PlatformBadge platform={j.platform} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium" title={j.title || j.clipTitle}>{j.title || j.clipTitle}</p>
+          <p className="truncate font-medium" title={j.title || j.clipTitle}>
+            {j.autopilot && <span className="mr-1.5 rounded-md bg-pine-100 px-1.5 py-0.5 text-[11px] font-bold text-pine">Autopilot</span>}
+            {j.series?.part && <span className="mr-1.5 rounded-md bg-clay-100 px-1.5 py-0.5 text-[11px] font-bold text-clay-600">Series {j.series.part}/{j.series.total}</span>}
+            {j.title || j.clipTitle}
+          </p>
           <p className="truncate text-xs text-ink-400">
             {j.accountName} · <a className="hover:text-clay" href={`#/p/${j.projectId}`}>{j.clipId}</a> · {new Date(j.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
             {j.scheduleAt && <> · <CalendarIcon width="11" height="11" className="inline" /> {new Date(j.scheduleAt).toLocaleString()}</>}
@@ -145,6 +150,16 @@ function JobRow({ j }) {
             <button disabled={busy} onClick={() => act(() => api.cancelPublish(j.id))} className="btn-ghost px-3 py-1.5 text-xs">
               <StopIcon width="13" height="13" /> Cancel
             </button>
+          )}
+          {j.series?.id && j.status === "scheduled" && (
+            stopAll ? (
+              <span className="flex items-center gap-1">
+                <button disabled={busy} onClick={() => act(() => api.cancelSeries(j.series.id)).then(() => setStopAll(false))} className="rounded-full bg-magenta-100 px-3 py-1.5 text-xs font-bold text-magenta">Stop all left</button>
+                <button onClick={() => setStopAll(false)} className="px-1 text-xs text-ink-400 hover:text-ink">Keep</button>
+              </span>
+            ) : (
+              <button onClick={() => setStopAll(true)} className="px-1 text-xs font-semibold text-ink-400 hover:text-clay-600" title="Cancel every part of this series that hasn't gone out">Stop series</button>
+            )
           )}
           <button onClick={() => setOpen((v) => !v)} className="w-9 text-xs font-medium text-ink-400 hover:text-ink">{open ? "Hide" : "Log"}</button>
         </div>

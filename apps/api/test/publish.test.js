@@ -165,3 +165,64 @@ test("claims: a user can record a claim on their own post, others can't", () => 
   publisher.setClaim(j.id, "u_alice", { status: "none" });
   assert.equal(publisher.list({ ownerId: "u_alice" }).find((x) => x.id === j.id).claim, null);
 });
+
+test("series: parts go out in order, spaced by the cadence, each pointing to the next", async () => {
+  const { planSeries } = await import("../src/publish/series.js");
+  const start = Date.now() + 3600_000;
+  const clips = [{ id: "c3", title: "Part 3 of 3" }, { id: "c1", title: "Part 1 of 3" }, { id: "c2", title: "Part 2 of 3" }];
+  const plan = planSeries({ clips, start, everyHours: 24, baseTitle: "The Heist\u0000 Explained", hashtags: ["recap", "#movies"], timeZone: "UTC" });
+  assert.deepEqual(plan.map((s) => s.clipId), ["c1", "c2", "c3"]);
+  assert.equal(plan[2].scheduleAt - plan[0].scheduleAt, 48 * 3600_000);
+  assert.equal(plan[0].title, "The Heist Explained | Part 1 of 3");
+  assert.match(plan[0].description, /Part 2 is out/);
+  assert.match(plan[2].description, /final part/);
+  assert.match(plan[1].description, /Part 1 is on the channel/);
+  assert.deepEqual(plan[0].hashtags, ["#recap", "#movies"]);
+  assert.throws(() => planSeries({ clips, start: Date.now() - 86400_000 }), /future/);
+  assert.throws(() => planSeries({ clips, start, everyHours: 5 }), /how often/);
+});
+
+test("series: far-off YouTube parts upload a few hours early, not all at once; a series cancels together", () => {
+  publisher.persist = async () => {};
+  publisher.tick = async () => {};
+  const at = Date.now() + 3 * 86400_000;
+  const clip = { id: "clip_s1", title: "Part 1 of 2", aspect: "9:16", duration: 40 };
+  const [j] = publisher.create({ ownerId: "u_alice", projectId: "abcdefghijkl", clip, allowDuplicate: true,
+    targets: [{ accountId: "yt_1", scheduleAt: at, series: { id: "ser_x", part: 1, total: 2 } }] });
+  assert.equal(j.status, "scheduled");
+  assert.equal(j.nextAttemptAt, at - 3 * 3600_000);
+  assert.deepEqual(j.series, { id: "ser_x", part: 1, total: 2 });
+  const [soon] = publisher.create({ ownerId: "u_alice", projectId: "abcdefghijkl", clip: { ...clip, id: "clip_s2" }, allowDuplicate: true,
+    targets: [{ accountId: "yt_1", scheduleAt: Date.now() + 3600_000, series: { id: "ser_x", part: 2, total: 2 } }] });
+  assert.equal(soon.status, "queued", "within 3 h: upload now, YouTube publishes at the time");
+  assert.equal(publisher.cancelSeries("ser_x", "u_mallory").length, 0);
+  assert.equal(publisher.cancelSeries("ser_x", "u_alice").length, 2);
+});
+
+test("series: a part with a hook is titled hook first, part number last", async () => {
+  const { planSeries } = await import("../src/publish/series.js");
+  const clips = [{ id: "clip_02", partIndex: 2, title: "He finally tells Arthur" }, { id: "clip_01", partIndex: 1, title: "Part 1 of 2" }];
+  const plan = planSeries({ clips, start: Date.now() + 3600_000, everyHours: 24, baseTitle: "Merlin" });
+  assert.equal(plan[0].title, "Merlin | Part 1 of 2");
+  assert.equal(plan[1].title, "He finally tells Arthur (Part 2/2)");
+});
+
+test("similar posts: the same moment or the same words on one channel asks first", async () => {
+  const { isSimilar, clipSignature } = await import("../src/publish/service.js");
+  publisher.persist = async () => {};
+  publisher.tick = async () => {};
+  const said = "nobody in this country can afford rice any more because inflation ate every naira we saved and the leaders keep telling us to be patient while prices double every month";
+  const a = { id: "clip_01", title: "Inflation", aspect: "9:16", duration: 40, start: 100, end: 140, transcript: said };
+  publisher.create({ ownerId: "u_alice", projectId: "proj_aaaaaaaa", clip: a, targets: [{ accountId: "yt_1" }], sourceKey: "https://youtu.be/x" });
+  // another project of the same podcast, the same moment
+  const b = { ...a, id: "clip_03", start: 105, end: 150, transcript: "something else entirely here" };
+  assert.throws(() => publisher.create({ ownerId: "u_alice", projectId: "proj_bbbbbbbb", clip: b, targets: [{ accountId: "yt_1" }], sourceKey: "https://youtu.be/x" }),
+    (e) => e.code === "similar" && /very similar post/.test(e.message));
+  // same words from an upload (no source link)
+  const c = { ...a, id: "clip_05", start: 0, end: 40, transcript: `${said} okay` };
+  assert.throws(() => publisher.create({ ownerId: "u_alice", projectId: "proj_cccccccc", clip: c, targets: [{ accountId: "yt_1" }] }), (e) => e.code === "similar");
+  // posting anyway works
+  assert.equal(publisher.create({ ownerId: "u_alice", projectId: "proj_cccccccc", clip: c, targets: [{ accountId: "yt_1" }], allowDuplicate: true }).length, 1);
+  // different talk from the same video is fine
+  assert.equal(isSimilar(clipSignature(a, "s"), clipSignature({ ...a, start: 300, end: 340, transcript: "a completely different story about football and the weekend match that everyone watched together at home" }, "s")), false);
+});
