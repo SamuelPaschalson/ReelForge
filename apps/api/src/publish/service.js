@@ -174,6 +174,8 @@ export async function finishOAuth(providerId, { code, state, error }) {
 }
 
 // --- jobs ------------------------------------------------------------------
+const YT_EARLY_MS = 3 * 3600_000; // YouTube uploads start up to 3 h before their publish time
+
 class PublishService extends EventEmitter {
   constructor() {
     super();
@@ -294,12 +296,18 @@ class PublishService extends EventEmitter {
         tiktokMode: account.platform === "tiktok" ? (t.tiktokMode === "direct" ? "direct" : "draft") : undefined,
         aspect: clip.aspect,
         duration: clip.duration,
-        // YouTube schedules natively (publishAt), so upload right away.
+        // YouTube schedules natively (publishAt): upload ahead of time, but no more than a few hours
+        // early, so a long series doesn't spend the day's upload quota all at once.
         scheduleAt,
-        status: scheduleAt && scheduleAt > now && account.platform !== "youtube" ? "scheduled" : "queued",
+        series: t.series && typeof t.series === "object"
+          ? { id: String(t.series.id).slice(0, 40), part: Number(t.series.part) || null, total: Number(t.series.total) || null }
+          : null,
+        status: scheduleAt && scheduleAt > now && (account.platform !== "youtube" || scheduleAt > now + YT_EARLY_MS) ? "scheduled" : "queued",
         attempts: 0,
         polls: 0,
-        nextAttemptAt: account.platform === "youtube" ? now : (scheduleAt || now),
+        nextAttemptAt: account.platform === "youtube"
+          ? (scheduleAt && scheduleAt > now + YT_EARLY_MS ? scheduleAt - YT_EARLY_MS : now)
+          : (scheduleAt || now),
         remote: {},
         result: null,
         error: null,
@@ -316,6 +324,19 @@ class PublishService extends EventEmitter {
     }
     setImmediate(() => this.tick().catch(() => {}));
     return created;
+  }
+
+  // Every post of a series that hasn't gone out yet.
+  cancelSeries(seriesId, ownerId) {
+    const out = [];
+    for (const j of this.jobs) {
+      if (j.ownerId !== ownerId || j.series?.id !== seriesId) continue;
+      if (!["scheduled", "queued", "retrying"].includes(j.status)) continue;
+      log(j, "Canceled with the rest of the series");
+      this.update(j, { status: "canceled" });
+      out.push(this.view(j));
+    }
+    return out;
   }
 
   cancel(id, ownerId) {

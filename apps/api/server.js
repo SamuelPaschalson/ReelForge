@@ -28,6 +28,7 @@ import { openStream, throttle } from "./src/sse.js";
 import { accounts } from "./src/publish/accounts.js";
 import { publisher, providersView, startOAuth, finishOAuth, providerFor, composeText, redirectUri } from "./src/publish/service.js";
 import { PublishError } from "./src/publish/http.js";
+import { planSeries } from "./src/publish/series.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
 import { ReferralError, myInvite, createPartner, initReferralTables, listPartners, partnerEvents, referralsCsv, trackSignup, trackVisit, trackWaitlist, updatePartner, KINDS as PARTNER_KINDS } from "./src/referrals.js";
@@ -1502,6 +1503,55 @@ app.post("/api/publish", wrap(async (req, res) => {
   const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate });
   idem.remember(scope, key, fp, created);
   res.status(201).json(created);
+}));
+
+// --- Series calendar: schedule every part of a project, one per day (or chosen cadence).
+function seriesPlanFor(p, b) {
+  const clips = (p.clips || []).filter((c) => c.status !== "failed");
+  try {
+    return planSeries({
+      clips, start: Number(new Date(b.start)), everyHours: Number(b.everyHours) || 24,
+      baseTitle: b.baseTitle ?? p.source?.title ?? "", description: b.description || "",
+      hashtags: Array.isArray(b.hashtags) ? b.hashtags : [], timeZone: typeof b.timeZone === "string" ? b.timeZone.slice(0, 64) : undefined,
+    });
+  } catch (e) {
+    throw new HttpError(400, e.message);
+  }
+}
+
+app.post("/api/publish/series/preview", wrap(async (req, res) => {
+  const p = await findProject(req, req.body?.projectId);
+  res.json(seriesPlanFor(p, req.body || {}));
+}));
+
+app.post("/api/publish/series", wrap(async (req, res) => {
+  const b = req.body || {};
+  const p = await findProject(req, b.projectId);
+  const ids = Array.isArray(b.accountIds) ? [...new Set(b.accountIds.map(String))] : [];
+  if (!ids.length || ids.length > 5) throw new HttpError(400, "Pick 1-5 channels.");
+  const plan = seriesPlanFor(p, b);
+  const seriesId = `ser_${crypto.randomBytes(6).toString("hex")}`;
+  const created = [];
+  try {
+    for (const step of plan) {
+      const clip = p.clips.find((c) => c.id === step.clipId);
+      const targets = ids.map((accountId) => ({
+        accountId, title: step.title, description: step.description, hashtags: step.hashtags,
+        scheduleAt: step.scheduleAt, privacy: b.privacy?.[accounts.getOwned(accountId, req.user.id)?.platform] || undefined,
+        tiktokMode: b.tiktokMode === "direct" ? "direct" : "draft",
+        series: { id: seriesId, part: step.part, total: step.total },
+      }));
+      created.push(...publisher.create({ ownerId: req.user.id, projectId: p.id, clip, targets }));
+    }
+  } catch (e) {
+    publisher.cancelSeries(seriesId, req.user.id); // all or nothing
+    throw new HttpError(400, e.message);
+  }
+  res.status(201).json({ seriesId, jobs: created });
+}));
+
+app.post("/api/publish/series/:seriesId/cancel", wrap(async (req, res) => {
+  res.json(publisher.cancelSeries(String(req.params.seriesId), req.user.id));
 }));
 
 app.get("/api/publish/preview", wrap(async (req, res) => {
