@@ -329,7 +329,7 @@ function partsOptions(b, boolOf) {
   const len = Math.round(Math.min(10800, Math.max(15, Number(b.partLen) || 300)));
   const rawMax = Number(b.partMax);
   const max = Number.isFinite(rawMax) && rawMax >= len ? Math.round(Math.min(10800, rawMax)) : null;
-  return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, true) };
+  return { mode: "parts", partLen: len, partMax: max, partLabel: boolOf(b.partLabel, false) };
 }
 
 async function requireLlmForCaptions(options, req) {
@@ -1500,10 +1500,13 @@ app.post("/api/publish", wrap(async (req, res) => {
   const clip = (p.clips || []).find((c) => c.id === clipId);
   if (!clip) throw new HttpError(404, "Clip not found.");
   if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
-  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate });
+  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p) });
   idem.remember(scope, key, fp, created);
   res.status(201).json(created);
 }));
+
+// Same source video, whichever project it came through (links only; uploads match by words).
+const sourceKeyOf = (p) => (p.source?.kind === "url" ? String(p.source.input || p.source.name || "").replace(/[?&](t|si|feature)=[^&]*/g, "") : null);
 
 // --- Series calendar: schedule every part of a project, one per day (or chosen cadence).
 function seriesPlanFor(p, b) {
@@ -1541,7 +1544,7 @@ app.post("/api/publish/series", wrap(async (req, res) => {
         tiktokMode: b.tiktokMode === "direct" ? "direct" : "draft",
         series: { id: seriesId, part: step.part, total: step.total },
       }));
-      created.push(...publisher.create({ ownerId: req.user.id, projectId: p.id, clip, targets }));
+      created.push(...publisher.create({ ownerId: req.user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p), allowDuplicate: !!b.allowDuplicate }));
     }
   } catch (e) {
     publisher.cancelSeries(seriesId, req.user.id); // all or nothing

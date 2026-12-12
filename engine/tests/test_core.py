@@ -726,3 +726,46 @@ def test_word_edits_survive_small_timing_shifts():
     out = apply_word_edits([Word(start=1.03, end=1.3, text="tomatic")], {"1000": "automatic"})
     assert out[0].text == "automatic"
     assert apply_word_edits([Word(start=1.2, end=1.3, text="keep")], {"1000": "x"})[0].text == "keep"
+
+
+def test_parts_cut_at_a_sentence_end_over_a_longer_mid_sentence_pause():
+    from reelforge.stages.select import best_cut
+
+    # a long breath mid-sentence at 100 s, a sentence end with a short pause at 104 s
+    words = [Word(start=96.0, end=96.4, text="sing"), Word(start=96.5, end=97.0, text="a"),
+             Word(start=97.0, end=97.4, text="haunting,"), Word(start=98.6, end=99.0, text="song"),
+             Word(start=99.1, end=103.8, text="tonight."), Word(start=104.1, end=104.5, text="Then")]
+    assert 103.8 <= best_cut(100.0, 8.0, words, []) <= 104.1
+    # a scene change alone never cuts through speech
+    assert best_cut(100.0, 8.0, words, [98.0]) != 98.0
+
+
+def test_clips_never_open_mid_sentence():
+    from reelforge.schemas import Sentence
+    from reelforge.stages.select import clean_starts, generate_candidates
+
+    sents = [Sentence(start=0, end=4, text="He waited for the king."),
+             Sentence(start=4.2, end=8, text="Merlin spoke with a kind"),
+             Sentence(start=8.1, end=12, text="of hesitation, the guard said."),
+             Sentence(start=12.2, end=20, text="Nobody moved."),
+             Sentence(start=20.2, end=40, text="And the hall fell silent for a long time."),
+             Sentence(start=40.2, end=60, text="Magic was banned.")]
+    starts = clean_starts(sents)
+    assert starts[2] is False and starts[4] is False   # "of hesitation", "And ..."
+    assert starts[1] and starts[3] and starts[5]
+    cands = generate_candidates(sents, [], [], Config(min_clip_s=10, max_clip_s=60))
+    opening = {c.transcript.split(".")[0] for c in cands}
+    assert not any(o.startswith(("of hesitation", "And the hall")) for o in opening)
+
+
+def test_parts_open_on_their_hook_unless_the_part_card_is_on():
+    from reelforge.pipeline import _effects_for
+    from reelforge.stages.parthooks import clean_hook
+
+    assert clean_hook('"Part 3: He finally tells Arthur the truth."') == "He finally tells Arthur the truth"
+    hooked = ClipCandidate(id="clip_02", start=0, end=90, duration=90, part_index=2, part_total=7,
+                           suggested_title="He finally tells Arthur")
+    plain = hooked.model_copy(update={"suggested_title": "Part 2 of 7"})
+    assert _effects_for(hooked, Config()).hook_title == "He finally tells Arthur"
+    assert _effects_for(plain, Config()).hook_title is None           # no AI hook: nothing, not "Part 2 of 7"
+    assert _effects_for(hooked, Config(part_label=True)).hook_title == "Part 2 of 7"

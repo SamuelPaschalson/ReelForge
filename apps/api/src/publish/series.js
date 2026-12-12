@@ -5,9 +5,14 @@ export const CADENCES = { 12: "Twice a day", 24: "Every day", 48: "Every 2 days"
 export const MAX_PARTS = 60;
 
 const clean = (s, n) => String(s || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+const hookOf = (c) => {
+  const t = clean(c.title, 100);
+  return t && !/^part\s+\d+(\s+of\s+\d+)?$/i.test(t) ? t : "";
+};
 const partNo = (c, i) => {
+  if (Number(c.partIndex) > 0) return Number(c.partIndex);
   const m = /part\s+(\d+)/i.exec(c.title || "");
-  return m ? Number(m[1]) : i + 1;
+  return m ? Number(m[1]) : Number(/clip_(\d+)/.exec(c.id || "")?.[1]) || i + 1;
 };
 
 function when(t, tz) {
@@ -48,7 +53,9 @@ export function planSeries({ clips, start, everyHours = 24, baseTitle = "", desc
       part,
       total,
       scheduleAt,
-      title: (base ? `${base} | ${label}` : label).slice(0, 100),
+      // Hook first: the feed shows the title to people who never saw Part 1. The part
+      // number goes last; the series title only when the part has no hook of its own.
+      title: (hookOf(c) ? `${hookOf(c).slice(0, 80)} (Part ${part}/${total})` : base ? `${base} | ${label}` : label).slice(0, 100),
       description: [extra, `${label}. ${next}`, prev].filter(Boolean).join("\n\n").slice(0, 2000),
       hashtags: tags,
     };

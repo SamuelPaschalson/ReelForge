@@ -273,6 +273,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
   const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [similar, setSimilar] = useState(false);
   const keyRef = useRef(null);
   const postsRef = useRef(null);
   const hideKey = `rf_posts_hidden_${projectId}_${clip.id}`;
@@ -298,9 +299,10 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
   const blocked = chosen.map((a) => [a, platformRule(a.platform, clip)]).filter(([, r]) => r);
   const sendable = chosen.filter((a) => !platformRule(a.platform, clip));
 
-  async function submit() {
+  async function submit(anyway = false) {
     setBusy(true);
     setError(null);
+    setSimilar(false);
     keyRef.current ||= newIdempotencyKey(); // a retried click can't double-post
     const tags = hashtags.split(/[\s,]+/).filter(Boolean).map((h) => (h.startsWith("#") ? h : `#${h}`));
     const keywords = ytTags.split(/[,\n]+/).map((s) => s.replace(/^#/, "").trim()).filter(Boolean).slice(0, 20);
@@ -315,6 +317,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
           tiktokMode: a.platform === "tiktok" ? tiktokMode : undefined,
           scheduleAt: when ? new Date(when).toISOString() : undefined,
         })),
+        ...(anyway ? { allowDuplicate: true } : {}),
       }, keyRef.current);
       keyRef.current = null;
       setSelected({});
@@ -337,6 +340,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
       requestAnimationFrame(() => postsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (e) {
       setError(e.message);
+      if (e.code === "similar") { setSimilar(true); keyRef.current = null; }
     } finally {
       setBusy(false);
     }
@@ -493,8 +497,17 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
         <label className="label flex items-center gap-1"><CalendarIcon width="12" height="12" /> Schedule (optional)</label>
         <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)} />
       </div>
-      {error && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
-      <button onClick={submit} disabled={!sendable.length || busy} className="btn-primary w-full">
+      {error && !similar && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
+      {error && similar && (
+        <div className="rounded-xl bg-honey/15 px-3.5 py-3 text-ink-700">
+          <p>{error}</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => submit(true)} className="btn-ghost px-3 py-1.5 text-xs">Post anyway</button>
+            <button type="button" onClick={() => { setError(null); setSimilar(false); }} className="px-2 text-xs font-semibold text-ink-500 hover:text-ink">Pick another clip</button>
+          </div>
+        </div>
+      )}
+      <button onClick={() => submit()} disabled={!sendable.length || busy} className="btn-primary w-full">
         {busy ? <Spinner width="16" height="16" /> : <ShareIcon width="16" height="16" />}
         {!chosen.length ? "Select a channel above" : !sendable.length ? "This clip can't go to the selected channel" : `${when ? "Schedule" : "Publish"} to ${sendable.length === 1 ? sendable[0].name : `${sendable.length} channels`}`}
       </button>

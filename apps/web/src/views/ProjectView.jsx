@@ -512,13 +512,13 @@ function SeriesPanel({ project, onDone }) {
   }, [body]);
 
   const chosen = (accts || []).filter((a) => picked[a.id]);
-  const schedule = async () => {
+  const schedule = async (anyway = false) => {
     setState({ busy: true, error: null, done: null });
     try {
-      const r = await api.scheduleSeries({ ...body, accountIds: chosen.map((a) => a.id), privacy: { youtube: ytPrivacy }, tiktokMode: "draft" });
+      const r = await api.scheduleSeries({ ...body, accountIds: chosen.map((a) => a.id), privacy: { youtube: ytPrivacy }, tiktokMode: "draft", ...(anyway ? { allowDuplicate: true } : {}) });
       setState({ busy: false, error: null, done: r });
     } catch (e) {
-      setState({ busy: false, error: e.message, done: null });
+      setState({ busy: false, error: e.message, done: null, similar: e.code === "similar" });
     }
   };
 
@@ -598,8 +598,9 @@ function SeriesPanel({ project, onDone }) {
               {!plan && !state.error && <li className="grid place-items-center py-6 text-clay"><Spinner width="18" height="18" /></li>}
             </ol>
             {state.error && <p className="mt-2 text-sm text-clay-600">{state.error}</p>}
+            {state.similar && <button onClick={() => schedule(true)} disabled={state.busy} className="mt-2 text-xs font-semibold text-clay-600 hover:underline">Schedule anyway</button>}
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button disabled={state.busy || !plan || !chosen.length} onClick={schedule} className="btn-primary px-5 py-2.5 text-sm disabled:opacity-60">
+              <button disabled={state.busy || !plan || !chosen.length} onClick={() => schedule()} className="btn-primary px-5 py-2.5 text-sm disabled:opacity-60">
                 {state.busy ? <Spinner width="15" height="15" /> : <CalendarIcon width="15" height="15" />} Schedule {plan?.length || ""} parts
               </button>
               <button onClick={onDone} className="btn-ghost px-4 py-2.5 text-sm">Cancel</button>
@@ -624,7 +625,7 @@ function ShortsPanel({ project, onDone }) {
     try {
       const r = await createProject({
         idempotencyKey: newIdempotencyKey(),
-        options: { fromClip: `${project.id}/${clip.id}`, mode: "parts", partLen: len, partLabel: true, aspect: "9:16",
+        options: { fromClip: `${project.id}/${clip.id}`, mode: "parts", partLen: len, partLabel: false, aspect: "9:16",
           captionStyle, reframe: "auto", model: "base", durationSec: Math.round(total) },
       });
       onDone();
@@ -639,7 +640,7 @@ function ShortsPanel({ project, onDone }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <FilmIcon width="18" height="18" className="text-clay" />
         <h3 className="font-bold">Make Shorts from this recap</h3>
-        <span className="text-xs text-ink-400">Vertical parts with captions and "Part 1 of {n || "N"}", ready for TikTok, Reels and Shorts.</span>
+        <span className="text-xs text-ink-400">Vertical parts with captions, each opening on its own hook, ready for TikTok, Reels and Shorts. Schedule them as a series afterwards.</span>
       </div>
       <div className="mt-5 grid gap-5 md:grid-cols-2">
         <div><p className="label">Length of each part</p><div className="flex flex-wrap gap-2">
