@@ -30,6 +30,8 @@ import { publisher, providersView, startOAuth, finishOAuth, providerFor, compose
 import { PublishError } from "./src/publish/http.js";
 import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
+import { refreshStats, postView } from "./src/results.js";
+import { analyse as analyseResults, settingsFrom } from "./src/insights.js";
 import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
@@ -1606,7 +1608,7 @@ app.post("/api/publish", wrap(async (req, res) => {
   if (!clip) throw new HttpError(404, "Clip not found.");
   if (!publisher.clipFile(p.id, clip.id)) throw new HttpError(410, "This clip's video was deleted (RinDrow keeps videos for 6 days). Make it again to post it.");
   if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
-  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p) });
+  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p), features: jobFeatures(p, clip) });
   idem.remember(scope, key, fp, created);
   res.status(201).json(created);
 }));
@@ -1662,7 +1664,7 @@ async function scheduleAutopilotPosts(user, ap, p, posts) {
     }));
     if (!targets.length) throw new AutopilotError(400, "The channels this autopilot posts to aren't connected any more.");
     try {
-      n += publisher.create({ ownerId: user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p) }).length;
+      n += publisher.create({ ownerId: user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p), features: jobFeatures(p, clip) }).length;
     } catch (e) {
       if (e.code !== "similar") throw e; // a near-duplicate is skipped, the rest still go out
     }
@@ -1716,6 +1718,41 @@ app.delete("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------------------------------------------------------------- results
+// How the clip was made, saved on each post so Results can compare what works.
+function jobFeatures(p, clip) {
+  const o = p?.options || {};
+  return {
+    mode: ["parts", "recap"].includes(o.mode) ? o.mode : "clips",
+    captionStyle: o.captionStyle || null, captions: o.burnCaptions !== false,
+    coldOpen: !!o.coldOpen, pace: !!o.pace, hookTitle: o.hookTitle !== false, loopEnd: !!o.loopEnd,
+    duration: clip?.duration ?? null, aspect: clip?.aspect || o.aspect || null,
+  };
+}
+
+const resultsRefreshAt = new Map();
+app.get("/api/results", requireUser, wrap(async (req, res) => {
+  const tz = Math.max(-840, Math.min(840, parseInt(req.query.tz, 10) || 0));
+  const mine = publisher.jobs.filter((j) => j.ownerId === req.user.id && ["published", "scheduled_remote", "inbox"].includes(j.status));
+  const posts = mine.map((j) => {
+    const v = postView(j);
+    if (!v.features) v.features = jobFeatures(store.get(j.projectId), { duration: j.duration, aspect: j.aspect });
+    return v;
+  }).sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
+  const youtube = accounts.list(req.user.id).filter((a) => a.platform === "youtube");
+  const watchTime = youtube.some((a) => String(accounts.tokens(accounts.get(a.id))?.scope || "").includes("yt-analytics"));
+  const report = analyseResults(posts, { tzOffsetMin: tz });
+  res.json({
+    posts: posts.slice(0, 200), ...report, settings: settingsFrom(report.recommend),
+    youtubeConnected: youtube.length > 0, watchTime, lastRefresh: Math.max(0, ...posts.map((p) => p.statsAt || 0)) || null,
+  });
+}));
+app.post("/api/results/refresh", requireUser, wrap(async (req, res) => {
+  if (Date.now() - (resultsRefreshAt.get(req.user.id) || 0) < 10 * 60_000) throw new HttpError(429, "Numbers were refreshed a few minutes ago. YouTube updates them every few hours.");
+  resultsRefreshAt.set(req.user.id, Date.now());
+  res.json(await refreshStats({ publisher, ownerId: req.user.id, force: true }));
+}));
+
 // Same source video, whichever project it came through (links only; uploads match by words).
 const sourceKeyOf = (p) => (p.source?.kind === "url" ? String(p.source.input || p.source.name || "").replace(/[?&](t|si|feature)=[^&]*/g, "") : null);
 
@@ -1756,7 +1793,7 @@ app.post("/api/publish/series", wrap(async (req, res) => {
         tiktokMode: b.tiktokMode === "direct" ? "direct" : "draft",
         series: { id: seriesId, part: step.part, total: step.total },
       }));
-      created.push(...publisher.create({ ownerId: req.user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p), allowDuplicate: !!b.allowDuplicate }));
+      created.push(...publisher.create({ ownerId: req.user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p), allowDuplicate: !!b.allowDuplicate, features: jobFeatures(p, clip) }));
     }
   } catch (e) {
     publisher.cancelSeries(seriesId, req.user.id); // all or nothing
@@ -2186,6 +2223,7 @@ if (dbEnabled()) {
   setInterval(purgeExpiredSessions, 6 * 60 * 60 * 1000).unref();
   setInterval(purgeGuestProjects, 60 * 60 * 1000).unref();
   setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
+  if (process.env.DESKTOP_MODE !== "1") setInterval(() => refreshStats({ publisher }).catch((e) => console.warn("[results]", e.message)), 2 * 60 * 60_000).unref();
   if (process.env.DESKTOP_MODE !== "1") setInterval(() => autopilots.tick(autopilotDeps).catch((e) => console.warn("[autopilot]", e.message)), 60_000).unref();
 }
 

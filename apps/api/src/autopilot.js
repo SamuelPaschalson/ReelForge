@@ -198,6 +198,12 @@ export class Autopilots {
     if (patch.maxPerDay !== undefined) ap.maxPerDay = Math.min(4, Math.max(1, parseInt(patch.maxPerDay, 10) || ap.maxPerDay));
     if (patch.everyHours !== undefined && CADENCES[Number(patch.everyHours)]) ap.post.everyHours = Number(patch.everyHours);
     if (patch.privacy && ["public", "unlisted", "private"].includes(patch.privacy)) ap.post.privacy = patch.privacy;
+    if (patch.anchor !== undefined && Number.isFinite(Number(new Date(patch.anchor)))) ap.post.anchor = Number(new Date(patch.anchor));
+    if (patch.settings && typeof patch.settings === "object") {
+      const STYLES = ["bold_center", "karaoke", "clean_lower", "boxed", "bold_yellow", "neon", "minimal", "impact"];
+      if (STYLES.includes(patch.settings.captionStyle)) ap.settings.captionStyle = patch.settings.captionStyle;
+      if (typeof patch.settings.coldOpen === "boolean") ap.settings.coldOpen = patch.settings.coldOpen;
+    }
     this.persist();
     return ap;
   }

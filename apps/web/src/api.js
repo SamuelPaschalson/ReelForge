@@ -119,6 +119,8 @@ export const api = {
     if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
     return data;
   },
+  results: (tz) => call(`/api/results?tz=${encodeURIComponent(tz)}`),
+  refreshResults: () => call("/api/results/refresh", { method: "POST" }),
   autopilots: () => call("/api/autopilots"),
   createAutopilot: (body) => call("/api/autopilots", { method: "POST", body }),
   updateAutopilot: (id, body) => call(`/api/autopilots/${id}`, { method: "PATCH", body }),

@@ -175,7 +175,9 @@ export default function Uploader({ onCreated, preset = null }) {
   const [url, setUrl] = useState("");
   const [quality, setQuality] = useState("1080");
   const [aspect, setAspect] = useState("9:16");
-  const [captionStyle, setCaptionStyle] = useState("bold_center");
+  // Settings that won on Results ("Use what works"), as the starting point.
+  const learned = useMemo(() => { try { return JSON.parse(localStorage.getItem("rf_defaults") || "{}"); } catch { return {}; } }, []);
+  const [captionStyle, setCaptionStyle] = useState(learned.captionStyle || "bold_center");
   const [model, setModel] = useState("base");
   const [n, setN] = useState(8);
   const [customN, setCustomN] = useState(false);
@@ -189,7 +191,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [aiCaptions, setAiCaptions] = useState(true);
   const [maxEdit, setMaxEdit] = useState(false);
   const [smartCuts, setSmartCuts] = useState(false);
-  const [coldOpen, setColdOpen] = useState(false);
+  const [coldOpen, setColdOpen] = useState(learned.coldOpen === true);
   const [pace, setPace] = useState(false);
   const [grade, setGrade] = useState("");
   const [layoutLock, setLayoutLock] = useState("auto");
@@ -216,8 +218,8 @@ export default function Uploader({ onCreated, preset = null }) {
   const [cleanMetadata, setCleanMetadata] = useState(true);
   const [creator, setCreator] = useState(() => localStorage.getItem("rf_creator") || "");
   const [duration, setDuration] = useState(null);
-  const [minLen, setMinLen] = useState(20);
-  const [maxLen, setMaxLen] = useState(45);
+  const [minLen, setMinLen] = useState(learned.minLen || 20);
+  const [maxLen, setMaxLen] = useState(learned.maxLen || 45);
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [sfx, setSfx] = useState("off");
   const [capPlace, setCapPlace] = useState({ y: null, animation: null });
