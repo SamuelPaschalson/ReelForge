@@ -175,6 +175,18 @@ export async function finishOAuth(providerId, { code, state, error }) {
 
 // --- jobs ------------------------------------------------------------------
 // What a clip shows and says, to spot near-duplicates across projects.
+// The cover the user picked for a clip: { kind: "frame"|"image", t, file } or null.
+export function readCover(projectId, clipId) {
+  try {
+    const dir = path.join(PROJECTS_DIR, projectId, "clips");
+    const info = JSON.parse(fs.readFileSync(path.join(dir, `${clipId}.cover.json`), "utf8"));
+    const file = path.join(dir, `${clipId}.cover.jpg`);
+    return { kind: info.kind === "image" ? "image" : "frame", t: Number.isFinite(info.t) ? info.t : null, file: fs.existsSync(file) ? file : null };
+  } catch {
+    return null;
+  }
+}
+
 export function clipSignature(clip, sourceKey) {
   const words = String(clip.transcript || "").toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean).slice(0, 160);
   return { src: sourceKey ? String(sourceKey).slice(0, 300) : null, start: Number(clip.start) || 0, end: Number(clip.end) || 0, words: words.join(" ") };
@@ -464,6 +476,7 @@ class PublishService extends EventEmitter {
       job: j,
       account,
       file,
+      cover: readCover(j.projectId, j.clipId),
       size: fs.statSync(file).size,
       duration: j.duration,
       text: composeText(j.platform, j, { title: j.clipTitle, aspect: j.aspect, duration: j.duration }),

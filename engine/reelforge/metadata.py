@@ -54,3 +54,28 @@ def finalize(path: Path, tags: dict, strip: bool = True) -> bool:
         return False
     tmp.replace(path)
     return True
+
+
+def make_cover(out: Path, video: Path | None = None, at: float = 0.0, image: Path | None = None) -> Path:
+    """A cover image for posting: one frame of the clip, or the user's own picture.
+    Always a JPG, at most 1920 px on its long side and under 2 MB (YouTube's limit)."""
+    out = Path(out)
+    src = Path(image) if image else Path(video) if video else None
+    if not src or not src.exists():
+        raise RuntimeError("Nothing to make the cover from.")
+    scale = "scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'"
+    tmp = out.with_name(f"{out.stem}.part.jpg")
+    for q in (3, 6, 10, 16):
+        cmd = [ffmpeg_bin(), "-y", "-v", "error"]
+        if not image:
+            cmd += ["-ss", f"{max(0.0, float(at)):.3f}"]
+        cmd += ["-i", str(src), "-frames:v", "1", "-vf", scale, "-q:v", str(q), "-map_metadata", "-1", str(tmp)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError("That picture couldn't be read. Use a PNG, JPG or WebP." if image else "Couldn't take a frame from the clip.")
+        if tmp.stat().st_size <= 2_000_000:
+            tmp.replace(out)
+            return out
+    tmp.unlink(missing_ok=True)
+    raise RuntimeError("That picture is too detailed to fit YouTube's 2 MB limit. Try a smaller one.")

@@ -125,7 +125,7 @@ export default {
             title: ctx.text.caption.slice(0, 2200),
             privacy_level: privacy,
             disable_duet: false, disable_comment: false, disable_stitch: false,
-            video_cover_timestamp_ms: 1000,
+            video_cover_timestamp_ms: ctx.cover?.t != null ? Math.max(0, Math.round(ctx.cover.t * 1000)) : 1000,
           },
           source_info,
         },

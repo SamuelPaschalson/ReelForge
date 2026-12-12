@@ -256,6 +256,74 @@ function RecapHeadsUp({ projectId, onClose }) {
   );
 }
 
+// Cover for the post: a frame of the clip or the user's own picture.
+function CoverPicker({ clip, projectId }) {
+  const [cover, setCover] = useState(clip.cover || null);
+  const [open, setOpen] = useState(false);
+  const [t, setT] = useState(clip.cover?.t ?? Math.min(1, (clip.duration || 2) / 2));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const vid = useRef(null);
+  const fileRef = useRef(null);
+  const dur = Math.max(0.5, Number(clip.duration) || 1);
+  useEffect(() => { if (vid.current && open) vid.current.currentTime = Math.min(t, dur - 0.05); }, [t, open, dur]);
+  const act = async (fn) => {
+    setBusy(true); setErr(null);
+    try { const r = await fn(); setCover(r && r.kind ? { kind: r.kind, t: r.t, url: r.coverUrl } : null); setOpen(false); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const label = cover ? (cover.kind === "image" ? "Your picture" : `Frame at ${Number(cover.t).toFixed(1)} s`) : "Chosen by the platform";
+  return (
+    <div className="rounded-2xl border border-line p-3">
+      <div className="flex items-center gap-3">
+        <div className="h-16 w-10 shrink-0 overflow-hidden rounded-lg bg-cream-100">
+          {(cover?.url || clip.thumbUrl) && <img src={withToken(cover?.url || clip.thumbUrl)} alt="" className="h-full w-full object-cover" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-ink">Cover</p>
+          <p className="text-xs text-ink-400">{label}</p>
+        </div>
+        <button type="button" onClick={() => setOpen((v) => !v)} className="btn-ghost px-3 py-1.5 text-xs">{open ? "Close" : cover ? "Change" : "Pick a cover"}</button>
+      </div>
+      {open && (
+        <div className="mt-3 grid animate-fade-up gap-3">
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-ink-500">Quick picks</p>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {[0.4, ...[0.2, 0.4, 0.6, 0.8].map((f) => +(dur * f).toFixed(2))].filter((x, i, all) => x < dur && all.indexOf(x) === i).map((x, i) => (
+                <button key={x} type="button" onClick={() => setT(x)} title={i === 0 ? "The opening, with your hook title on screen" : `${x.toFixed(1)} s`}
+                  className={`relative h-20 w-[46px] shrink-0 overflow-hidden rounded-md bg-black ring-2 transition ${Math.abs(t - x) < 0.03 ? "ring-clay" : "ring-transparent hover:ring-clay-300"}`}>
+                  <video src={`${withToken(clip.videoUrl)}#t=${x}`} muted playsInline preload="metadata" className="pointer-events-none h-full w-full object-cover" />
+                  {i === 0 && <span className="absolute inset-x-0 bottom-0 bg-clay/90 text-[9px] font-bold uppercase text-white">Hook</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <video ref={vid} src={withToken(clip.videoUrl)} muted playsInline preload="auto" className="h-40 w-[90px] shrink-0 rounded-lg bg-black object-cover" />
+            <div className="grid min-w-0 flex-1 content-start gap-2">
+              <label className="text-xs font-semibold text-ink-500" htmlFor={`cov-${clip.id}`}>Slide to the frame you want</label>
+              <input id={`cov-${clip.id}`} type="range" min={0} max={dur} step={0.05} value={t} onChange={(e) => setT(Number(e.target.value))} className="w-full accent-[#6c47ff]" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => act(() => api.setCoverFrame(projectId, clip.id, t))} className="btn-primary px-3 py-1.5 text-xs">{busy ? <Spinner width="12" height="12" /> : null} Use this frame</button>
+                <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="btn-ghost px-3 py-1.5 text-xs">Upload a picture</button>
+                {cover && <button type="button" disabled={busy} onClick={() => act(() => api.removeCover(projectId, clip.id))} className="px-2 text-xs font-semibold text-ink-400 hover:text-clay-600">Remove</button>}
+              </div>
+              <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) act(() => api.uploadCover(projectId, clip.id, f)); }} />
+            </div>
+          </div>
+          {err && <p className="text-xs text-clay-600">{err}</p>}
+          <p className="text-xs text-ink-400">
+            YouTube uses it as the thumbnail (custom thumbnails need a verified channel; in the Shorts feed YouTube may still show a frame).
+            TikTok and Instagram use the chosen frame; with an uploaded picture they pick their own. Pick a frame with a face and the hook on screen.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
@@ -497,6 +565,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
         <label className="label flex items-center gap-1"><CalendarIcon width="12" height="12" /> Schedule (optional)</label>
         <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)} />
       </div>
+      <CoverPicker key={clip.id} clip={clip} projectId={projectId} />
       {error && !similar && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
       {error && similar && (
         <div className="rounded-xl bg-honey/15 px-3.5 py-3 text-ink-700">

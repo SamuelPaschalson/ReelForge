@@ -108,6 +108,17 @@ export const api = {
   seriesPreview: (body) => call("/api/publish/series/preview", { method: "POST", body }),
   scheduleSeries: (body) => call("/api/publish/series", { method: "POST", body }),
   cancelSeries: (id) => call(`/api/publish/series/${id}/cancel`, { method: "POST" }),
+  setCoverFrame: (projectId, clipId, t) => call(`/api/projects/${projectId}/clips/${clipId}/cover`, { method: "POST", body: { t } }),
+  removeCover: (projectId, clipId) => call(`/api/projects/${projectId}/clips/${clipId}/cover`, { method: "DELETE" }),
+  uploadCover: async (projectId, clipId, file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    let res;
+    try { res = await fetch(`/api/projects/${projectId}/clips/${clipId}/cover`, { method: "POST", body: fd }); } catch { throw new ApiError("Can't reach the RinDrow server.", 0); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
+    return data;
+  },
   fairUse: (id) => call(`/api/projects/${id}/fair-use`),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
   brandKits: () => call("/api/brand-kits"),

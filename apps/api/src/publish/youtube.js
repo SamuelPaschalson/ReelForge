@@ -101,7 +101,7 @@ export default {
     const token = await ctx.accessToken();
     const auth = { Authorization: `Bearer ${token}` };
 
-    if (job.remote?.videoId) return done(job.remote.videoId, job);
+    if (job.remote?.videoId) return finish(ctx, auth, job.remote.videoId);
 
     let uploadUrl = job.remote?.uploadUrl || null;
     let offset = 0;
@@ -112,7 +112,7 @@ export default {
       if (res.status === 200 || res.status === 201) {
         const v = await res.json();
         await ctx.save({ videoId: v.id });
-        return done(v.id, job);
+        return finish(ctx, auth, v.id);
       }
       if (res.status === 308) {
         const range = res.headers.get("range");
@@ -160,7 +160,7 @@ export default {
     if (res.status === 200 || res.status === 201) {
       const v = await res.json();
       await ctx.save({ videoId: v.id });
-      return done(v.id, job);
+      return finish(ctx, auth, v.id);
     }
     const body = await res.text().catch(() => "");
     throw new PublishError(
@@ -169,6 +169,32 @@ export default {
     );
   },
 };
+
+// The user's cover as the video's thumbnail, once. YouTube allows custom thumbnails only
+// on verified channels; anything that goes wrong becomes a note, never a failed post.
+async function finish(ctx, auth, videoId) {
+  const result = done(videoId, ctx.job);
+  const cover = ctx.cover;
+  if (!cover?.file || ctx.job.remote?.thumb) return result;
+  let note;
+  try {
+    const img = await fs.readFile(cover.file);
+    const res = await request(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
+      method: "POST", headers: { ...auth, "Content-Type": "image/jpeg" }, body: img, raw: true, timeoutMs: 120_000,
+    });
+    if (res.ok) note = "Your cover was set as the thumbnail.";
+    else {
+      const body = await res.text().catch(() => "");
+      note = res.status === 403 || /permission|verif/i.test(body)
+        ? "Your cover wasn't set: YouTube allows custom thumbnails on verified channels (verify at youtube.com/verify)."
+        : `Your cover wasn't set (YouTube answered ${res.status}).`;
+    }
+  } catch {
+    note = "Your cover couldn't be sent to YouTube.";
+  }
+  await ctx.save({ thumb: true });
+  return { ...result, note: [result.note, note].filter(Boolean).join(" ") };
+}
 
 function done(videoId, job) {
   const scheduled = job.scheduleAt && job.scheduleAt > Date.now() + 60_000;

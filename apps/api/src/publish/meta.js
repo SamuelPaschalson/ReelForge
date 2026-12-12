@@ -76,7 +76,10 @@ const instagram = {
       }
       const c = await graph(`${igId}/media`, {
         method: "POST", token,
-        params: { media_type: "REELS", upload_type: "resumable", caption: ctx.text.caption.slice(0, 2200), share_to_feed: "true" },
+        params: {
+          media_type: "REELS", upload_type: "resumable", caption: ctx.text.caption.slice(0, 2200), share_to_feed: "true",
+          ...(ctx.cover?.t != null ? { thumb_offset: String(Math.max(0, Math.round(ctx.cover.t * 1000))) } : {}),
+        },
       });
       containerId = c.id;
       await ctx.save({ containerId, uploaded: false });

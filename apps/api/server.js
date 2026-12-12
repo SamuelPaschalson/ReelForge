@@ -392,6 +392,11 @@ async function syncDesktopAssets(options, ownerId) {
   }
 }
 
+function coverInfo(projectId, clipId) {
+  const info = readJson(path.join(PROJECTS_DIR, projectId, "clips", `${clipId}.cover.json`));
+  return info ? { kind: info.kind, t: info.t ?? null, url: `/api/projects/${projectId}/clips/${clipId}/cover?v=${info.at || 0}` } : null;
+}
+
 function clipView(projectId, c) {
   const base = `/api/projects/${projectId}/clips/${c.id}`;
   const v = c.version ? `?v=${c.version}` : "";
@@ -402,6 +407,7 @@ function clipView(projectId, c) {
     downloadUrl: `${base}/download`,
     srtUrl: `${base}/srt`,
     translateUrl: `/api/projects/${projectId}/translate`,
+    cover: coverInfo(projectId, c.id),
   };
 }
 
@@ -1433,6 +1439,61 @@ function sendClip(ext, { download = false, type } = {}) {
     res.sendFile(file); // Range requests for seeking
   });
 }
+
+// Post cover: a frame of the clip ({ t } in seconds) or the user's picture (multipart "file").
+// YouTube gets it as the thumbnail; TikTok and Instagram use the chosen frame.
+const coverUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+function runCover(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_BIN, ["-m", "reelforge", "cover", ...args], { cwd: ENGINE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-2000); });
+    const timer = setTimeout(() => child.kill(), 60_000);
+    child.on("error", () => { clearTimeout(timer); reject(new HttpError(500, "Couldn't make the cover.")); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve();
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(400, line && !/Traceback/.test(line) ? line.slice(6).trim().slice(0, 200) : "Couldn't make the cover."));
+    });
+  });
+}
+app.post("/api/projects/:id/clips/:clipId/cover", requireUser, (req, res, next) => coverUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Covers can be up to 8 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const clipId = req.params.clipId;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  const dir = path.join(PROJECTS_DIR, p.id, "clips");
+  const video = path.join(dir, `${clipId}.mp4`);
+  if (!fs.existsSync(video)) throw new HttpError(404, "That clip isn't ready.");
+  const out = path.join(dir, `${clipId}.cover.jpg`);
+  let info;
+  if (req.file) {
+    const ext = sniffImage(req.file.buffer);
+    if (!ext) throw new HttpError(400, "Use a PNG, JPG or WebP picture.");
+    const tmp = path.join(dir, `${clipId}.cover-upload.${ext}`);
+    fs.writeFileSync(tmp, req.file.buffer);
+    try { await runCover(["--out", out, "--image", tmp]); } finally { fs.rmSync(tmp, { force: true }); }
+    info = { kind: "image", t: null, at: Date.now() };
+  } else {
+    const t = Number(req.body?.t);
+    const clip = (p.clips || []).find((c) => c.id === clipId);
+    if (!Number.isFinite(t) || t < 0 || (clip?.duration && t > clip.duration)) throw new HttpError(400, "Pick a moment inside the clip.");
+    await runCover(["--out", out, "--video", video, "--at", String(t)]);
+    info = { kind: "frame", t: Math.round(t * 100) / 100, at: Date.now() };
+  }
+  fs.writeFileSync(path.join(dir, `${clipId}.cover.json`), JSON.stringify(info));
+  res.json({ ...info, coverUrl: `/api/projects/${p.id}/clips/${clipId}/cover?v=${info.at}` });
+}));
+app.delete("/api/projects/:id/clips/:clipId/cover", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (!CLIP_ID_RE.test(req.params.clipId)) throw new HttpError(404, "Not found");
+  for (const ext of [".cover.jpg", ".cover.json"]) fs.rmSync(path.join(PROJECTS_DIR, p.id, "clips", `${req.params.clipId}${ext}`), { force: true });
+  res.json({ ok: true });
+}));
+app.get("/api/projects/:id/clips/:clipId/cover", sendClip(".cover.jpg"));
 
 app.get("/api/projects/:id/clips/:clipId/video", sendClip(".mp4"));
 app.get("/api/projects/:id/clips/:clipId/thumb", sendClip(".jpg"));

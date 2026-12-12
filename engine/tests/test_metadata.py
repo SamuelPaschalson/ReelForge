@@ -47,3 +47,19 @@ def test_finalize_leaves_the_file_alone_when_it_fails(tmp_path):
     bad.write_bytes(b"not a video")
     assert metadata.finalize(bad, {"title": "x"}) is False
     assert bad.read_bytes() == b"not a video"
+
+
+def test_cover_from_a_frame_and_from_a_picture(tmp_path):
+    clip = tmp_path / "c.mp4"
+    r = subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=108x192:d=2", "-c:v", "libx264", str(clip)], capture_output=True)
+    if r.returncode:
+        pytest.skip("ffmpeg can't make a test clip here")
+    out = metadata.make_cover(tmp_path / "cover.jpg", video=clip, at=1.0)
+    assert out.read_bytes()[:3] == b"\xff\xd8\xff"
+    pic = tmp_path / "pic.png"
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64", "-frames:v", "1", str(pic)], check=True)
+    assert metadata.make_cover(tmp_path / "c2.jpg", image=pic).stat().st_size > 0
+    bad = tmp_path / "bad.png"
+    bad.write_bytes(b"nope")
+    with pytest.raises(RuntimeError, match="couldn't be read"):
+        metadata.make_cover(tmp_path / "c3.jpg", image=bad)
