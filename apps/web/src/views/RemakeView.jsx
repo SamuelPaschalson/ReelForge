@@ -28,7 +28,7 @@ function Look({ r }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-clay-100/50 px-4 py-3 text-sm text-ink-600">
       <span className="min-w-0 flex-1">
-        <b className="text-ink">The look:</b> {r.summary} {STYLE_LOOKS[r.captionStyle]?.label || r.captionStyle} captions, {r.aspect}, {r.cutsPerMin} cuts a minute
+        <b className="text-ink">The look:</b> {r.summary} {STYLE_LOOKS[r.captionStyle]?.label || r.captionStyle} captions, {r.aspect}, {r.cutsPerMin ? `${r.cutsPerMin} cuts a minute` : "no cuts"}
         {r.progressBar ? ", progress bar" : ""}{r.hookTitle ? ", title card" : ""}.
       </span>
       <button type="button" onClick={use} className="btn-primary px-4 py-2 text-sm">Make a project with this look <ArrowRight width="15" height="15" /></button>

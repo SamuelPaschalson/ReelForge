@@ -15,7 +15,7 @@ import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
 import { PRICING, creditBreakdown, sourceSecondsOf } from "./src/credits.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabled } from "./src/db.js";
-import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
+import { rateLimiter, securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
   AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
   tokenScope, listTokens, createToken, revokeToken,
@@ -146,6 +146,7 @@ async function enqueueDesktopRun(projectId, ticket) {
 app.disable("x-powered-by");
 app.set("trust proxy", "loopback");
 app.use(securityHeaders);
+app.use("/api", rateLimiter());
 app.use(cors({
   origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin)),
   credentials: true,
@@ -2436,6 +2437,21 @@ try {
 }
 await loadSettings();
 const restored = store.loadFromDisk();
+// A restart (a deploy, a crash, a code change in dev) no longer loses running jobs: they
+// carry on from the engine's cache. Twice at most per run, so a job that keeps crashing the
+// server can't loop, and only jobs from the last 6 hours.
+function resumeInterrupted() {
+  if (process.env.DESKTOP_MODE === "1") return;
+  for (const id of store.interruptedNow || []) {
+    const p = store.get(id);
+    if (!p || !p.interrupted || (p.autoResumes || 0) >= 2 || Date.now() - (p.updatedAt || 0) > 6 * 3600_000) continue;
+    if (p.source?.kind === "upload" && !fs.existsSync(p.source.input)) continue;
+    store.resetForRun(id, p.job === "rerender" ? "rerender" : "run", { auto: true });
+    store.update(id, { autoResumes: (p.autoResumes || 0) + 1 });
+    store.addLog(id, "Carrying on after a server restart");
+    try { jobs.enqueue(id); } catch (e) { console.warn("[resume]", id, e.message); }
+  }
+}
 const nAccounts = dbEnabled() ? await accounts.load() : 0;
 const nJobs = dbEnabled() ? await publisher.load() : 0;
 const firstAdmin = dbEnabled() ? await qOne(`SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at LIMIT 1`) : null;
@@ -2453,6 +2469,7 @@ if (dbEnabled()) {
 }
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
+try { resumeInterrupted(); } catch (e) { console.warn("[resume]", e.message); }
 setTimeout(runPurge, 2 * 60_000).unref();
 setInterval(runPurge, 60 * 60_000).unref();
 setInterval(() => tickRecapShorts().catch((e) => console.warn("[recap shorts]", e.message)), 30_000).unref();
@@ -2477,5 +2494,17 @@ function shutdown(sig) {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
+let crashes = [];
+function survive(kind, err) {
+  console.error(`[${kind}]`, err?.stack || err);
+  crashes = crashes.filter((t) => Date.now() - t < 60_000).concat(Date.now());
+  if (crashes.length > 20) { // something is badly wrong: stop cleanly; jobs resume on the next start
+    console.error("Too many errors in a minute: stopping.");
+    shutdown("errors");
+  }
+}
+process.on("unhandledRejection", (err) => survive("unhandled rejection", err));
+process.on("uncaughtException", (err) => survive("uncaught exception", err));
+server.headersTimeout = 60_000; // a client must send its headers within a minute (slow-connection attacks)
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));

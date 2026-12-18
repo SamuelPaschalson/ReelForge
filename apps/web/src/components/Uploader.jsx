@@ -104,6 +104,50 @@ export const intensityOf = (o) => INTENSITIES.find((l) => Object.entries(l.set).
 
 const EXTS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"];
 
+const HOW = {
+  clips: { title: "Find the best clips", steps: [
+    ["Add a long video", "A podcast, stream, interview or talk. Upload it or paste a link."],
+    ["AI picks the moments", "It scores every part for a strong hook and a clean ending, then frames the speaker."],
+    ["Review and post", "Edit captions, trim, add B-roll, then publish or schedule to your channels."],
+  ] },
+  recap: { title: "Movie recap", steps: [
+    ["Add a film or episode", "A file you own or have the rights to recap."],
+    ["AI writes the recap", "It follows the story, picks the scenes and a narrator reads it."],
+    ["Pick the format", "Full recap or Shorts, any size, in up to 7 languages."],
+  ] },
+  story: { title: "Story video", steps: [
+    ["Give a topic or a script", "The AI writes scenes from a topic, or paste your own words."],
+    ["Voice, footage, captions", "A narrator reads it over stock footage that changes every few seconds."],
+    ["Render and post", "Any format, with headings on key points and word-by-word captions."],
+  ] },
+  parts: { title: "Split into parts", steps: [
+    ["Add a long video", "Upload it or paste a link."],
+    ["Cut into parts", "Even parts at the length you choose, labelled Part 1, Part 2, Part 3."],
+    ["Post in order", "Schedule them as a series so viewers come back for the next one."],
+  ] },
+};
+
+function HowPanel({ mode }) {
+  const how = HOW[mode] || HOW.clips;
+  return (
+    <aside className="rounded-2xl bg-cream-50 p-5" aria-label="What happens next">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-ink-400">What happens next</p>
+      <p className="mt-1 font-display text-base font-extrabold text-ink">{how.title}</p>
+      <ol className="mt-4 grid gap-4">
+        {how.steps.map(([t, d], i) => (
+          <li key={t} className="flex gap-3">
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-clay-100 text-xs font-bold text-clay-600">{i + 1}</span>
+            <span>
+              <span className="block text-sm font-semibold text-ink">{t}</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-ink-500">{d}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </aside>
+  );
+}
+
 function Chip({ active, onClick, children, title, disabled = false }) {
   return (
     <button type="button" title={title} onClick={onClick} disabled={disabled} className={`chip ${active ? "chip-on" : "chip-off"} disabled:cursor-not-allowed disabled:opacity-50`}>
@@ -530,31 +574,38 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
       <div className={twoCol ? "grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:gap-8" : ""}>
       <div className={twoCol ? "xl:sticky xl:top-4 xl:self-start" : ""}>
       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-400">What do you want to make?</p>
-        <div role="radiogroup" aria-label="What should we make?" className={`mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${twoCol ? "xl:grid-cols-2 xl:gap-2" : ""}`}>
+        <div role="radiogroup" aria-label="What should we make?" className={`mb-5 grid grid-cols-2 ${twoCol ? "gap-2" : "gap-3 lg:grid-cols-4"}`}>
           {[
-            ["clips", "Find the best clips", "AI picks the strongest standalone moments", (
+            ["clips", "Find the best clips", "AI finds the strongest moments in a long video", (
               <svg key="c" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
             )],
-            ["recap", "Movie recap", "A narrated recap of a film or episode, with a voiceover", (
+            ["recap", "Movie recap", "A narrated recap of a film or episode", (
               <svg key="r" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 9h18M7 5v4M12 5v4M17 5v4" /><path d="M10 12.5v4l3.5-2z" fill="currentColor" /></svg>
             )],
-            ["story", "Story video", "From a topic or your script: voice, footage and captions, no video needed", (
+            ["story", "Story video", "From a topic or your script. No video needed", (
               <svg key="s" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H4z" /><path d="M8 20h8" /><path d="M9 9h6M9 12h4" /></svg>
             )],
-            ["parts", "Split into parts", "The whole video as Part 1, Part 2, Part 3…", (
+            ["parts", "Split into parts", "The whole video as Part 1, Part 2, Part 3", (
               <svg key="p" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="5" height="14" rx="1.5" /><rect x="9.5" y="5" width="5" height="14" rx="1.5" /><rect x="16" y="5" width="5" height="14" rx="1.5" /></svg>
             )],
           ].map(([k, title, desc, icon]) => (
             <button key={k} type="button" role="radio" aria-checked={projectMode === k} onClick={() => setProjectMode(k)}
-              className={`flex items-start gap-3 rounded-xl2 border-2 p-4 text-left transition ${projectMode === k ? "border-clay bg-clay-100/60 shadow-[0_10px_30px_-18px_rgba(108,71,255,0.8)]" : "border-line bg-white hover:border-clay-300"}`}>
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${projectMode === k ? "bg-clay text-white" : "bg-cream-100 text-ink-500"}`}>{icon}</span>
+              className={`flex h-full flex-col gap-3 rounded-2xl border p-4 text-left transition ${projectMode === k ? "border-clay bg-clay-100/50 ring-1 ring-clay shadow-[0_10px_30px_-18px_rgba(108,71,255,0.8)]" : "border-line bg-white hover:-translate-y-0.5 hover:border-clay-300"}`}>
+              <span className="flex w-full items-center">
+                <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${projectMode === k ? "bg-clay text-white" : "bg-cream-100 text-ink-500"}`}>{icon}</span>
+                <span aria-hidden="true" className={`ml-auto grid h-5 w-5 place-items-center rounded-full border-2 transition ${projectMode === k ? "border-clay bg-clay" : "border-line"}`}>
+                  {projectMode === k && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                </span>
+              </span>
               <span>
-                <span className="block font-display text-[15px] font-extrabold text-ink">{title}</span>
-                <span className="mt-0.5 block text-xs text-ink-500">{desc}</span>
+                <span className="block font-display text-[15px] font-extrabold leading-tight text-ink">{title}</span>
+                <span className="mt-1 block text-xs leading-snug text-ink-500">{desc}</span>
               </span>
             </button>
           ))}
         </div>
+      <div className={wide && !hasInput ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
+      <div className="min-w-0">
       {projectMode === "story" && (
         <div className="grid gap-3">
           <div className="inline-flex w-fit rounded-full border border-line bg-cream-50 p-1">
@@ -658,7 +709,10 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
       )}
 
       </>)}
-      {!hasInput && (
+      </div>
+      {wide && !hasInput && <HowPanel mode={projectMode} />}
+      </div>
+      {!hasInput && !wide && (
         <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
           {projectMode === "story" ? (story.own ? "Paste your script above" : "Write your topic above") : mode === "upload" ? "Choose a video above" : "Paste a link above"} to {projectMode === "story" ? "set up your story video: style, length and narrator." : projectMode === "recap" ? "set up your recap: style, length and narrator voice." : "set up your clips: layout, captions, length and more."}
         </p>
@@ -858,7 +912,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
                 </div>
                 {clone.error && <p className="text-xs text-magenta">{clone.error}</p>}
                 {clone.result && (
-                  <p className="text-xs leading-relaxed text-ink-600"><b className="text-ink">Copied.</b> {clone.result.summary} Set to {STYLE_LOOKS[clone.result.captionStyle]?.label || clone.result.captionStyle} captions, {clone.result.aspect}, {INTENSITIES[clone.result.intensity]?.label} editing ({clone.result.cutsPerMin} cuts a minute){clone.result.progressBar ? ", progress bar" : ""}{clone.result.hookTitle ? ", title card" : ""}{clone.result.broll && workspace?.broll ? `, ${clone.result.broll} B-roll` : ""}. Change anything below.</p>
+                  <p className="text-xs leading-relaxed text-ink-600"><b className="text-ink">Copied.</b> {clone.result.summary} Set to {STYLE_LOOKS[clone.result.captionStyle]?.label || clone.result.captionStyle} captions, {clone.result.aspect}, {INTENSITIES[clone.result.intensity]?.label} editing ({clone.result.cutsPerMin ? `${clone.result.cutsPerMin} cuts a minute` : "no cuts"}){clone.result.progressBar ? ", progress bar" : ""}{clone.result.hookTitle ? ", title card" : ""}{clone.result.broll && workspace?.broll ? `, ${clone.result.broll} B-roll` : ""}. Change anything below.</p>
                 )}
                 {clone.result?.breakdown && <StyleBreakdown breakdown={clone.result.breakdown} shotList={clone.result.shotList} />}
               </div>

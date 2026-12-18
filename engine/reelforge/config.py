@@ -102,6 +102,7 @@ class Config:
     cold_open: bool = False                # Hook Engine: open each clip on its most gripping line
     pace: bool = False                     # Pace Tightener: cut fillers (um, uh), stutters and dead air
     broll: str = "off"                     # off | light | more: stock-footage cutaways (stages/broll.py)
+    music: str = "off"                     # off | auto | calm | upbeat | dramatic | <library track id> (music.py)
     grade: str | None = None               # colour look: cinematic | vivid | moody | warm (None: as shot)
     vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, RinDrow")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)

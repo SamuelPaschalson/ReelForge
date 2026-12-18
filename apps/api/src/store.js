@@ -28,6 +28,7 @@ class ProjectStore extends EventEmitter {
   // Rebuild state from disk. Jobs that were queued/running when the server died
   // are marked "interrupted" (retryable, the engine resumes from its cache).
   loadFromDisk() {
+    this.interruptedNow = [];
     if (!fs.existsSync(PROJECTS_DIR)) return 0;
     let n = 0;
     for (const id of fs.readdirSync(PROJECTS_DIR)) {
@@ -38,6 +39,7 @@ class ProjectStore extends EventEmitter {
         p.interrupted = true;
         p.error = "Interrupted by a server restart. Press Retry to resume.";
         p.message = "";
+        this.interruptedNow.push(id);
       }
       this.projects.set(id, p);
       n += 1;
@@ -112,7 +114,7 @@ class ProjectStore extends EventEmitter {
     p.stages[stage] = state;
   }
 
-  resetForRun(id, job = "run") {
+  resetForRun(id, job = "run", { auto = false } = {}) {
     const p = this.projects.get(id);
     if (!p) return null;
     const stages = Object.fromEntries(
@@ -122,6 +124,7 @@ class ProjectStore extends EventEmitter {
       status: "queued", job, stages, progress: job === "rerender" ? 72 : 0,
       message: "Waiting for a free worker…", error: null, errorDetail: null,
       interrupted: false, finishedAt: null, totalClips: null,
+      ...(auto ? {} : { autoResumes: 0 }),
     }, { immediate: true });
   }
 

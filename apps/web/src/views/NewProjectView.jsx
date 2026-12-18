@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Uploader from "../components/Uploader.jsx";
 import { CheckIcon } from "../components/Icons.jsx";
 import { navigate } from "../router.js";
@@ -22,12 +22,13 @@ export default function NewProjectView({ params }) {
   const [preset] = useState(() => {
     if (tool === "look") { // "Make a project with this look" from Remake a style
       let look = null;
+      // read only: React may run this twice in development, so it is cleared after mounting
       try { look = JSON.parse(sessionStorage.getItem("rf_style_preset") || "null"); } catch { look = null; }
-      sessionStorage.removeItem("rf_style_preset");
       if (look) return { projectMode: "clips", openEffects: true, ...look, look: true, _t: Date.now() };
     }
     return tool || url ? { ...(TOOL_PRESETS[tool] || {}), ...(url ? { url } : {}), _t: Date.now() } : null;
   });
+  useEffect(() => { if (preset?.look) sessionStorage.removeItem("rf_style_preset"); }, [preset]);
   return (
     <div className="wrap pb-20 pt-6 sm:pt-8">
       <div className="mb-6 max-w-2xl">
@@ -38,22 +39,18 @@ export default function NewProjectView({ params }) {
           film or episode into a narrated movie recap.
         </p>
       </div>
-      <div className={`mx-auto transition-[max-width] duration-300 ${twoCol ? "max-w-3xl xl:max-w-[1360px]" : "max-w-3xl"}`}>
-        <div className="rounded-[1.9rem] border border-line bg-paper p-px shadow-soft">
-          <div className="rounded-[1.85rem] bg-cream-50 p-2">
-            {preset?.look && (
-              <p className="mx-3 mb-1 mt-2 flex items-center gap-2 text-xs font-medium text-clay-600">
-                <CheckIcon width="13" height="13" /> The look from your breakdown is applied: captions, format, pace{preset.broll && preset.broll !== "off" ? " and B-roll" : ""}. Add your video.
-              </p>
-            )}
-            {preset?.industry && (
-              <p className="mx-3 mb-1 mt-2 flex items-center gap-2 text-xs font-medium text-clay-600">
-                <CheckIcon width="13" height="13" /> Industry setup applied. Tweak anything below.
-              </p>
-            )}
-            <Uploader onCreated={(id) => navigate(`/p/${id}`)} preset={preset} wide onLayout={setTwoCol} />
-          </div>
-        </div>
+      <div className={`transition-[max-width] duration-300 ${twoCol ? "max-w-3xl xl:max-w-[1360px]" : "max-w-[1180px]"}`}>
+        {preset?.look && (
+          <p className="mb-3 flex w-fit items-center gap-2 rounded-full bg-clay-100/60 px-3 py-1.5 text-xs font-medium text-clay-600">
+            <CheckIcon width="13" height="13" /> The look from your breakdown is applied: captions, format, pace{preset.broll && preset.broll !== "off" ? " and B-roll" : ""}. Add your video.
+          </p>
+        )}
+        {preset?.industry && (
+          <p className="mb-3 flex w-fit items-center gap-2 rounded-full bg-clay-100/60 px-3 py-1.5 text-xs font-medium text-clay-600">
+            <CheckIcon width="13" height="13" /> Industry setup applied. Tweak anything below.
+          </p>
+        )}
+        <Uploader onCreated={(id) => navigate(`/p/${id}`)} preset={preset} wide onLayout={setTwoCol} />
       </div>
     </div>
   );

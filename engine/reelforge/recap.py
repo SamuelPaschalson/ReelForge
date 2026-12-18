@@ -306,6 +306,20 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
     if not cfg.llm_enabled:
         raise RuntimeError("Connect an AI key in Account settings to write a recap.")
     minutes = min(20.0, max(1.0, float(minutes)))
+    # The same request again (Try again, a resume after a restart) reuses the script already
+    # written: no second AI request, no extra wait.
+    import hashlib
+    request = hashlib.sha1(json.dumps([style, minutes, language, notes, bool(spoilers), strength,
+                                       len(ana.sentences), round(ana.source.duration, 1)]).encode()).hexdigest()[:16]
+    saved = project_dir / "recap" / "script.json"
+    if saved.exists() and (project_dir / "recap" / "beats.json").exists():
+        try:
+            old_script = json.loads(saved.read_text(encoding="utf-8"))
+            if old_script.get("request") == request and old_script.get("lines"):
+                log(f"[recap] reusing the script already written ({len(old_script['lines'])} lines)")
+                return old_script
+        except (OSError, ValueError):
+            pass
     sents = [s.model_dump() for s in ana.sentences]
     beats = build_beats(ana.source.duration, ana.scene_cuts, sents)
     tag_beats(beats, list(ana.scene_cuts or []), sents, project_dir / "audio.wav")
@@ -313,15 +327,17 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
     prompt = beats_prompt(beats, ana.source.title or "", style, minutes, language, notes, spoilers)
     log(f"[recap] writing the script ({len(beats)} beats, {n_action} with action, {len(prompt) // 4:,} tokens approx)")
     strong = strength == "strong"
+    expect = minutes * WORDS_PER_MIN * 7 + 1500    # characters of JSON a script this long comes to, roughly
     data = generate_json(prompt, cfg, SYSTEM + (STRONG_RULES if strong else ""), SCHEMA,
-                         max_tokens=int(minutes * WORDS_PER_MIN * 3.5) + 3500)
+                         max_tokens=int(minutes * WORDS_PER_MIN * 3.5) + 3500,
+                         progress=lambda n: log(f"[recap] writing the script {min(95, int(n * 100 / expect))}%"))
     script = clean_script(data, beats, max_moments=2 if strong else 6)
     script["strength"] = "strong" if strong else "standard"
     found = locate_moments(script["moments"], beats, sents)
     if script["moments"]:
         log(f"[recap] {len(found)} of {len(script['moments'])} film moments found in the dialogue")
     script["moments"] = found
-    script.update(style=style, minutes=minutes, language=language)
+    script.update(style=style, minutes=minutes, language=language, request=request)
     out = project_dir / "recap"
     out.mkdir(exist_ok=True)
     (out / "beats.json").write_text(json.dumps(beats, ensure_ascii=False), encoding="utf-8")
