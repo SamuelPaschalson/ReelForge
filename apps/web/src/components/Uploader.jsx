@@ -170,6 +170,24 @@ const RECAP_VOICES = [
   ["bf_emma", "Emma: UK female"],
 ];
 
+// Story videos: no source video. Free narrators per language (the server checks the same lists).
+const STORY_STYLES = [
+  ["explainer", "Explainer", "Explains the topic step by step with concrete examples."],
+  ["story", "Story", "Told as a story: a hook, rising tension and a satisfying ending."],
+  ["facts", "Fast facts", "Surprising facts one after another, each a mini reveal."],
+  ["motivation", "Motivation", "Direct, punchy lines to the viewer, building to a strong close."],
+];
+const STORY_LENGTHS = [[0.5, "30 s"], [1, "1 min"], [1.5, "90 s"], [3, "3 min"], [5, "5 min"]];
+const LANG_VOICES = {
+  English: RECAP_VOICES,
+  Spanish: [["em_alex", "Alex: male"], ["ef_dora", "Dora: female"]],
+  French: [["ff_siwis", "Siwis: female"]],
+  Portuguese: [["pm_alex", "Alex: Brazilian male"], ["pf_dora", "Dora: Brazilian female"]],
+  Hindi: [["hm_omega", "Omega: male"], ["hf_alpha", "Alpha: female"]],
+  Italian: [["im_nicola", "Nicola: male"], ["if_sara", "Sara: female"]],
+  Chinese: [["zm_yunxi", "Yunxi: Mandarin male"], ["zf_xiaoxiao", "Xiaoxiao: Mandarin female"]],
+};
+
 export default function Uploader({ onCreated, preset = null, wide = false, onLayout = null }) {
   const health = useHealth();
   const [mode, setMode] = useState("upload");
@@ -214,7 +232,9 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   const [recapNotes, setRecapNotes] = useState("");
   const [recapRights, setRecapRights] = useState(false);
   const [recapStrength, setRecapStrength] = useState("standard");
-  const [autoShorts, setAutoShorts] = useState(0); // recap: also cut it into vertical Shorts of N seconds
+  const [autoShorts, setAutoShorts] = useState(0);
+  const [story, setStory] = useState({ own: false, topic: "", script: "", style: "explainer", minutes: 1, language: "English", voice: "am_michael" });
+  const setSt = (patch) => setStory((x) => ({ ...x, ...patch })); // recap: also cut it into vertical Shorts of N seconds
   const [partPreset, setPartPreset] = useState("5");
   const [customMin, setCustomMin] = useState(5);
   const [customSec, setCustomSec] = useState(0);
@@ -285,7 +305,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   const { user, workspace } = useAuth();
   // the user's own ElevenLabs voices for the recap narrator (empty without a key)
   useEffect(() => {
-    if (projectMode !== "recap" || !user) return;
+    if (!["recap", "story"].includes(projectMode) || !user) return;
     let alive = true;
     authApi.voices().then((r) => { if (alive) setElVoices(r.voices || []); }).catch(() => {});
     return () => { alive = false; };
@@ -314,13 +334,15 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     const preset = LENGTHS.find(([k]) => k === lengthMode);
     return preset?.[2] ? { minLen: preset[2], maxLen: preset[3] } : {};
   }, [lengthMode, minLen, maxLen]);
-  const hasInput = mode === "upload" ? (!!file && !fileError) : validUrl;
+  const storyReady = story.own ? story.script.trim().length >= 20 : story.topic.trim().length >= 3;
+  const hasInput = projectMode === "story" ? storyReady : mode === "upload" ? (!!file && !fileError) : validUrl;
+  const storySecs = Math.round(story.own ? Math.max(15, story.script.trim().split(/\s+/).length / 2.5) : story.minutes * 60);
   // Credit estimate (Summary panel), mirroring the server's pricing so what we
   // show is what gets charged. For links the duration isn't known until fetch.
   const pricing = health?.pricing;
   const estimate = useMemo(() => {
     if (!pricing) return null;
-    const mins = Math.max(pricing.minPerVideo || 1, Math.ceil((duration || 0) / 60));
+    const mins = Math.max(pricing.minPerVideo || 1, Math.ceil(((projectMode === "story" ? storySecs : duration) || 0) / 60));
     const processing = mins * (pricing.perMinute || 1);
     const items = [
       { label: "Video processing", credits: processing },
@@ -329,8 +351,9 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     ];
     let total = processing;
     if (captionLang) { items.push({ label: "Caption translation", credits: pricing.translation || 0 }); total += pricing.translation || 0; }
-    return { items, total, known: mode === "upload" ? !!duration : false };
-  }, [pricing, duration, captionLang, mode]);
+    if (projectMode === "story") items[1] = { label: "Script and voiceover", credits: 0, free: true };
+    return { items, total, known: projectMode === "story" ? false : mode === "upload" ? !!duration : false };
+  }, [pricing, duration, captionLang, mode, projectMode, storySecs]);
   const notEnough = !!(user && estimate && estimate.known && user.credits < estimate.total);
   // New project on a wide screen: what to make, the video and the summary on the left (kept in
   // view), every setting on the right. The landing page and small screens stay one column.
@@ -402,13 +425,16 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     abortRef.current = controller;
     try {
       const { id } = await createProject({
-        file: mode === "upload" ? file : null,
-        url: link || url.trim(),
+        file: projectMode !== "story" && mode === "upload" ? file : null,
+        url: projectMode === "story" ? undefined : link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
           denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, broll: projectMode === "recap" ? "off" : broll, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
           ...(mode === "link" ? { quality } : {}),
-          ...(projectMode === "parts"
+          ...(projectMode === "story"
+            ? { mode: "story", storyTopic: story.own ? "" : story.topic.trim(), storyScript: story.own ? story.script.trim() : "",
+                storyStyle: story.style, storyMinutes: story.minutes, storyLanguage: story.language, storyVoice: story.voice }
+            : projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : projectMode === "recap"
               ? { mode: "recap", recapStyle, recapMinutes, recapVoice, recapSpoilers, recapNotes: recapNotes.trim() || null, recapRights, recapStrength, autoShortsLen: autoShorts || null }
@@ -418,7 +444,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
           captionY: capPlace.y, captionAnimation: capPlace.animation,
           instruction: instruction.trim() || null,
           vocabulary: vocabulary.trim() || null,
-          durationSec: duration || 0,
+          durationSec: projectMode === "story" ? storySecs : duration || 0,
         },
         idempotencyKey: keyRef.current,
         onProgress: setUploadPct,
@@ -492,7 +518,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
         </div>
       ) : (
         <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
-          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : projectMode === "recap" ? (recapRights ? "Make my recap" : "Confirm your rights to the video above") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
+          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : projectMode === "recap" ? (recapRights ? "Make my recap" : "Confirm your rights to the video above") : projectMode === "story" ? "Make the story video" : "Generate clips"} <ArrowRight width="18" height="18" /></>}
         </button>
       )}
       <p className="mt-3 text-center text-xs text-ink-400">{user ? "Free to start · download and publish when your clips are ready" : "No sign-up needed to try · create a free account to download and publish"}</p>
@@ -504,13 +530,16 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
       <div className={twoCol ? "grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:gap-8" : ""}>
       <div className={twoCol ? "xl:sticky xl:top-4 xl:self-start" : ""}>
       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-400">What do you want to make?</p>
-        <div role="radiogroup" aria-label="What should we make?" className={`mb-5 grid gap-3 sm:grid-cols-3 ${twoCol ? "xl:grid-cols-1 xl:gap-2" : ""}`}>
+        <div role="radiogroup" aria-label="What should we make?" className={`mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${twoCol ? "xl:grid-cols-2 xl:gap-2" : ""}`}>
           {[
             ["clips", "Find the best clips", "AI picks the strongest standalone moments", (
               <svg key="c" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
             )],
             ["recap", "Movie recap", "A narrated recap of a film or episode, with a voiceover", (
               <svg key="r" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 9h18M7 5v4M12 5v4M17 5v4" /><path d="M10 12.5v4l3.5-2z" fill="currentColor" /></svg>
+            )],
+            ["story", "Story video", "From a topic or your script: voice, footage and captions, no video needed", (
+              <svg key="s" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H4z" /><path d="M8 20h8" /><path d="M9 9h6M9 12h4" /></svg>
             )],
             ["parts", "Split into parts", "The whole video as Part 1, Part 2, Part 3…", (
               <svg key="p" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="5" height="14" rx="1.5" /><rect x="9.5" y="5" width="5" height="14" rx="1.5" /><rect x="16" y="5" width="5" height="14" rx="1.5" /></svg>
@@ -526,6 +555,30 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
             </button>
           ))}
         </div>
+      {projectMode === "story" && (
+        <div className="grid gap-3">
+          <div className="inline-flex w-fit rounded-full border border-line bg-cream-50 p-1">
+            {[[false, "From a topic"], [true, "My own script"]].map(([own, label]) => (
+              <button key={label} type="button" onClick={() => setSt({ own })}
+                className={`rounded-full px-4 py-2 text-sm font-medium transition ${story.own === own ? "bg-ink text-cream-50 shadow-soft" : "text-ink-500 hover:text-ink"}`}>{label}</button>
+            ))}
+          </div>
+          {story.own ? (
+            <>
+              <textarea className="input min-h-[160px] resize-y" maxLength={20000} value={story.script} onChange={(e) => setSt({ script: e.target.value })}
+                placeholder="Paste your script. Each sentence is read by the narrator; the footage follows what it says." aria-label="Your script" />
+              <p className="text-xs text-ink-400">About {Math.max(1, Math.round(storySecs / 60 * 10) / 10)} min of narration. With an AI key, the AI picks the footage and adds headings for key points; without one, the footage comes from the words in each line.</p>
+            </>
+          ) : (
+            <>
+              <textarea className="input min-h-[88px] resize-y" maxLength={500} value={story.topic} onChange={(e) => setSt({ topic: e.target.value })}
+                placeholder="What's the video about? e.g. why honey never spoils, or 5 habits of people who wake up early" aria-label="Your topic" />
+              <p className="text-xs text-ink-400">Your connected AI (Claude or Gemini) writes the script in one request. You can see it in the project afterwards.</p>
+            </>
+          )}
+        </div>
+      )}
+      {projectMode !== "story" && (<>
       <div className="mb-5 inline-flex rounded-full border border-line bg-cream-50 p-1">
         {[
           { k: "upload", label: "Upload file", Icon: UploadIcon },
@@ -604,9 +657,10 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
         </div>
       )}
 
+      </>)}
       {!hasInput && (
         <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
-          {mode === "upload" ? "Choose a video above" : "Paste a link above"} to {projectMode === "recap" ? "set up your recap: style, length and narrator voice." : "set up your clips: layout, captions, length and more."}
+          {projectMode === "story" ? (story.own ? "Paste your script above" : "Write your topic above") : mode === "upload" ? "Choose a video above" : "Paste a link above"} to {projectMode === "story" ? "set up your story video: style, length and narrator." : projectMode === "recap" ? "set up your recap: style, length and narrator voice." : "set up your clips: layout, captions, length and more."}
         </p>
       )}
 
@@ -670,6 +724,41 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
               )}
             </div>
             <Toggle on={partLabel} onChange={setPartLabel} label="Part number on each video" hint={"Shows \u201cPart 1 of 4\u201d instead of a hook. Off is better for Shorts: viewers from the feed swipe away from Part 5. The part number still goes in the post title"} />
+          </div>
+        )}
+
+        {projectMode === "story" && (
+          <div className="grid animate-fade-up gap-4 rounded-xl2 border border-line bg-cream-50 p-4">
+            {!story.own && (
+              <>
+                <Field label="Style">
+                  {STORY_STYLES.map(([k, label, hint]) => <Chip key={k} active={story.style === k} onClick={() => setSt({ style: k })} title={hint}>{label}</Chip>)}
+                </Field>
+                <p className="-mt-2 text-xs text-ink-400">{STORY_STYLES.find(([k]) => k === story.style)?.[2]}</p>
+                <Field label="Length">
+                  {STORY_LENGTHS.map(([m, label]) => <Chip key={m} active={story.minutes === m} onClick={() => setSt({ minutes: m })}>{label}</Chip>)}
+                </Field>
+              </>
+            )}
+            <Field label="Language">
+              {Object.keys(LANG_VOICES).map((l) => <Chip key={l} active={story.language === l} onClick={() => setSt({ language: l, voice: LANG_VOICES[l][0][0] })}>{l}</Chip>)}
+            </Field>
+            <Field label="Narrator voice">
+              <select value={story.voice} onChange={(e) => setSt({ voice: e.target.value })} className="input w-full sm:w-auto">
+                <optgroup label="RinDrow narrators (free)">
+                  {LANG_VOICES[story.language].map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </optgroup>
+                {elVoices.length > 0 && <optgroup label="Your ElevenLabs voices">
+                  {elVoices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.detail ? `: ${v.detail}` : ""}</option>)}
+                </optgroup>}
+              </select>
+              <VoicePreview voice={story.voice} voices={elVoices} />
+            </Field>
+            <p className="text-xs text-ink-400">
+              {workspace && !workspace.broll
+                ? "Stock footage isn't set up on this RinDrow yet, so scenes show plain cards behind the captions."
+                : "Each scene gets stock footage from Pexels or Pixabay, a new shot about every 3 seconds, with word-by-word captions and headings for key points."}
+            </p>
           </div>
         )}
 
@@ -778,7 +867,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
         )}
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={projectMode === "recap" ? "Format" : "Aspect ratio"}>
-            {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}
+            {ASPECTS.filter((a) => projectMode !== "story" || a !== "original").map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}
               title={a === "original" ? "The video's own shape, whole frame: no crop or zoom" : undefined}>{a === "original" ? "Original" : a}</Chip>)}
           </Field>
           {projectMode === "recap" && (
@@ -957,12 +1046,12 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
               <Toggle on={progressBar} onChange={setProgressBar} label="Progress bar" hint="Retention bar along the bottom edge" />
               <Toggle on={fadeOut && !loopEnd} onChange={(v) => { setFadeOut(v); if (v) setLoopEnd(false); }} label="Fade out ending" hint="Soft picture + sound fade so clips never end on a hard cut" />
               <Toggle on={loopEnd} onChange={(v) => { setLoopEnd(v); if (v) setFadeOut(false); }} label="Loop ending" hint="The last moment blends into the first frame, so replays on TikTok, Reels and Shorts feel seamless. Replaces the fade out" />
-              {projectMode !== "recap" && <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />}
+              {!["recap", "story"].includes(projectMode) && <Toggle on={trimSilence} onChange={setTrimSilence} label="Trim dead air" hint="Start on the first word, end on the last. No awkward silence" />}
               <Toggle on={denoise} onChange={setDenoise} label="Reduce background noise" hint="Cleans hum, hiss and room noise from the voice" />
               <Toggle on={mirror} onChange={setMirror} label="Mirror video" hint="Flips the picture left to right. Captions and your watermark stay readable" />
-              {projectMode !== "recap" && <Toggle on={coldOpen} onChange={setColdOpen} label="Hook opener" hint="Each clip opens on its most gripping line, then plays from the start. Viewers decide in the first 3 seconds. With an AI key, the AI picks the line and writes the hook title" />}
-              {projectMode !== "recap" && <Toggle on={pace} onChange={setPace} label="Pace tightener" hint={'Cuts um, uh and stutters like "I I think" and trims dead air between sentences. Laughs, reactions and music stay'} />}
-              {projectMode !== "recap" && <Toggle on={smartCuts} onChange={setSmartCuts} label="Smart cuts" hint="Tightens pauses inside each clip: empty ones are cut, slow ones with something to see are sped up, and strong moments (reactions, laughs, action) stay" />}
+              {!["recap", "story"].includes(projectMode) && <Toggle on={coldOpen} onChange={setColdOpen} label="Hook opener" hint="Each clip opens on its most gripping line, then plays from the start. Viewers decide in the first 3 seconds. With an AI key, the AI picks the line and writes the hook title" />}
+              {!["recap", "story"].includes(projectMode) && <Toggle on={pace} onChange={setPace} label="Pace tightener" hint={'Cuts um, uh and stutters like "I I think" and trims dead air between sentences. Laughs, reactions and music stay'} />}
+              {!["recap", "story"].includes(projectMode) && <Toggle on={smartCuts} onChange={setSmartCuts} label="Smart cuts" hint="Tightens pauses inside each clip: empty ones are cut, slow ones with something to see are sped up, and strong moments (reactions, laughs, action) stay" />}
               <Toggle on={maxEdit} onChange={setMaxEdit} label="Max edit" hint="High-energy recap style: the picture punches in on every other line and cuts back, like top commentary channels" />
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-xs font-semibold text-ink-500">Colour look</span>
@@ -970,7 +1059,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
                   <Chip key={id || "none"} active={grade === id} onClick={() => setGrade(id)}>{label}</Chip>
                 ))}
               </div>
-              {projectMode !== "recap" && (
+              {!["recap", "story"].includes(projectMode) && (
                 <div className="grid gap-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 text-xs font-semibold text-ink-500">B-roll</span>

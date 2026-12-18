@@ -119,7 +119,7 @@ Licences checked on GitHub. Re-check before shipping, and keep each project's li
 
 1. **HyperFrames** in the engine: three starter scene templates (title card, kinetic captions, image pan and zoom) and a sample render. Foundation for everything below.
 2. **Voiceover:** Kokoro (open source, local, near-zero cost; confirm licence) and Gemini TTS (more voices and languages); word timings from our Whisper step.
-3. **Story videos** (section 5) built on 1 and 2, with an image model (Google's via the Gemini key first; open models only after a per-model licence check).
+3. **Story videos** (section 5). **Built 2026-12-18 on our FFmpeg renderer, not HyperFrames yet** (HyperFrames renders every frame in headless Chrome: heavier on servers; keep it for animated templates later): topic or own script, AI scenes (text, stock search, heading), Kokoro voice, Pexels/Pixabay shots every ~3 s, gradient cards without a key, then the normal clip renderer (captions, format, watermark, Restyle). Originally planned built on 1 and 2, with an image model (Google's via the Gemini key first; open models only after a per-model licence check).
 4. **rea-video: "remake this style"** (original video with a reference's structure; never its footage, words or faces). **Built 2026-12-18 as "Break it down"** in Copy a look: shot-by-shot breakdown (time, words, role, seen, camera, on screen, why) and an original shot list for the user's topic, one vision request, no AI video generation (rea-video's remakes rely on paid video models).
 5. **OpenMotion guides:** brand-kit motion in every generated video.
 6. **Shotcraft-style recipes** rebuilt on HyperFrames: product promo and ad formats for a higher tier.

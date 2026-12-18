@@ -42,7 +42,7 @@ export function describe(post, tzOffsetMin = 0) {
   const f = post.features || {};
   const at = new Date((post.scheduleAt || post.postedAt || post.createdAt || 0) - tzOffsetMin * 60_000);
   return {
-    format: f.mode === "parts" ? "Parts of a video" : f.mode === "recap" ? "Movie recap" : "Best clips",
+    format: f.mode === "parts" ? "Parts of a video" : f.mode === "recap" ? "Movie recap" : f.mode === "story" ? "Story video" : "Best clips",
     captions: f.captions === false ? "No captions" : CAPTION_NAMES[f.captionStyle] || "Other",
     opening: f.coldOpen ? "Hook opener" : "Starts as filmed",
     broll: f.broll == null ? null : f.broll === "off" ? "No B-roll" : "With B-roll", // unknown for older posts

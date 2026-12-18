@@ -899,7 +899,7 @@ export default function ProjectView({ projectId }) {
           {["error", "canceled"].includes(project.status) && <RetryButton busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />}
           {project.status === "done" && clips.length > 0 && (
             <>
-              {!partsMode && !recapMode && !srcGone && (
+              {!partsMode && !recapMode && project.options?.mode !== "story" && !srcGone && (
                 <button onClick={() => { setMore((v) => !v); setRestyle(false); }} className={`btn-ghost ${more ? "border-clay text-clay-600" : ""}`}>
                   <PlusIcon width="16" height="16" /> More clips
                 </button>
@@ -1101,6 +1101,7 @@ export default function ProjectView({ projectId }) {
         projectId={project.id}
         sourceTitle={project.source?.title || ""}
         recap={recapMode}
+        editable={!recapMode && project.options?.mode !== "story"}
         onClose={() => setOpenClip(null)}
         onPrev={clipIndex > 0 ? () => setOpenClip(clips[clipIndex - 1]) : null}
         onNext={clipIndex >= 0 && clipIndex < clips.length - 1 ? () => setOpenClip(clips[clipIndex + 1]) : null}

@@ -601,7 +601,8 @@ function GuestPublish() {
   );
 }
 
-export default function ClipModal({ clip, projectId, sourceTitle, recap = false, onClose, onPrev, onNext }) {
+export default function ClipModal({ clip, projectId, sourceTitle, recap = false, editable = true, onClose, onPrev, onNext }) {
+  const tabs = editable ? TABS : TABS.filter(([k]) => k !== "edit"); // recaps and story videos: restyle the whole project instead
   const [tab, setTab] = useState("details");
   const { isGuest } = useAuth();
 
@@ -660,8 +661,8 @@ export default function ClipModal({ clip, projectId, sourceTitle, recap = false,
             </button>
           </div>
           <div className="sticky top-0 z-20 bg-paper px-4 pb-2 pt-3 sm:px-5 sm:pt-4 md:static md:pb-0">
-            <div role="tablist" className="grid grid-cols-3 gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line">
-              {TABS.map(([k, label, icon]) => (
+            <div role="tablist" className={`grid ${tabs.length === 3 ? "grid-cols-3" : "grid-cols-2"} gap-1 rounded-full bg-cream-100 p-1 ring-1 ring-line`}>
+              {tabs.map(([k, label, icon]) => (
                 <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                   className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-2.5 text-sm font-extrabold sm:gap-2 sm:px-4 tracking-tight transition ${tab === k ? "bg-white text-ink shadow-[0_4px_14px_-6px_rgba(15,11,30,0.35)] ring-1 ring-line" : "text-ink-500 hover:text-ink"}`}>
                   <span className={tab === k ? "text-clay" : ""}>{icon}</span>{label}

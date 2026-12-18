@@ -484,14 +484,15 @@ def _film_title(project_dir: Path) -> str | None:
         return None
 
 
-def _render_recap(project_dir: Path, cfg: Config, log, manifest: Manifest, previous=None, explicit=None) -> None:
+def _render_recap(project_dir: Path, cfg: Config, log, manifest: Manifest, previous=None, explicit=None,
+                  folder: str = "recap") -> None:
     """The finished recap through the normal clip renderer: any format with smart framing,
     burned-in word captions, watermark, mirror, title card, progress bar, loop ending.
     The narration is designed, so nothing is trimmed, tightened or re-captioned by AI."""
-    out_dir = project_dir / "recap"
+    out_dir = project_dir / folder
     ana = Analysis.model_validate_json((out_dir / "analysis.json").read_text(encoding="utf-8"))
     cand = ClipCandidate.model_validate_json((out_dir / "candidate.json").read_text(encoding="utf-8"))
-    rcfg = dataclasses.replace(cfg, mode="recap", trim_silence=False, smart_cuts=False, pace=False, cold_open=False,
+    rcfg = dataclasses.replace(cfg, mode="story" if folder == "story" else "recap", trim_silence=False, smart_cuts=False, pace=False, cold_open=False,
                                ai_captions=False, fill=False, lead_pad_s=0.0, tail_pad_s=0.0)
     _render_clips([cand], ana, project_dir, rcfg, log, manifest, previous, explicit=explicit)
     meta_p = out_dir / "meta.json"
@@ -565,6 +566,52 @@ def _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, 
     return manifest
 
 
+def run_story(project_dir: Path, cfg: Config, request: dict, progress: ProgressFn | None = None) -> Manifest:
+    """A story video from a topic or a script (story.py), then the normal renderer."""
+    from . import story
+    from .stages.plan import aspect_dims
+    from .voiceover import DEFAULT_VOICE, voice_ok
+
+    def log(msg: str) -> None:
+        if progress:
+            progress(msg)
+
+    project_dir = Path(project_dir).resolve()
+    project_dir.mkdir(parents=True, exist_ok=True)
+    cfg = dataclasses.replace(cfg, mode="story")
+    log("[ingest] no source video: making one from your story")
+    log("[transcribe] nothing to transcribe")
+    log("[analyze] nothing to analyze")
+    script = story.write_script(project_dir, cfg, request.get("topic") or "", request.get("script") or "",
+                                float(request.get("minutes") or 1), request.get("style") or "explainer",
+                                request.get("language") or "English", log=log)
+    log(f"[select] script ready: {len(script['scenes'])} scenes")
+    voice = request.get("voice") or DEFAULT_VOICE
+    if not voice_ok(voice):
+        if str(voice).startswith("el:"):
+            log("[render] no ElevenLabs key saved: using the free RinDrow narrator")
+        voice = DEFAULT_VOICE
+    w, h = aspect_dims(cfg.aspect if cfg.aspect != "original" else "9:16")
+    story.assemble(project_dir, cfg, voice, w, h, log=log)
+    story.build_analysis(project_dir, cfg, log=log)
+    ana = Analysis.model_validate_json((project_dir / "story" / "analysis.json").read_text(encoding="utf-8"))
+    write_atomic(project_dir / "candidates.json", "[]")
+    srt_path = project_dir / "transcript.srt"
+    write_srt(ana.sentences, srt_path)
+    manifest = Manifest(
+        project=project_dir.name, project_dir=str(project_dir), source=ana.source, language=ana.language,
+        transcript_srt=str(srt_path), analysis_json=str(project_dir / "analysis.json"),
+        candidates_json=str(project_dir / "candidates.json"),
+        n_words=len(ana.words), n_sentences=len(ana.sentences), n_candidates=0, n_selected=1,
+        llm_used=cfg.llm_enabled, n_requested=1, clips=[], complete=False,
+    )
+    _render_recap(project_dir, cfg, log, manifest, folder="story")
+    manifest.complete = True
+    write_atomic(project_dir / "manifest.json", manifest.model_dump_json(indent=2))
+    log(f"[done] {sum(1 for c in manifest.clips if c.status == 'ready')} clips ready")
+    return manifest
+
+
 def rerender_project(
     project_dir: Path,
     cfg: Config,
@@ -579,6 +626,16 @@ def rerender_project(
 
     cfg.validate()
     project_dir = project_dir.resolve()
+    if (project_dir / "story" / "candidate.json").exists():
+        manifest_path = project_dir / "manifest.json"
+        manifest = Manifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+        manifest.complete = False
+        log(f"[render] re-rendering the story as {cfg.aspect} / {cfg.caption_style_id}")
+        _render_recap(project_dir, cfg, log, manifest, {c.id: c for c in manifest.clips}, explicit={"clip_01"}, folder="story")
+        manifest.complete = True
+        write_atomic(manifest_path, manifest.model_dump_json(indent=2))
+        log(f"[done] {sum(1 for c in manifest.clips if c.status == 'ready')} clips ready")
+        return manifest
     if (project_dir / "recap" / "candidate.json").exists():
         manifest_path = project_dir / "manifest.json"
         manifest = Manifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
@@ -715,7 +772,7 @@ def _translation_for(
 
 
 def _broll_on(cfg: Config) -> bool:
-    return cfg.broll in ("light", "more") and cfg.mode != "recap"
+    return cfg.broll in ("light", "more") and cfg.mode not in ("recap", "story")
 
 
 def _broll_queries(selected, analysis: Analysis, project_dir: Path, cfg: Config, log: ProgressFn) -> dict[str, str]:
@@ -875,7 +932,13 @@ def _render_clips(
                 plan.effects.punches = punch_segments(
                     [w for w in src_words if w.end > plan.in_ and w.start < plan.out], plan.in_, plan.out)
             from .stages.overlay import clip_texts
-            plan.effects.texts = clip_texts(edits.get("texts"), plan.in_, plan.duration)
+            texts_in = edits.get("texts")
+            if texts_in is None and cfg.mode == "story":  # the story's scene headings
+                try:
+                    texts_in = json.loads((project_dir / "story" / "texts.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    texts_in = None
+            plan.effects.texts = clip_texts(texts_in, plan.in_, plan.duration)
             rx = edits.get("reaction") if isinstance(edits.get("reaction"), dict) else None
             rfile = clips_dir / str((rx or {}).get("file", ""))
             if rx and rfile.name.startswith(f"{cand.id}.reaction.") and rfile.exists():
