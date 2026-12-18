@@ -1008,6 +1008,11 @@ def _render_clips(
             rmode = "smart" if clip_layout else cfg.reframe_mode
             if cfg.aspect == "original":  # the video as it is: whole frame, no crop, no tracking zoom
                 clip_layout, rmode = None, "fit"
+            elif cfg.mode in ("recap", "story") and not clip_layout and ana.source.width and ana.source.height \
+                    and abs(plan.out_w / plan.out_h - ana.source.width / ana.source.height) < 0.03:
+                # same shape in and out (a 16:9 film recapped as 16:9): nothing to reframe, so no
+                # face tracking (it took minutes on a long recap and changed nothing)
+                rmode = "fit"
             reframe(ana.source, plan, mode=rmode, scene_cuts=ana.scene_cuts,
                     progress=lambda m, c=cand: log(f"[reframe {c.id}] {m}"), speech=speech,
                     layout_lock=clip_layout or cfg.layout_lock, border=cfg.borders,
