@@ -83,6 +83,18 @@ export const api = {
   cancel: (id) => call(`/api/projects/${id}/cancel`, { method: "POST" }),
   retry: (id) => call(`/api/projects/${id}/retry`, { method: "POST" }),
   remakes: () => call("/api/remakes"),
+  music: () => call("/api/music"),
+  addMusic: async (file, { title, mood, credit }) => {
+    const fd = new FormData();
+    fd.append("title", title); fd.append("mood", mood); fd.append("credit", credit || "");
+    fd.append("file", file);
+    let res;
+    try { res = await fetch("/api/admin/music", { method: "POST", body: fd }); } catch { throw new ApiError("Can't reach the RinDrow server.", 0); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
+    return data;
+  },
+  deleteMusic: (id) => call(`/api/admin/music/${encodeURIComponent(id)}`, { method: "DELETE" }),
   deleteRemake: (id) => call(`/api/remakes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   styleClone: (url, opts = {}) => call("/api/style-clone", { method: "POST", body: { url, ...opts } }),
   rerender: (id, options) => call(`/api/projects/${id}/rerender`, { method: "POST", body: options }),

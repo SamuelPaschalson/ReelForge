@@ -25,6 +25,13 @@ const STDERR_CAP = 64 * 1024;
 
 export class QueueFull extends Error {}
 
+// Background music: off | auto | a mood | a library track id (t_ + 12 characters).
+export const MUSIC_MOODS = ["calm", "upbeat", "dramatic"];
+export const MUSIC_ID_RE = /^t_[A-Za-z0-9_-]{12}$/;
+export function musicChoice(v) {
+  return v === "auto" || MUSIC_MOODS.includes(v) || MUSIC_ID_RE.test(v || "") ? v : "off";
+}
+
 // The AI provider was only busy (overloaded, high demand, rate limited): wait and try again by
 // itself instead of failing. Waits grow: 2, 5, 10, then 20 minutes; after that it is a failure.
 export const BUSY_RE = /is busy right now|high demand|overloaded|busy or unavailable|stopped answering|rate.?limit/i;
@@ -115,6 +122,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.pace ? "--pace" : "--no-pace");
   args.push("--grade", o.grade || "none");
   if (o.mode !== "recap") args.push("--broll", ["light", "more"].includes(o.broll) ? o.broll : "off");
+  args.push("--music", musicChoice(o.music));
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");
   args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
@@ -342,6 +350,7 @@ class JobRunner {
         REELFORGE_YTDLP_COOKIES: getSetting("YTDLP_COOKIES") || "",
         PEXELS_API_KEY: getSetting("PEXELS_API_KEY") || "",
         PIXABAY_API_KEY: getSetting("PIXABAY_API_KEY") || "",
+        REELFORGE_MUSIC_DIR: path.join(DATA_DIR, "music"),
         REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
         REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") || "",
         REELFORGE_YTDLP_POT_URL: getSetting("YTDLP_POT_URL") || "",
@@ -431,7 +440,8 @@ class JobRunner {
     if (ev.stage === "render" && state.totalClips) {
       const done = (state.doneClips ||= new Set());
       if (ev.clipDone) done.add(ev.clipDone.clip);
-      stagePct = Math.round((100 * done.size) / state.totalClips);
+      const inClip = ev.token === "render" && ev.clip && !done.has(ev.clip) ? parseInt(ev.text.match(/^rendering (\d+)%/)?.[1] || "0", 10) : 0;
+      stagePct = Math.round((100 * done.size + inClip) / state.totalClips);
       patch.totalClips = state.totalClips;
     }
     const pct = overallPct(ev.stage, stagePct ?? 0);

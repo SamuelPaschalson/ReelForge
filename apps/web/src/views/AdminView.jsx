@@ -6,6 +6,7 @@ import PlatformIcon, { GoogleG } from "../components/PlatformIcon.jsx";
 import AdminAnalytics from "./AdminAnalytics.jsx";
 import AdminWaitlist from "./AdminWaitlist.jsx";
 import AdminPartners from "./AdminPartners.jsx";
+import AdminMusicCard from "../components/AdminMusicCard.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
 import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon, FilmIcon } from "../components/Icons.jsx";
 
@@ -679,6 +680,7 @@ function Platforms() {
       <SignupDefaultCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <YouTubeDownloadsCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <FreeWatermarkCard />
+      <AdminMusicCard />
       <ExplainerCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <InvitesCard settings={data.settings} onSaved={(settings) => setData((d) => ({ ...d, settings }))} />
       <div className="mb-5 flex items-start gap-3 rounded-2xl border border-clay/20 bg-clay-100/50 p-4 text-sm text-ink-600">

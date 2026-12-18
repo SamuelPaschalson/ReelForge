@@ -120,7 +120,11 @@ export function friendly(ev, state = {}) {
     if (token === "qa" && clip) return ev.clipDone?.ok ? `${unit} ${n}${of} ready` : `${unit} ${n}${of} needs attention`;
     if (token === "translate") return "Translating captions…";
     if (token === "reframe" && clip) return /^split screen/.test(text) ? `Split screen for clip ${n}${of}: two speakers` : `Tracking faces for clip ${n}${of}…`;
-    if (token === "render" && clip) return /unchanged/.test(text) ? `Clip ${n}${of} already done` : `Rendering clip ${n}${of}…`;
+    if (token === "render" && clip) {
+      if (/unchanged/.test(text)) return `Clip ${n}${of} already done`;
+      const rp = text.match(/^rendering (\d+)%/);
+      return rp ? `Rendering clip ${n}${of}… ${rp[1]}%` : `Rendering clip ${n}${of}…`;
+    }
     if (token === "done") return state.mode === "parts" ? "All parts rendered" : "All clips rendered";
     if (!clip) { // recap and story steps
       const vs = text.match(/^voicing sentence (\d+) of (\d+)/);

@@ -12,7 +12,8 @@ import { spawn } from "node:child_process";
 import { ENGINE_DIR, REPO_ROOT } from "./src/paths.js";
 import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src/paths.js";
 import { store, STAGES } from "./src/store.js";
-import { jobs, QueueFull } from "./src/jobs.js";
+import { jobs, QueueFull, musicChoice, MUSIC_MOODS, MUSIC_ID_RE } from "./src/jobs.js";
+import { writeJsonAtomic } from "./src/fsutil.js";
 import { PRICING, creditBreakdown, sourceSecondsOf } from "./src/credits.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabled } from "./src/db.js";
 import { rateLimiter, securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
@@ -218,6 +219,7 @@ function parseOptions(body, plan) {
     pace: boolOf(b.pace, false),
     grade: ["cinematic", "vivid", "moody", "warm"].includes(b.grade) ? b.grade : null,
     broll: ["light", "more"].includes(b.broll) ? b.broll : "off",
+    music: musicChoice(b.music),
     // smart framing: which layouts (auto mixes them) and what sits between panels
     layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",
     borders: ["none", "line", "gap"].includes(b.borders) ? b.borders : "none",
@@ -865,6 +867,73 @@ const SAMPLE_LINES = {
   Italian: "Pensavano che la casa fosse vuota. Si sbagliavano. E quello che è successo dopo ha cambiato tutto.",
   Chinese: "他们以为房子是空的。他们错了。接下来发生的事改变了一切。",
 };
+// ---------------------------------------------------------------- background music
+// RinDrow's own tracks per mood (made by code: nobody can claim them) plus the admin's library
+// in DATA_DIR/music (index.json + files), for tracks the admin has the rights to.
+const MUSIC_DIR = path.join(DATA_DIR, "music");
+const MUSIC_INDEX = path.join(MUSIC_DIR, "index.json");
+const MUSIC_EXT = { "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/ogg": ".ogg" };
+const musicLibrary = () => (readJson(MUSIC_INDEX) || []).filter((t) => t && MUSIC_ID_RE.test(t.id) && /^[A-Za-z0-9_-]+\.(mp3|wav|m4a|ogg)$/.test(t.file || ""));
+const musicView = (t) => ({ id: t.id, title: t.title, mood: t.mood, credit: t.credit || null });
+app.get("/api/music", wrap(async (_req, res) => {
+  res.set("Cache-Control", "no-store").json({ moods: MUSIC_MOODS, tracks: musicLibrary().map(musicView) });
+}));
+const musicBeds = new Map(); // mood -> Promise while it's being made
+app.get("/api/music/:id/preview", wrap(async (req, res) => {
+  const id = String(req.params.id || "");
+  if (MUSIC_MOODS.includes(id)) {
+    const dir = path.join(PROJECTS_DIR, "_music"); // the same file the engine uses for renders
+    const file = path.join(dir, `bed_${id}.wav`);
+    if (!fs.existsSync(file)) {
+      if (!musicBeds.has(id)) {
+        fs.mkdirSync(dir, { recursive: true });
+        const tmp = path.join(dir, `bed_${id}.${crypto.randomBytes(4).toString("hex")}.part.wav`);
+        musicBeds.set(id, runEngine(["music-bed", "--mood", id, "--out", tmp], 120_000, null, "We couldn't play this track right now. Try again.")
+          .then(() => { if (!fs.existsSync(file)) fs.renameSync(tmp, file); })
+          .finally(() => { musicBeds.delete(id); fs.rmSync(tmp, { force: true }); }));
+      }
+      await musicBeds.get(id);
+    }
+    return res.set("Cache-Control", "public, max-age=86400").type("audio/wav").sendFile(file);
+  }
+  const t = musicLibrary().find((x) => x.id === id);
+  if (!t) throw new HttpError(404, "Unknown track.");
+  res.set("Cache-Control", "public, max-age=86400").sendFile(path.join(MUSIC_DIR, t.file));
+}));
+const musicUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 6, fieldSize: 400 } });
+app.post("/api/admin/music", requireRole("superadmin"), (req, res, next) => musicUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Tracks can be up to 20 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  if (!req.file) throw new HttpError(400, "Choose an audio file.");
+  const b = req.file.buffer;
+  // the type comes from the bytes, not the name: MP3 (ID3 or frame sync), WAV, M4A (ftyp), OGG
+  const kind = b.slice(0, 3).toString("latin1") === "ID3" || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) ? ".mp3"
+    : b.slice(0, 4).toString("latin1") === "RIFF" && b.slice(8, 12).toString("latin1") === "WAVE" ? ".wav"
+      : b.slice(4, 8).toString("latin1") === "ftyp" ? ".m4a"
+        : b.slice(0, 4).toString("latin1") === "OggS" ? ".ogg" : null;
+  if (!kind) throw new HttpError(400, "That isn't an MP3, WAV, M4A or OGG file.");
+  const title = String(req.body?.title || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60);
+  if (!title) throw new HttpError(400, "Give the track a title.");
+  const mood = MUSIC_MOODS.includes(req.body?.mood) ? req.body.mood : "calm";
+  const credit = String(req.body?.credit || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 120) || null;
+  const list = musicLibrary();
+  if (list.length >= 200) throw new HttpError(409, "The library is full (200 tracks). Remove some first.");
+  const id = `t_${crypto.randomBytes(9).toString("base64url").slice(0, 12)}`;
+  fs.mkdirSync(MUSIC_DIR, { recursive: true });
+  fs.writeFileSync(path.join(MUSIC_DIR, `${id}${kind}`), b);
+  writeJsonAtomic(MUSIC_INDEX, [...list, { id, file: `${id}${kind}`, title, mood, credit, addedAt: Date.now() }]);
+  res.json({ track: musicView({ id, title, mood, credit }) });
+}));
+app.delete("/api/admin/music/:id", requireRole("superadmin"), wrap(async (req, res) => {
+  const list = musicLibrary();
+  const t = list.find((x) => x.id === req.params.id);
+  if (!t) throw new HttpError(404, "Unknown track.");
+  writeJsonAtomic(MUSIC_INDEX, list.filter((x) => x.id !== t.id));
+  fs.rmSync(path.join(MUSIC_DIR, t.file), { force: true });
+  res.json({ ok: true });
+}));
+
 const voiceSamples = new Map(); // voice -> Promise while it's being made
 app.get("/api/voices/:voice/sample", wrap(async (req, res) => {
   const voice = String(req.params.voice || "");
@@ -1798,7 +1867,7 @@ app.post("/api/publish", wrap(async (req, res) => {
 // Watches a YouTube channel or playlist and turns every new upload into posts.
 const autopilots = new Autopilots();
 const AUTOPILOT_KEYS = ["aspect", "captionStyle", "model", "brandKitId", "hookTitle", "progressBar", "coldOpen", "pace",
-  "smartCuts", "loopEnd", "creator", "cleanMetadata", "partLen", "partLabel", "watermarkMode", "watermark", "sfx", "denoise", "grade", "language", "broll"];
+  "smartCuts", "loopEnd", "creator", "cleanMetadata", "partLen", "partLabel", "watermarkMode", "watermark", "sfx", "denoise", "grade", "language", "broll", "music"];
 
 async function autopilotUser(id) {
   if (!dbEnabled()) return null;
