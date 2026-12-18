@@ -92,6 +92,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push(o.coldOpen ? "--cold-open" : "--no-cold-open");
   args.push(o.pace ? "--pace" : "--no-pace");
   args.push("--grade", o.grade || "none");
+  if (o.mode !== "recap") args.push("--broll", ["light", "more"].includes(o.broll) ? o.broll : "off");
   args.push(o.trimSilence === false ? "--no-trim" : "--trim");
   args.push("--caption-lang", o.captionLang || "original");
   args.push(o.cleanMetadata === false ? "--keep-meta" : "--clean-meta");
@@ -317,6 +318,8 @@ class JobRunner {
         ...(project.options?.guestLimits ? { REELFORGE_MAX_SOURCE_S: String(60 * Math.max(5, parseInt(process.env.GUEST_MAX_MINUTES, 10) || 30)) } : {}),
         ...engineAiEnv(ai),
         REELFORGE_YTDLP_COOKIES: getSetting("YTDLP_COOKIES") || "",
+        PEXELS_API_KEY: getSetting("PEXELS_API_KEY") || "",
+        PIXABAY_API_KEY: getSetting("PIXABAY_API_KEY") || "",
         REELFORGE_YTDLP_PROXY: getSetting("YTDLP_PROXY") || "",
         REELFORGE_YTDLP_PLAYER_CLIENT: getSetting("YTDLP_PLAYER_CLIENT") || "",
         REELFORGE_YTDLP_POT_URL: getSetting("YTDLP_POT_URL") || "",

@@ -209,6 +209,8 @@ class EffectsPlan(BaseModel):
     texts: list[dict] = Field(default_factory=list)  # text added in the editor: {text, start, end (clip s), pos, style}
     # the user's own reaction video: {path, pos: tl|tr|bl|br|top|bottom, audio: mix|mute, has_audio}
     reaction: Optional[dict] = None
+    # stock-footage cutaways, clip seconds: [{t, d, path, query, source, id}] (drawn under captions)
+    broll: list[dict] = Field(default_factory=list)
 
 
 class EditPlan(BaseModel):

@@ -81,7 +81,7 @@ export default function ResultsView() {
     try {
       const list = await api.autopilots();
       for (const ap of list) {
-        const patch = { settings: { ...(s.captionStyle ? { captionStyle: s.captionStyle } : {}), ...(s.coldOpen != null ? { coldOpen: s.coldOpen } : {}) } };
+        const patch = { settings: { ...(s.captionStyle ? { captionStyle: s.captionStyle } : {}), ...(s.coldOpen != null ? { coldOpen: s.coldOpen } : {}), ...(s.broll ? { broll: s.broll } : {}) } };
         if (s.postHour != null) { const d = new Date(); d.setHours(s.postHour, 0, 0, 0); patch.anchor = d.toISOString(); }
         await api.updateAutopilot(ap.id, patch);
         aps += 1;

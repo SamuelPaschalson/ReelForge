@@ -103,9 +103,9 @@ export const intensityOf = (o) => INTENSITIES.find((l) => Object.entries(l.set).
 
 const EXTS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"];
 
-function Chip({ active, onClick, children, title }) {
+function Chip({ active, onClick, children, title, disabled = false }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={`chip ${active ? "chip-on" : "chip-off"}`}>
+    <button type="button" title={title} onClick={onClick} disabled={disabled} className={`chip ${active ? "chip-on" : "chip-off"} disabled:cursor-not-allowed disabled:opacity-50`}>
       {children}
     </button>
   );
@@ -195,6 +195,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [coldOpen, setColdOpen] = useState(learned.coldOpen === true);
   const [pace, setPace] = useState(false);
   const [grade, setGrade] = useState("");
+  const [broll, setBroll] = useState(["light", "more"].includes(learned.broll) ? learned.broll : "off");
   const [layoutLock, setLayoutLock] = useState("auto");
   const [borders, setBorders] = useState("none");
   const [layoutStay, setLayoutStay] = useState(false);
@@ -394,7 +395,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
+          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, broll: projectMode === "recap" ? "off" : broll, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -874,6 +875,23 @@ export default function Uploader({ onCreated, preset = null }) {
                   <Chip key={id || "none"} active={grade === id} onClick={() => setGrade(id)}>{label}</Chip>
                 ))}
               </div>
+              {projectMode !== "recap" && (
+                <div className="grid gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-ink-500">B-roll</span>
+                    {[["off", "Off"], ["light", "Light"], ["more", "More"]].map(([id, label]) => (
+                      <Chip key={id} active={broll === id} onClick={() => setBroll(id)} disabled={id !== "off" && workspace && !workspace.broll}>{label}</Chip>
+                    ))}
+                  </div>
+                  <p className="text-xs text-ink-400">
+                    {workspace && !workspace.broll
+                      ? "Stock footage isn't set up on this RinDrow yet."
+                      : broll === "off"
+                        ? "Short stock-footage cutaways over what the speaker is talking about. Your voice and captions carry on over them."
+                        : `About one cutaway every ${broll === "more" ? 9 : 20} seconds, never over the hook. Swap or remove any of them in the clip editor.`}
+                  </p>
+                </div>
+              )}
               <Toggle on={aiCaptions} onChange={setAiCaptions} label="AI caption check" hint="Your connected AI fixes misheard names, slang and spelling in the captions. Timing stays exact; your own edits always win" />
               <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date, encoder and tag info from every export, and writes the clip's title in its place" />
               <div className="grid gap-1 sm:col-span-2">

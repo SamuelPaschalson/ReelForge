@@ -182,6 +182,7 @@ def run(
     cold_open: bool = typer.Option(None, "--cold-open/--no-cold-open", help="Hook Engine: open on the most gripping line"),
     pace: bool = typer.Option(None, "--pace/--no-pace", help="Pace Tightener: cut fillers, stutters and dead air"),
     grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
+    broll: str = typer.Option(None, "--broll", help="Stock-footage cutaways: off|light|more"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
     borders: str = typer.Option(None, "--borders", help="Smart framing: none|line|gap"),
@@ -257,6 +258,8 @@ def run(
         cfg.pace = pace
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
+    if broll is not None:
+        cfg.broll = broll if broll in ("light", "more") else "off"
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
@@ -315,6 +318,7 @@ def rerender(
     cold_open: bool = typer.Option(None, "--cold-open/--no-cold-open"),
     pace: bool = typer.Option(None, "--pace/--no-pace"),
     grade: str = typer.Option(None, "--grade"),
+    broll: str = typer.Option(None, "--broll"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
     borders: str = typer.Option(None, "--borders"),
@@ -345,6 +349,8 @@ def rerender(
         cfg.pace = pace
     if grade is not None:
         cfg.grade = grade if grade in GRADES else None
+    if broll is not None:
+        cfg.broll = broll if broll in ("light", "more") else "off"
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
