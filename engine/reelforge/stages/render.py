@@ -152,6 +152,17 @@ def build_filtergraph(
             parts[-1] = parts[-1][:-3] + "[apre]"
             parts.append(f"[{ridx}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo[rxa]")
             parts.append("[apre][rxa]amix=inputs=2:duration=first:normalize=0[a]")
+        mu = plan.effects.music
+        midx = inputs.get("music")
+        if mu and midx is not None:   # music under the voice: looped, faded, ducked when someone speaks
+            parts[-1] = parts[-1][:-3] + "[avo]"
+            fo = min(2.0, dur / 4)
+            parts.append("[avo]asplit=2[avo1][avsc]")
+            parts.append(f"[{midx}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,"
+                         f"volume={float(mu.get('db', -20)):.1f}dB,afade=t=in:st=0:d={min(1.0, dur / 4):.2f},"
+                         f"afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo:.2f}[mus]")
+            parts.append("[mus][avsc]sidechaincompress=threshold=0.02:ratio=4:attack=30:release=500[mduck]")
+            parts.append("[avo1][mduck]amix=inputs=2:duration=first:normalize=0[a]")
 
     if plan.layout == "audio":
         wave_h = H // 5
@@ -413,6 +424,11 @@ def render_clip(
     if rx and Path(rx.get("path", "")).exists():
         extra += ["-t", f"{duration:.3f}", "-i", str(Path(rx["path"]).resolve())]
         inputs["reaction"] = nxt
+        nxt += 1
+    mu = plan.effects.music
+    if has_audio and mu and Path(mu.get("path", "")).exists():
+        extra += ["-stream_loop", "-1", "-t", f"{duration:.3f}", "-i", str(Path(mu["path"]).resolve())]
+        inputs["music"] = nxt
         nxt += 1
     graph, audio_out = build_filtergraph(plan, has_audio, ass_path.name if ass_path else None, 1 if wm else None,
                                          inputs, np_ass_path.name if np_ass_path else None)

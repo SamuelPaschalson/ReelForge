@@ -88,6 +88,15 @@ export function friendly(ev, state = {}) {
       if (/failed/.test(text)) return "AI review unavailable, using local scoring";
       return null;
     }
+    // recaps and story videos: the script is written here, with live progress
+    const w = text.match(/^writing the script (\d+)%/);
+    if (w) return `Writing the script… ${w[1]}%`;
+    if (/^writing (your|a) /.test(text)) return "Writing the script…";
+    const ready = text.match(/^script ready: (\d+) lines/);
+    if (ready) return `Script ready: ${ready[1]} lines`;
+    if (/^translating the recap/.test(text)) return "Translating the recap…";
+    if (/^translating lines/.test(text)) return `Translating ${text.replace(/^translating /, "")}…`;
+    if (/^\d+ of \d+ film moments found/.test(text)) return text.charAt(0).toUpperCase() + text.slice(1);
     const parts = text.match(/^splitting into (\d+) parts? of about ([\d:]+)/);
     if (parts) return `Splitting into ${parts[1]} part${parts[1] === "1" ? "" : "s"} of about ${parts[2]}`;
     if (/^adding \d+ extra pick/.test(text)) return `Adding ${text.match(/(\d+)/)[1]} extra picks, as you asked`;
@@ -104,6 +113,22 @@ export function friendly(ev, state = {}) {
     if (token === "reframe" && clip) return /^split screen/.test(text) ? `Split screen for clip ${n}${of}: two speakers` : `Tracking faces for clip ${n}${of}…`;
     if (token === "render" && clip) return /unchanged/.test(text) ? `Clip ${n}${of} already done` : `Rendering clip ${n}${of}…`;
     if (token === "done") return state.mode === "parts" ? "All parts rendered" : "All clips rendered";
+    if (!clip) { // recap and story steps
+      const vs = text.match(/^voicing sentence (\d+) of (\d+)/);
+      if (vs) return `Recording the narration… ${vs[1]} of ${vs[2]} sentences`;
+      const re = text.match(/^reusing (\d+) of (\d+) voiced/);
+      if (re) return `Picking up the narration where it stopped (${re[1]} of ${re[2]} done)`;
+      const v = text.match(/^voicing (\d+) lines/);
+      if (v) return `Recording the narration (${v[1]} lines)…`;
+      const c = text.match(/^cut (\d+)\/(\d+)/);
+      if (c) return `Cutting scenes… ${c[1]} of ${c[2]}`;
+      const cs = text.match(/^cutting (\d+) excerpts/);
+      if (cs) return `Cutting ${cs[1]} scenes from the video…`;
+      if (/^mixing the narration/.test(text)) return "Mixing the narration over the film sound…";
+      if (/^timing every word/.test(text)) return "Timing the captions…";
+      if (/^black bars removed/.test(text)) return "Black bars removed";
+      if (/^transformation score/.test(text)) return text.charAt(0).toUpperCase() + text.slice(1);
+    }
     if (ev.totalClips) return `Rendering ${ev.totalClips} clips…`;
     return null;
   }

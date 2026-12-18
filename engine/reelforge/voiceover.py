@@ -252,16 +252,52 @@ def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT
     lgap = np.zeros(int(LINE_GAP_S * SAMPLE_RATE), dtype=np.float32)
     per_line = [split_sentences(line) for line in lines]
     jobs = [(sent, voice, speed, lang) for sents in per_line for sent in sents]
-    if len(lines) >= POOL_MIN_LINES:
+    # Each voiced sentence is kept until the whole narration is written, so a job that is
+    # stopped (a server restart, Try again) carries on where it was instead of starting over.
+    import hashlib
+    import json as _json
+    import shutil
+    cache = Path(out_wav).parent / "_tts"
+    cache.mkdir(parents=True, exist_ok=True)
+    files = [cache / f"{hashlib.sha1(_json.dumps(j).encode()).hexdigest()[:20]}.npy" for j in jobs]
+    results: list = [None] * len(jobs)
+    for i, f in enumerate(files):
+        if f.exists():
+            try:
+                results[i] = np.load(f)
+            except (OSError, ValueError):
+                results[i] = None
+    todo = [i for i, r in enumerate(results) if r is None]
+    total, done = len(jobs), len(jobs) - len(todo)
+    if done:
+        log(f"[recap] reusing {done} of {total} voiced sentences")
+    step = max(1, total // 12)
+
+    def keep(i: int, audio) -> None:
+        nonlocal done
+        audio = np.asarray(audio, dtype=np.float32)
+        results[i] = audio
+        tmp = files[i].with_suffix(".part.npy")
+        np.save(tmp, audio)
+        tmp.replace(files[i])
+        done += 1
+        if done % step == 0 or done == total:
+            log(f"[recap] voicing sentence {done} of {total}")
+
+    if len(todo) >= POOL_MIN_LINES:
         import os
-        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures import ProcessPoolExecutor, as_completed
         ensure_model(log)
         threads = max(1, (os.cpu_count() or 4) // 2)
         with ProcessPoolExecutor(2, initializer=_worker_init, initargs=(threads,)) as ex:
-            spoken = iter(list(ex.map(_worker_speak, jobs)))
-    else:
+            futs = {ex.submit(_worker_speak, jobs[i]): i for i in todo}
+            for fut in as_completed(futs):
+                keep(futs[fut], fut.result())
+    elif todo:
         k = _engine(log)
-        spoken = (np.asarray(k.create(*j[:1], voice=voice, speed=speed, lang=lang)[0], dtype=np.float32) for j in jobs)
+        for i in todo:
+            keep(i, k.create(jobs[i][0], voice=voice, speed=speed, lang=lang)[0])
+    spoken = iter(results)
     chunks, spans, n = [], [], 0
     for i, sents in enumerate(per_line):
         start = n / SAMPLE_RATE
@@ -279,6 +315,7 @@ def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT
     out_wav = Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(out_wav), np.concatenate(chunks), SAMPLE_RATE)
+    shutil.rmtree(cache, ignore_errors=True)
     return spans
 
 

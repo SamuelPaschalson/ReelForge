@@ -2436,6 +2436,21 @@ try {
 }
 await loadSettings();
 const restored = store.loadFromDisk();
+// A restart (a deploy, a crash, a code change in dev) no longer loses running jobs: they
+// carry on from the engine's cache. Twice at most per run, so a job that keeps crashing the
+// server can't loop, and only jobs from the last 6 hours.
+function resumeInterrupted() {
+  if (process.env.DESKTOP_MODE === "1") return;
+  for (const id of store.interruptedNow || []) {
+    const p = store.get(id);
+    if (!p || !p.interrupted || (p.autoResumes || 0) >= 2 || Date.now() - (p.updatedAt || 0) > 6 * 3600_000) continue;
+    if (p.source?.kind === "upload" && !fs.existsSync(p.source.input)) continue;
+    store.resetForRun(id, p.job === "rerender" ? "rerender" : "run", { auto: true });
+    store.update(id, { autoResumes: (p.autoResumes || 0) + 1 });
+    store.addLog(id, "Carrying on after a server restart");
+    try { jobs.enqueue(id); } catch (e) { console.warn("[resume]", id, e.message); }
+  }
+}
 const nAccounts = dbEnabled() ? await accounts.load() : 0;
 const nJobs = dbEnabled() ? await publisher.load() : 0;
 const firstAdmin = dbEnabled() ? await qOne(`SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at LIMIT 1`) : null;
@@ -2453,6 +2468,7 @@ if (dbEnabled()) {
 }
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
+try { resumeInterrupted(); } catch (e) { console.warn("[resume]", e.message); }
 setTimeout(runPurge, 2 * 60_000).unref();
 setInterval(runPurge, 60 * 60_000).unref();
 setInterval(() => tickRecapShorts().catch((e) => console.warn("[recap shorts]", e.message)), 30_000).unref();

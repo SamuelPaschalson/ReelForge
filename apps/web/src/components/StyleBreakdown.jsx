@@ -22,7 +22,7 @@ export default function StyleBreakdown({ breakdown: bd, shotList }) {
     <div className="mt-2 grid gap-4 rounded-xl border border-line bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 text-sm">
-          <p className="font-semibold text-ink">{bd.shots.length} shots in {sec(bd.duration)}, about {sec(bd.avgShotS)} each</p>
+          <p className="font-semibold text-ink">{bd.shots.length === 1 ? `One continuous shot, ${sec(bd.duration)}` : `${bd.shots.length} shots in ${sec(bd.duration)}, about ${sec(bd.avgShotS)} each`}</p>
           {bd.hook && <p className="mt-1 text-ink-600"><b className="text-ink">Hook:</b> {bd.hook}</p>}
           {bd.structure && <p className="mt-0.5 text-ink-600"><b className="text-ink">Shape:</b> {bd.structure}</p>}
         </div>

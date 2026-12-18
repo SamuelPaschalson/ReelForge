@@ -183,6 +183,7 @@ def run(
     pace: bool = typer.Option(None, "--pace/--no-pace", help="Pace Tightener: cut fillers, stutters and dead air"),
     grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
     broll: str = typer.Option(None, "--broll", help="Stock-footage cutaways: off|light|more"),
+    music: str = typer.Option(None, "--music", help="Background music: off|auto|calm|upbeat|dramatic|<library id>"),
     story_request: Path = typer.Option(None, "--story-request", help="Story video: JSON {topic|script, minutes, style, voice, language} (input is ignored)"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
@@ -261,6 +262,8 @@ def run(
         cfg.grade = grade if grade in GRADES else None
     if broll is not None:
         cfg.broll = broll if broll in ("light", "more") else "off"
+    if music is not None:
+        cfg.music = (music or "off")[:64]
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:
@@ -325,6 +328,7 @@ def rerender(
     pace: bool = typer.Option(None, "--pace/--no-pace"),
     grade: str = typer.Option(None, "--grade"),
     broll: str = typer.Option(None, "--broll"),
+    music: str = typer.Option(None, "--music"),
     layout: str = typer.Option(None, "--layout"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix"),
     borders: str = typer.Option(None, "--borders"),
@@ -357,6 +361,8 @@ def rerender(
         cfg.grade = grade if grade in GRADES else None
     if broll is not None:
         cfg.broll = broll if broll in ("light", "more") else "off"
+    if music is not None:
+        cfg.music = (music or "off")[:64]
     if layout:
         from .stages.smartlayout import LAYOUTS
         if layout not in LAYOUTS:

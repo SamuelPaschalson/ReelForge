@@ -123,7 +123,7 @@ def extract_json(text: str) -> dict:
 def _call_claude(prompt: str, cfg: Config) -> dict:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, max_retries=3, timeout=180.0)
+    client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, max_retries=2, timeout=anthropic.Timeout(120.0, connect=15.0))
     base = dict(
         model=cfg.llm_model,
         max_tokens=_MAX_TOKENS,
@@ -215,7 +215,8 @@ def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens
     return extract_json(text)
 
 
-def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int = _MAX_TOKENS) -> dict:
+def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int = _MAX_TOKENS,
+                  progress=None) -> dict:
     """Call the selected AI provider; if it has no key or fails, switch to the
     backup provider (when one is configured) before giving up."""
     plan = []
@@ -226,11 +227,12 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
         default = "gemini-flash-latest" if fb == "gemini" else "claude-haiku-5-5"
         plan.append((fb, cfg.llm_fallback_model or default))
     if not plan:
-        return _generate_with(prompt, cfg, system, schema, max_tokens)  # raises the clear "not configured" error
+        return _generate_with(prompt, cfg, system, schema, max_tokens, progress)  # raises the clear "not configured" error
     last: Exception | None = None
     for i, (provider, model) in enumerate(plan):
         try:
-            return _generate_with(prompt, dataclasses.replace(cfg, llm_provider=provider, llm_model=model), system, schema, max_tokens)
+            return _generate_with(prompt, dataclasses.replace(cfg, llm_provider=provider, llm_model=model), system, schema,
+                                  max_tokens, progress)
         except Exception as exc:  # noqa: BLE001 - any provider failure moves on to the backup
             last = exc
             if i + 1 < len(plan):
@@ -238,21 +240,40 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
     raise last  # type: ignore[misc]
 
 
-def _generate_with(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int) -> dict:
+def _stream_claude(client, kwargs: dict, progress=None):
+    """Stream the reply. A long answer (a 10-minute recap script) can take minutes to write:
+    streaming has no whole-request timeout to hit (the old way timed out and started again
+    from zero, up to 4 times), and progress(chars) can report how far along it is."""
+    with client.messages.stream(**kwargs) as st:
+        n, last = 0, 0.0
+        for chunk in st.text_stream:
+            n += len(chunk)
+            if progress and n - last >= 400:
+                last = n
+                try:
+                    progress(n)
+                except Exception:  # noqa: BLE001 - progress is only for show
+                    pass
+        return st.get_final_message()
+
+
+def _generate_with(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int, progress=None) -> dict:
     if cfg.llm_provider == "claude":
         if not cfg.anthropic_api_key:
             raise RuntimeError("Anthropic API key is not configured")
         import anthropic
 
-        client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, max_retries=3, timeout=180.0)
+        # timeout = the longest wait between streamed pieces, not for the whole answer
+        client = anthropic.Anthropic(api_key=cfg.anthropic_api_key, max_retries=2,
+                                     timeout=anthropic.Timeout(120.0, connect=15.0))
         base = dict(model=cfg.llm_model, max_tokens=max_tokens, system=system,
                     messages=[{"role": "user", "content": prompt}])
         try:
-            resp = client.messages.create(**base, output_config={
+            resp = _stream_claude(client, {**base, "output_config": {
                 "effort": "low", "format": {"type": "json_schema", "schema": schema},
-            })
+            }}, progress)
         except TypeError:
-            resp = client.messages.create(**base)
+            resp = _stream_claude(client, base, progress)
         if resp.stop_reason == "refusal":
             raise RuntimeError("model declined this request")
         if resp.stop_reason == "max_tokens":

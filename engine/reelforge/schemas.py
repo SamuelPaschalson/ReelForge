@@ -211,6 +211,8 @@ class EffectsPlan(BaseModel):
     reaction: Optional[dict] = None
     # stock-footage cutaways, clip seconds: [{t, d, path, query, source, id}] (drawn under captions)
     broll: list[dict] = Field(default_factory=list)
+    # background music under the voice: {path, db, title, credit} (looped, faded, ducked)
+    music: Optional[dict] = None
 
 
 class EditPlan(BaseModel):

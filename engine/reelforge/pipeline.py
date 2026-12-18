@@ -732,7 +732,7 @@ def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
         "max_edit": cfg.max_edit, "grade": cfg.grade, "smart_cuts": cfg.smart_cuts, "cold_open": cfg.cold_open,
-        "pace": cfg.pace, "broll": cfg.broll,
+        "pace": cfg.pace, "broll": cfg.broll, "music": cfg.music,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -747,6 +747,7 @@ def _render_key(plan, cfg: Config, style, lang: str | None, edits: dict | None =
         "lang": lang,
         "edits": edits or {},
         "broll": cfg.broll,
+        "music": cfg.music,
         "v": RENDER_VERSION,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
@@ -769,6 +770,23 @@ def _translation_for(
     mapping = translate_texts(texts, lang, cfg, project_dir / "translations" / f"{lang}.json",
                               progress=lambda m: log(f"[translate] {m}"))
     return lang, mapping
+
+
+def _music_for(cand, cfg: Config, story_style: str | None, log: ProgressFn) -> dict | None:
+    """The clip's background music ({path, db, title, credit}) or None. Never stops a render."""
+    if not cfg.music or cfg.music == "off":
+        return None
+    from . import music
+    try:
+        hit = music.pick(cfg.music, story_style, cand.id, Path(cfg.work_dir) / "_music")
+    except Exception as exc:  # noqa: BLE001
+        log(f"[music] skipped ({str(exc)[:120]})")
+        return None
+    if not hit:
+        return None
+    db = music.LEVEL_DB["story" if cfg.mode in ("story", "recap") else "clips"]
+    log(f"[music {cand.id}] {hit.get('title') or hit['mood']}")
+    return {**hit, "db": db}
 
 
 def _broll_on(cfg: Config) -> bool:
@@ -836,6 +854,12 @@ def _render_clips(
     lang, mapping = _translation_for(selected, analysis, project_dir, cfg, log)
     log(f"[render] {len(selected)} clips to render")
     broll_queries = _broll_queries(selected, analysis, project_dir, cfg, log)
+    music_style = None
+    if (project_dir / "story" / "script.json").exists():
+        try:
+            music_style = json.loads((project_dir / "story" / "script.json").read_text(encoding="utf-8")).get("style")
+        except (OSError, ValueError):
+            pass
 
     for cand in selected:
         out = ClipOutput(id=cand.id, aspect=cfg.aspect, status="rendering",
@@ -1048,6 +1072,7 @@ def _render_clips(
             if holds:
                 plan.effects.reaction = None
             plan.effects.broll = _broll_for(cand, plan, ana, edits, broll_queries, cfg, clips_dir, log)
+            plan.effects.music = _music_for(cand, cfg, music_style, log) if ana.source.has_audio else None
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=ana.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"), np_ass_path=np_ass)
             if holds:
