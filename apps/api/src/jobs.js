@@ -25,6 +25,16 @@ const STDERR_CAP = 64 * 1024;
 
 export class QueueFull extends Error {}
 
+// The AI provider was only busy (overloaded, high demand, rate limited): wait and try again by
+// itself instead of failing. Waits grow: 2, 5, 10, then 20 minutes; after that it is a failure.
+export const BUSY_RE = /is busy right now|high demand|overloaded|busy or unavailable|stopped answering|rate.?limit/i;
+export const RETRY_WAITS_MIN = [2, 5, 10, 20];
+export function busyRetry(error, autoRetries = 0, now = Date.now()) {
+  if (!BUSY_RE.test(error || "") || autoRetries >= RETRY_WAITS_MIN.length) return null;
+  const mins = RETRY_WAITS_MIN[autoRetries];
+  return { retryAt: now + mins * 60_000, mins };
+}
+
 function engineArgs(project) {
   const { id, source, options: o } = project;
   if (project.job === "rerender") {
@@ -389,11 +399,14 @@ class JobRunner {
         persistProject(p).then(() => persistClips(id, clips));
       } else {
         const error = cleanError(stderr, code);
-        store.addLog(id, `Failed: ${error}`);
+        const later = busyRetry(error, p.autoRetries || 0);
+        store.addLog(id, later ? `The AI is busy right now. Trying again by itself in ${later.mins} minutes` : `Failed: ${error}`);
         store.update(id, {
           status: "error", error, clips, nFailed, finishedAt: Date.now(),
           errorDetail: stderr.split(/\r?\n/).slice(-30).join("\n").slice(-4000),
           message: "",
+          retryAt: later ? later.retryAt : null,
+          autoRetries: later ? (p.autoRetries || 0) + 1 : (p.autoRetries || 0),
         }, { immediate: true });
         persistProject(p);
       }

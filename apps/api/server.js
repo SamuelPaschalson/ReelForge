@@ -501,6 +501,7 @@ function projectView(p) {
     error: p.error,
     errorDetail: p.errorDetail || null,
     interrupted: !!p.interrupted,
+    retryAt: p.status === "error" && p.retryAt ? p.retryAt : null,
     nFailed: p.nFailed || 0,
     llmUsed: !!p.llmUsed,
     log: (p.log || []).slice(-60),
@@ -522,6 +523,7 @@ function summaryView(p) {
     mode: ["parts", "recap"].includes(p.options?.mode) ? p.options.mode : "clips", aspect: p.options?.aspect || "9:16",
     sourceKind: p.source.kind, message: ["queued", "running"].includes(p.status) ? p.message || null : null,
     error: p.status === "error" ? p.error || null : null,
+    retryAt: p.status === "error" && p.retryAt ? p.retryAt : null,
     thumbUrl: thumb ? `/api/projects/${p.id}/clips/${thumb.id}/thumb?v=${thumb.version || 0}` : null,
   };
 }
@@ -2440,6 +2442,20 @@ const restored = store.loadFromDisk();
 // A restart (a deploy, a crash, a code change in dev) no longer loses running jobs: they
 // carry on from the engine's cache. Twice at most per run, so a job that keeps crashing the
 // server can't loop, and only jobs from the last 6 hours.
+// Jobs that stopped only because the AI was busy try again by themselves (jobs.js busyRetry).
+function tickBusyRetries() {
+  if (process.env.DESKTOP_MODE === "1") return;
+  const now = Date.now();
+  for (const p of store.list()) {
+    if (p.status !== "error" || !p.retryAt || p.retryAt > now || jobs.isActive(p.id)) continue;
+    if (p.source?.kind === "upload" && !fs.existsSync(p.source.input)) { store.update(p.id, { retryAt: null }); continue; }
+    const tries = p.autoRetries || 0;
+    store.resetForRun(p.id, p.job === "rerender" ? "rerender" : "run", { auto: true });
+    store.update(p.id, { autoRetries: tries });
+    store.addLog(p.id, "Trying again now");
+    try { jobs.enqueue(p.id); } catch (e) { console.warn("[busy retry]", p.id, e.message); }
+  }
+}
 function resumeInterrupted() {
   if (process.env.DESKTOP_MODE === "1") return;
   for (const id of store.interruptedNow || []) {
@@ -2470,6 +2486,7 @@ if (dbEnabled()) {
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
 try { resumeInterrupted(); } catch (e) { console.warn("[resume]", e.message); }
+setInterval(() => { try { tickBusyRetries(); } catch (e) { console.warn("[busy retry]", e.message); } }, 20_000).unref();
 setTimeout(runPurge, 2 * 60_000).unref();
 setInterval(runPurge, 60 * 60_000).unref();
 setInterval(() => tickRecapShorts().catch((e) => console.warn("[recap shorts]", e.message)), 30_000).unref();

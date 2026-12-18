@@ -705,6 +705,20 @@ def voice(
     typer.echo(f"{out}  {len(t)} sentences  {t[-1]['end']:.1f}s")
 
 
+@app.command("music-bed")
+def music_bed(
+    mood: str = typer.Option("calm", "--mood", help="calm | upbeat | dramatic"),
+    out: Path = typer.Option(..., "--out", help="Where to write the WAV"),
+):
+    """Background music: RinDrow's own generated track for a mood (no key, nobody owns it)."""
+    from . import music
+
+    if mood not in music.MOODS:
+        raise typer.BadParameter(f"mood must be one of {', '.join(music.MOODS)}")
+    music.generate(mood, out)
+    typer.echo(f"{out}")
+
+
 @app.command("recap-script")
 def recap_script(
     project_dir: Path = typer.Argument(..., help="An existing project output directory (transcribed)"),

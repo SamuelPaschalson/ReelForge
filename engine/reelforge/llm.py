@@ -167,6 +167,10 @@ def _gemini_schema(schema: dict) -> dict:
 GEMINI_FALLBACK_MODELS = ("gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest")
 
 
+class _GeminiBusy(Exception):
+    pass
+
+
 def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 120, progress=None) -> dict:
     """Stream generateContent, trying fallback models only when one is retired or busy.
 
@@ -206,7 +210,11 @@ def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 120, pr
                     except ValueError:
                         continue
                     if obj.get("error"):
-                        raise RuntimeError(f"Gemini request failed: {str(obj['error'].get('message', ''))[:200]}")
+                        err = obj["error"]
+                        if err.get("code") in (429, 500, 503) or str(err.get("status", "")) in ("UNAVAILABLE", "RESOURCE_EXHAUSTED") \
+                                or "high demand" in str(err.get("message", "")).lower():
+                            raise _GeminiBusy(str(err.get("message", ""))[:200])
+                        raise RuntimeError(f"Gemini request failed: {str(err.get('message', ''))[:200]}")
                     usage = obj.get("usageMetadata") or usage
                     for cand in (obj.get("candidates") or [])[:1]:
                         finish = cand.get("finishReason") or finish
@@ -220,6 +228,9 @@ def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 120, pr
                             progress(n)
                         except Exception:  # noqa: BLE001 - progress is only for show
                             pass
+        except _GeminiBusy as exc:   # busy partway through: the next model starts fresh
+            last = f"(busy): {exc}"
+            continue
         except (TimeoutError, OSError) as exc:
             raise RuntimeError(f"Gemini stopped answering ({str(exc)[:80]}). Try again in a few minutes.") from None
         return {"candidates": [{"content": {"parts": [{"text": "".join(texts)}]}, "finishReason": finish}],
@@ -317,8 +328,9 @@ def _plain_error(provider: str, exc: Exception) -> Exception:
         return RuntimeError(f"Your {name} key was refused. Update it in Account settings.")
     if "credit balance" in text.lower() or "billing" in text.lower():
         return RuntimeError(f"Your {name} account is out of credit. Top it up with the provider.")
-    if type(exc).__name__ in ("RateLimitError", "OverloadedError") or "overloaded" in text.lower():
-        return RuntimeError(f"{name} is busy right now. Try again in a few minutes.")
+    if type(exc).__name__ in ("RateLimitError", "OverloadedError", "InternalServerError") or "overloaded" in text.lower() \
+            or "high demand" in text.lower() or "busy or unavailable" in text.lower() or "stopped answering" in text.lower():
+        return RuntimeError(f"{name} is busy right now.")
     return exc
 
 

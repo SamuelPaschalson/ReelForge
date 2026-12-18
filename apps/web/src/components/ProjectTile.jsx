@@ -8,6 +8,7 @@ export const STATUS = {
   running: ["Processing", "text-clay-600 border-clay/30 bg-clay-100"],
   done: ["Ready", "text-pine border-pine/25 bg-pine-100"],
   error: ["Failed", "text-magenta border-magenta/30 bg-magenta-100"],
+  waiting: ["Waiting", "text-clay-600 border-clay/30 bg-clay-100"], // the AI was busy: it tries again by itself
   canceled: ["Stopped", "text-ink-500 border-line bg-cream-100"],
 };
 
@@ -111,7 +112,7 @@ export default function ProjectTile({ p, index = 0, onDeleted }) {
           <p className="line-clamp-1 font-display text-[15px] font-bold text-ink" title={p.name}>{shortName(p.name)}</p>
           {failed && p.error && <p className="mt-1 line-clamp-1 text-xs text-magenta" title={p.error}>{p.error}</p>}
           <div className="mt-3 flex items-center justify-between gap-2">
-            <StatusPill status={p.status} />
+            <StatusPill status={p.retryAt ? "waiting" : p.status} />
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-400">
               {p.sourceKind === "url" ? <LinkIcon width="12" height="12" /> : <UploadIcon width="12" height="12" />}
               {timeAgo(p.createdAt)}

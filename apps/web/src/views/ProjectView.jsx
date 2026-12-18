@@ -24,13 +24,13 @@ const EFFECT_HINTS = {
 };
 
 // Retry: gradient pill, the arrow turns on hover and spins while restarting.
-function RetryButton({ onClick, busy, disabled, big = false }) {
+function RetryButton({ onClick, busy, disabled, big = false, label = "Try again" }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
       className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-clay font-bold text-white shadow-clay transition hover:shadow-[0_18px_40px_-14px_rgba(255,45,122,0.7)] active:scale-95 disabled:opacity-70 ${big ? "px-6 py-3 text-[15px]" : "px-5 py-2.5 text-sm"}`}>
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-white/25 opacity-0 transition-all duration-700 group-hover:left-[110%] group-hover:opacity-100" />
       <RefreshIcon width={big ? 18 : 16} height={big ? 18 : 16} className={`transition-transform duration-500 ${busy ? "animate-spin" : "group-hover:-rotate-180"}`} />
-      {busy ? "Restarting…" : "Try again"}
+      {busy ? "Restarting…" : label}
     </button>
   );
 }
@@ -863,7 +863,7 @@ export default function ProjectView({ projectId }) {
               {sourceTitle(project)}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-500">
-              <StatusPill status={project.status} />
+              <StatusPill status={project.retryAt ? "waiting" : project.status} />
               {working && !live && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-400"><Spinner width="12" height="12" /> Reconnecting…</span>}
               {isUrl && (
                 <a href={project.source.name} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1 truncate hover:text-clay sm:max-w-sm">
@@ -994,10 +994,23 @@ export default function ProjectView({ projectId }) {
           <div className="card animate-fade-up self-start p-6 sm:p-8">
             {project.status === "error" ? (
               <>
-                <p className="kicker text-magenta">{project.interrupted ? "Interrupted" : "Failed"}</p>
-                <h2 className="mt-1.5 font-display text-2xl font-bold">{project.interrupted ? "The server restarted mid-job" : "Something went wrong"}</h2>
-                <p className="mt-3 text-[15px] text-ink-600">{project.error}</p>
-                <p className="mt-2 text-sm text-ink-400">Trying again resumes from where it stopped. Finished steps like transcription are reused.</p>
+                {project.retryAt ? (
+                  <>
+                    <p className="kicker text-clay-600">Waiting</p>
+                    <h2 className="mt-1.5 font-display text-2xl font-bold">The AI is busy right now</h2>
+                    <p className="mt-3 text-[15px] text-ink-600">
+                      RinDrow will carry on by itself at <b className="text-ink">{new Date(project.retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</b>. You can close this tab; nothing you have done so far is lost.
+                    </p>
+                    <p className="mt-2 text-sm text-ink-400">{project.error}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="kicker text-magenta">{project.interrupted ? "Interrupted" : "Failed"}</p>
+                    <h2 className="mt-1.5 font-display text-2xl font-bold">{project.interrupted ? "The server restarted mid-job" : "Something went wrong"}</h2>
+                    <p className="mt-3 text-[15px] text-ink-600">{project.error}</p>
+                    <p className="mt-2 text-sm text-ink-400">Trying again resumes from where it stopped. Finished steps like transcription are reused.</p>
+                  </>
+                )}
                 {/* The site blocked the link (bot check, age limit, private): uploading the file always works. */}
                 {/prove it isn't a bot|age-restricted|can't be downloaded/i.test(project.error || "") && (
                   <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-clay/20 bg-clay-100/40 p-4 sm:flex-row sm:items-center">
@@ -1009,7 +1022,7 @@ export default function ProjectView({ projectId }) {
                   </div>
                 )}
                 <div className="mt-6 flex flex-wrap items-center gap-3">
-                  <RetryButton big busy={busy === "retry"} disabled={!!busy} onClick={() => act("retry", () => api.retry(project.id))} />
+                  <RetryButton big busy={busy === "retry"} disabled={!!busy} label={project.retryAt ? "Try now" : "Try again"} onClick={() => act("retry", () => api.retry(project.id))} />
                   <a href="#/" className="btn-ghost"><PlusIcon width="16" height="16" /> New project</a>
                 </div>
                 {/* Raw engine output is for staff only; users get the plain message above. */}
