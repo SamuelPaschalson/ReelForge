@@ -216,6 +216,7 @@ function parseOptions(body, plan) {
     coldOpen: boolOf(b.coldOpen, false),
     pace: boolOf(b.pace, false),
     grade: ["cinematic", "vivid", "moody", "warm"].includes(b.grade) ? b.grade : null,
+    broll: ["light", "more"].includes(b.broll) ? b.broll : "off",
     // smart framing: which layouts (auto mixes them) and what sits between panels
     layoutLock: ["auto", "solo", "duo", "reaction", "context", "trio"].includes(b.layoutLock) ? b.layoutLock : "auto",
     borders: ["none", "line", "gap"].includes(b.borders) ? b.borders : "none",
@@ -712,6 +713,7 @@ app.get("/api/workspace", wrap(async (req, res) => {
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
     freeWatermark: freeWatermarkForced(),
     turnstileSiteKey: process.env.DESKTOP_MODE === "1" ? null : turnstileSiteKey(),
+    broll: !!(getSetting("PEXELS_API_KEY") || getSetting("PIXABAY_API_KEY")),
     explainers: process.env.DESKTOP_MODE !== "1" && req.user ? await explainerInfo(req.user) : false,
     // Only staff learn where the admin portal lives.
     ...(staff ? { adminPath: config.adminPath } : {}),
@@ -758,9 +760,13 @@ app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
   const work = path.join(DATA_DIR, "style-clone", crypto.randomBytes(8).toString("hex"));
   fs.mkdirSync(work, { recursive: true });
   const out = path.join(work, "style.json");
+  // Full breakdown: every shot of the reference, plus an original shot list for the user's topic.
+  const full = req.body?.breakdown === true;
+  const topic = String(req.body?.topic || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  const extra = full ? ["--breakdown", ...(topic ? ["--topic", topic] : [])] : [];
   try {
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(PYTHON_BIN, ["-m", "reelforge", "style-clone", href, "--out", out, "--work", work], {
+      const child = spawn(PYTHON_BIN, ["-m", "reelforge", "style-clone", href, "--out", out, "--work", work, ...extra], {
         cwd: ENGINE_DIR, windowsHide: true,
         env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", ...engineAiEnv(ai),
           REELFORGE_MAX_SOURCE_S: "900",
@@ -769,7 +775,7 @@ app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
       });
       let err = "";
       child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-3000); });
-      const timer = setTimeout(() => { child.kill(); reject(new HttpError(504, "Copying the style took too long. Try a shorter video.")); }, 5 * 60_000);
+      const timer = setTimeout(() => { child.kill(); reject(new HttpError(504, "Copying the style took too long. Try a shorter video.")); }, (full ? 8 : 5) * 60_000);
       child.on("close", (code) => {
         clearTimeout(timer);
         if (code === 0 && fs.existsSync(out)) return resolve(JSON.parse(fs.readFileSync(out, "utf8")));
@@ -1413,6 +1419,10 @@ app.get("/api/projects/:id/clips/:clipId/editor", wrap(async (req, res) => {
     mirror: typeof edits.mirror === "boolean" ? edits.mirror : null, projectMirror: !!p.options?.mirror,
     texts: Array.isArray(edits.texts) ? edits.texts : [],
     reaction: edits.reaction || null,
+    // B-roll cutaways (clip seconds): this clip's own list, else what the last render chose
+    broll: Array.isArray(edits.broll) ? edits.broll : (readJson(path.join(dir, "clips", `${clipId}.broll.json`)) || []).map((x) => ({ t: x.t, d: x.d, query: x.query })),
+    brollCustom: Array.isArray(edits.broll), brollOn: ["light", "more"].includes(p.options?.broll),
+    brollReady: !!(getSetting("PEXELS_API_KEY") || getSetting("PIXABAY_API_KEY")),
     layout: edits.layout || null, projectLayout: p.options?.reframe === "smart" ? (p.options.layoutLock || "auto") : null,
     edited: !!(edits.start || edits.words || edits.sfx || edits.texts?.length || typeof edits.mirror === "boolean"),
   });
@@ -1520,6 +1530,13 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
       };
     }
     const layout = b.layout === undefined ? prev.layout : (LAYOUT_IDS.includes(b.layout) ? b.layout : undefined);
+    // B-roll: a list of {t (clip s), query} replaces the automatic cutaways; [] = none; null = automatic (not sent: keep).
+    let broll = b.broll === undefined ? prev.broll : undefined;
+    if (Array.isArray(b.broll)) {
+      broll = b.broll.slice(0, 8)
+        .map((x) => ({ t: Math.round(Number(x?.t) * 1000) / 1000, query: String(x?.query || "").replace(/[^\p{L}\p{N}\s'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) }))
+        .filter((x) => Number.isFinite(x.t) && x.t >= 0 && x.t <= 600 && x.query);
+    }
     // Text on the clip: up to 10 lines, source-time ranges inside the video (not sent: keep).
     let texts = b.texts === undefined ? prev.texts : undefined;
     if (Array.isArray(b.texts)) {
@@ -1534,7 +1551,7 @@ app.post("/api/projects/:id/clips/:clipId/edit", wrap(async (req, res) => {
     fs.writeFileSync(file, JSON.stringify({
       start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, words, ...(sfx ? { sfx } : {}),
       ...(typeof mirror === "boolean" ? { mirror } : {}), ...(texts?.length ? { texts } : {}), ...(layout ? { layout } : {}),
-      ...(reaction ? { reaction } : {}),
+      ...(reaction ? { reaction } : {}), ...(Array.isArray(broll) ? { broll } : {}),
     }));
   }
   const bounds = clipBounds(dir, clipId);
@@ -1713,7 +1730,7 @@ app.post("/api/publish", wrap(async (req, res) => {
 // Watches a YouTube channel or playlist and turns every new upload into posts.
 const autopilots = new Autopilots();
 const AUTOPILOT_KEYS = ["aspect", "captionStyle", "model", "brandKitId", "hookTitle", "progressBar", "coldOpen", "pace",
-  "smartCuts", "loopEnd", "creator", "cleanMetadata", "partLen", "partLabel", "watermarkMode", "watermark", "sfx", "denoise", "grade", "language"];
+  "smartCuts", "loopEnd", "creator", "cleanMetadata", "partLen", "partLabel", "watermarkMode", "watermark", "sfx", "denoise", "grade", "language", "broll"];
 
 async function autopilotUser(id) {
   if (!dbEnabled()) return null;
@@ -1822,6 +1839,7 @@ function jobFeatures(p, clip) {
     mode: ["parts", "recap"].includes(o.mode) ? o.mode : "clips",
     captionStyle: o.captionStyle || null, captions: o.burnCaptions !== false,
     coldOpen: !!o.coldOpen, pace: !!o.pace, hookTitle: o.hookTitle !== false, loopEnd: !!o.loopEnd,
+    broll: o.mode === "recap" ? null : (["light", "more"].includes(o.broll) ? o.broll : "off"),
     duration: clip?.duration ?? null, aspect: clip?.aspect || o.aspect || null,
   };
 }

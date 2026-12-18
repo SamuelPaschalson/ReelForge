@@ -76,3 +76,16 @@ test("YouTube numbers are never kept over 30 days without a refresh, or after th
   assert.equal(expireStats(publisher, { now, accountOk: (id) => id === "a1" }), 2);
   assert.deepEqual(jobs.map((j) => !!j.stats), [true, false, false]);
 });
+
+test("B-roll is compared only on posts that recorded it", () => {
+  const ps = [
+    ...[900, 1000, 1100].map((v) => post(v, { broll: "light" })),
+    ...[300, 400, 350].map((v) => post(v, { broll: "off" })),
+    post(5000, {}), // older post: unknown, left out of this comparison
+  ];
+  const r = analyse(ps);
+  const g = r.groups.find((x) => x.key === "broll");
+  assert.deepEqual(g.rows.map((x) => [x.value, x.n]), [["With B-roll", 3], ["No B-roll", 3]]);
+  assert.equal(r.recommend.broll, "With B-roll");
+  assert.equal(settingsFrom(r.recommend).broll, "light");
+});

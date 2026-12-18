@@ -675,7 +675,7 @@ def _settings_key(cand, cfg: Config, style, lang: str | None, edits: dict | None
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang, "edits": edits or {}, "mirror": cfg.mirror,
         "max_edit": cfg.max_edit, "grade": cfg.grade, "smart_cuts": cfg.smart_cuts, "cold_open": cfg.cold_open,
-        "pace": cfg.pace,
+        "pace": cfg.pace, "broll": cfg.broll,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -689,6 +689,7 @@ def _render_key(plan, cfg: Config, style, lang: str | None, edits: dict | None =
         "style": dataclasses.asdict(style) if dataclasses.is_dataclass(style) else repr(style),
         "lang": lang,
         "edits": edits or {},
+        "broll": cfg.broll,
         "v": RENDER_VERSION,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
@@ -711,6 +712,46 @@ def _translation_for(
     mapping = translate_texts(texts, lang, cfg, project_dir / "translations" / f"{lang}.json",
                               progress=lambda m: log(f"[translate] {m}"))
     return lang, mapping
+
+
+def _broll_on(cfg: Config) -> bool:
+    return cfg.broll in ("light", "more") and cfg.mode != "recap"
+
+
+def _broll_queries(selected, analysis: Analysis, project_dir: Path, cfg: Config, log: ProgressFn) -> dict[str, str]:
+    """Stock-footage searches for every clip's lines: one AI request per project (cached)."""
+    from .stages import broll
+    if not _broll_on(cfg):
+        return {}
+    if not broll.available():
+        log("[broll] no stock footage key set up (Admin > B-roll stock footage); clips are made without B-roll")
+        return {}
+    lines = [s.text.strip() for c in selected for s in analysis.sentences if s.end > c.start and s.start < c.end]
+    return broll.ai_queries(lines, cfg, project_dir / "broll_queries.json", log=lambda m: log(f"[broll] {m}"))
+
+
+def _broll_for(cand, plan, ana: Analysis, edits: dict, queries: dict, cfg: Config, clips_dir: Path, log: ProgressFn) -> list[dict]:
+    """This clip's cutaways (the editor's choice wins), also saved as clips/<id>.broll.json."""
+    from .stages import broll
+    side = clips_dir / f"{cand.id}.broll.json"
+    over = edits.get("broll") if isinstance(edits.get("broll"), list) else None
+    if not _broll_on(cfg) or not broll.available():
+        side.unlink(missing_ok=True)
+        return []
+    sents = [(s.start - plan.in_, s.end - plan.in_, s.text) for s in ana.sentences
+             if s.start >= plan.in_ - 0.05 and s.end <= plan.out + 0.05]
+    hook_s = plan.effects.hook_title_s if plan.effects.hook_title else 0.0
+    try:
+        items = broll.plan_for_clip(sents, plan.duration, hook_s, cfg.broll, queries, plan.out_w, plan.out_h,
+                                    Path(cfg.work_dir) / "_broll", overrides=over,
+                                    log=lambda m, c=cand: log(f"[broll {c.id}] {m}"))
+    except Exception as exc:  # noqa: BLE001 - a clip without B-roll beats a failed clip
+        log(f"[broll {cand.id}] skipped ({str(exc)[:120]})")
+        items = []
+    if items:
+        log(f"[broll {cand.id}] {len(items)} cutaway(s): {', '.join(b['query'] for b in items)}")
+    write_atomic(side, json.dumps([{k: b[k] for k in ("t", "d", "query", "source", "id")} for b in items]))
+    return items
 
 
 def _render_clips(
@@ -737,6 +778,7 @@ def _render_clips(
     previous = previous or {}
     lang, mapping = _translation_for(selected, analysis, project_dir, cfg, log)
     log(f"[render] {len(selected)} clips to render")
+    broll_queries = _broll_queries(selected, analysis, project_dir, cfg, log)
 
     for cand in selected:
         out = ClipOutput(id=cand.id, aspect=cfg.aspect, status="rendering",
@@ -942,6 +984,7 @@ def _render_clips(
             rx_for_holds = plan.effects.reaction if holds else None
             if holds:
                 plan.effects.reaction = None
+            plan.effects.broll = _broll_for(cand, plan, ana, edits, broll_queries, cfg, clips_dir, log)
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=ana.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"), np_ass_path=np_ass)
             if holds:

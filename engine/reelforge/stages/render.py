@@ -259,6 +259,13 @@ def build_filtergraph(
     if zooms:  # "intensify": a quick punch-in on the picture
         parts.append(f"{current}{zoom_filter(zooms, W, H)}[zb]")
         current = "[zb]"
+    # B-roll: stock cutaways over the picture; the sound, captions and overlays carry on above.
+    for k, (bidx, b) in enumerate(zip(inputs.get("broll") or [], plan.effects.broll)):
+        t0, d = float(b["t"]), float(b["d"])
+        parts.append(f"[{bidx}:v]trim=duration={d:.3f},setpts=PTS-STARTPTS+{t0:.3f}/TB,"
+                     f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,format=yuv420p[brv{k}]")
+        parts.append(f"{current}[brv{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.3f},{t0 + d:.3f})'[bro{k}]")
+        current = f"[bro{k}]"
     rx = plan.effects.reaction
     ridx = inputs.get("reaction")
     if rx and ridx is not None:
@@ -396,6 +403,12 @@ def render_clip(
             extra += input_args(str(Path(ov.outro.path).resolve()))
             inputs["outro"] = nxt
             nxt += 1
+    plan.effects.broll = [b for b in plan.effects.broll if Path(b.get("path", "")).exists()]
+    inputs["broll"] = []
+    for b in plan.effects.broll:
+        extra += ["-i", str(Path(b["path"]).resolve())]
+        inputs["broll"].append(nxt)
+        nxt += 1
     rx = plan.effects.reaction
     if rx and Path(rx.get("path", "")).exists():
         extra += ["-t", f"{duration:.3f}", "-i", str(Path(rx["path"]).resolve())]

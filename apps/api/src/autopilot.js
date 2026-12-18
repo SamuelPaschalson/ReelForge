@@ -203,6 +203,7 @@ export class Autopilots {
       const STYLES = ["bold_center", "karaoke", "clean_lower", "boxed", "bold_yellow", "neon", "minimal", "impact"];
       if (STYLES.includes(patch.settings.captionStyle)) ap.settings.captionStyle = patch.settings.captionStyle;
       if (typeof patch.settings.coldOpen === "boolean") ap.settings.coldOpen = patch.settings.coldOpen;
+      if (["off", "light", "more"].includes(patch.settings.broll)) ap.settings.broll = patch.settings.broll;
     }
     this.persist();
     return ap;

@@ -7,6 +7,7 @@ import CaptionPlacement from "./CaptionPlacement.jsx";
 import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
 import { pendingUpload } from "./CreateHero.jsx";
 import VoicePreview from "./VoicePreview.jsx";
+import StyleBreakdown from "./StyleBreakdown.jsx";
 import { normalizeLink } from "../linkUrl.js";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
@@ -103,9 +104,9 @@ export const intensityOf = (o) => INTENSITIES.find((l) => Object.entries(l.set).
 
 const EXTS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"];
 
-function Chip({ active, onClick, children, title }) {
+function Chip({ active, onClick, children, title, disabled = false }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={`chip ${active ? "chip-on" : "chip-off"}`}>
+    <button type="button" title={title} onClick={onClick} disabled={disabled} className={`chip ${active ? "chip-on" : "chip-off"} disabled:cursor-not-allowed disabled:opacity-50`}>
       {children}
     </button>
   );
@@ -195,6 +196,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [coldOpen, setColdOpen] = useState(learned.coldOpen === true);
   const [pace, setPace] = useState(false);
   const [grade, setGrade] = useState("");
+  const [broll, setBroll] = useState(["light", "more"].includes(learned.broll) ? learned.broll : "off");
   const [layoutLock, setLayoutLock] = useState("auto");
   const [borders, setBorders] = useState("none");
   const [layoutStay, setLayoutStay] = useState(false);
@@ -208,7 +210,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [recapVoice, setRecapVoice] = useState("am_michael");
   const [recapSpoilers, setRecapSpoilers] = useState(true);
   const [elVoices, setElVoices] = useState([]);
-  const [clone, setClone] = useState({ open: false, url: "", busy: false, error: null, result: null });
+  const [clone, setClone] = useState({ open: false, url: "", topic: "", busy: null, error: null, result: null });
   const [recapNotes, setRecapNotes] = useState("");
   const [recapRights, setRecapRights] = useState(false);
   const [recapStrength, setRecapStrength] = useState("standard");
@@ -394,7 +396,7 @@ export default function Uploader({ onCreated, preset = null }) {
         url: link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
+          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, broll: projectMode === "recap" ? "off" : broll, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
@@ -663,26 +665,32 @@ export default function Uploader({ onCreated, preset = null }) {
             ) : (
               <div className="grid gap-2">
                 <p className="text-sm font-semibold text-ink">Copy a look</p>
-                <p className="text-xs text-ink-400">Paste a link to a Short, Reel or TikTok. Your connected AI looks at a few frames and we match the captions, layout and pace with RinDrow's own styles. Takes about a minute.</p>
+                <p className="text-xs text-ink-400">Paste a link to a Short, Reel or TikTok. <b className="text-ink-600">Copy the look</b> matches its captions, layout and pace with RinDrow's own styles (about a minute). <b className="text-ink-600">Break it down</b> also goes shot by shot (what each shot does and why it works) and, with your topic, writes an original shot list in the same rhythm (videos up to 3 minutes, a couple of minutes). Both use one request to your connected AI.</p>
+                <input className="input min-w-0" value={clone.url} onChange={(e) => setClone((c) => ({ ...c, url: e.target.value }))} placeholder="https://..." aria-label="Link to a video whose look you like" />
+                <input className="input min-w-0" value={clone.topic} maxLength={200} onChange={(e) => setClone((c) => ({ ...c, topic: e.target.value }))}
+                  placeholder="Your video's topic, for the shot list (optional), e.g. how I make sourdough" aria-label="Your video's topic" />
                 <div className="flex flex-wrap gap-2">
-                  <input className="input min-w-0 flex-1" value={clone.url} onChange={(e) => setClone((c) => ({ ...c, url: e.target.value }))} placeholder="https://..." aria-label="Link to a video whose look you like" />
-                  <button type="button" className="btn-primary px-4 py-2 text-sm" disabled={clone.busy || !normalizeLink(clone.url)} onClick={async () => {
-                    setClone((c) => ({ ...c, busy: true, error: null }));
-                    try {
-                      const r = await api.styleClone(normalizeLink(clone.url));
-                      setCaptionStyle(r.captionStyle); setBurnCaptions(r.burnCaptions !== false);
-                      setCapPlace({ y: r.captionY ?? null, animation: r.captionAnimation ?? null });
-                      setHookTitle(!!r.hookTitle); setProgressBar(!!r.progressBar); setAspect(r.aspect || aspect);
-                      if (r.reframe && r.reframe !== "auto") setReframe(r.reframe);
-                      if (INTENSITIES[r.intensity]) setIntensity(r.intensity);
-                      setClone((c) => ({ ...c, busy: false, result: r }));
-                    } catch (e) { setClone((c) => ({ ...c, busy: false, error: e.message })); }
-                  }}>{clone.busy && <Spinner width="15" height="15" />} {clone.busy ? "Looking..." : "Copy the look"}</button>
+                  {[[false, "Copy the look", "Looking..."], [true, "Break it down", "Breaking it down..."]].map(([full, label, busyLabel]) => (
+                    <button key={label} type="button" className={full ? "btn-ghost px-4 py-2 text-sm" : "btn-primary px-4 py-2 text-sm"} disabled={!!clone.busy || !normalizeLink(clone.url)} onClick={async () => {
+                      setClone((c) => ({ ...c, busy: full ? "full" : "look", error: null }));
+                      try {
+                        const r = await api.styleClone(normalizeLink(clone.url), full ? { breakdown: true, topic: clone.topic.trim() } : {});
+                        setCaptionStyle(r.captionStyle); setBurnCaptions(r.burnCaptions !== false);
+                        setCapPlace({ y: r.captionY ?? null, animation: r.captionAnimation ?? null });
+                        setHookTitle(!!r.hookTitle); setProgressBar(!!r.progressBar); setAspect(r.aspect || aspect);
+                        if (r.reframe && r.reframe !== "auto") setReframe(r.reframe);
+                        if (INTENSITIES[r.intensity]) setIntensity(r.intensity);
+                        if (r.broll && workspace?.broll) setBroll(r.broll);
+                        setClone((c) => ({ ...c, busy: null, result: r }));
+                      } catch (e) { setClone((c) => ({ ...c, busy: null, error: e.message })); }
+                    }}>{clone.busy === (full ? "full" : "look") && <Spinner width="15" height="15" />} {clone.busy === (full ? "full" : "look") ? busyLabel : label}</button>
+                  ))}
                 </div>
                 {clone.error && <p className="text-xs text-magenta">{clone.error}</p>}
                 {clone.result && (
-                  <p className="text-xs leading-relaxed text-ink-600"><b className="text-ink">Copied.</b> {clone.result.summary} Set to {STYLE_LOOKS[clone.result.captionStyle]?.label || clone.result.captionStyle} captions, {clone.result.aspect}, {INTENSITIES[clone.result.intensity]?.label} editing ({clone.result.cutsPerMin} cuts a minute){clone.result.progressBar ? ", progress bar" : ""}{clone.result.hookTitle ? ", title card" : ""}. Change anything below.</p>
+                  <p className="text-xs leading-relaxed text-ink-600"><b className="text-ink">Copied.</b> {clone.result.summary} Set to {STYLE_LOOKS[clone.result.captionStyle]?.label || clone.result.captionStyle} captions, {clone.result.aspect}, {INTENSITIES[clone.result.intensity]?.label} editing ({clone.result.cutsPerMin} cuts a minute){clone.result.progressBar ? ", progress bar" : ""}{clone.result.hookTitle ? ", title card" : ""}{clone.result.broll && workspace?.broll ? `, ${clone.result.broll} B-roll` : ""}. Change anything below.</p>
                 )}
+                {clone.result?.breakdown && <StyleBreakdown breakdown={clone.result.breakdown} shotList={clone.result.shotList} />}
               </div>
             )}
           </div>
@@ -874,6 +882,23 @@ export default function Uploader({ onCreated, preset = null }) {
                   <Chip key={id || "none"} active={grade === id} onClick={() => setGrade(id)}>{label}</Chip>
                 ))}
               </div>
+              {projectMode !== "recap" && (
+                <div className="grid gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-semibold text-ink-500">B-roll</span>
+                    {[["off", "Off"], ["light", "Light"], ["more", "More"]].map(([id, label]) => (
+                      <Chip key={id} active={broll === id} onClick={() => setBroll(id)} disabled={id !== "off" && workspace && !workspace.broll}>{label}</Chip>
+                    ))}
+                  </div>
+                  <p className="text-xs text-ink-400">
+                    {workspace && !workspace.broll
+                      ? "Stock footage isn't set up on this RinDrow yet."
+                      : broll === "off"
+                        ? "Short stock-footage cutaways over what the speaker is talking about. Your voice and captions carry on over them."
+                        : `About one cutaway every ${broll === "more" ? 9 : 20} seconds, never over the hook. Swap or remove any of them in the clip editor.`}
+                  </p>
+                </div>
+              )}
               <Toggle on={aiCaptions} onChange={setAiCaptions} label="AI caption check" hint="Your connected AI fixes misheard names, slang and spelling in the captions. Timing stays exact; your own edits always win" />
               <Toggle on={cleanMetadata} onChange={setCleanMetadata} label="Clean metadata" hint="Removes device, location, date, encoder and tag info from every export, and writes the clip's title in its place" />
               <div className="grid gap-1 sm:col-span-2">

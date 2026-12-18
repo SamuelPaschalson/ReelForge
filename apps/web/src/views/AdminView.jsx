@@ -7,7 +7,7 @@ import AdminAnalytics from "./AdminAnalytics.jsx";
 import AdminWaitlist from "./AdminWaitlist.jsx";
 import AdminPartners from "./AdminPartners.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
-import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon } from "../components/Icons.jsx";
+import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon, FilmIcon } from "../components/Icons.jsx";
 
 const PLAN_OPTIONS = [["free", "Free"], ["creator", "Creator"], ["pro", "Pro"]];
 const ROLE_OPTIONS = [["user", "Member"], ["staff", "Staff"], ["superadmin", "Super admin"]];
@@ -303,6 +303,10 @@ const GROUPS = [
     icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#F38020] text-white"><LockIcon width="18" height="18" /></span>,
     console: "https://dash.cloudflare.com/?to=/:account/turnstile", consoleLabel: "Cloudflare Turnstile",
     steps: "Free. In Cloudflare: Turnstile > Add widget, add rindrow.com (and your www domain), choose Managed. Paste the site key and secret key here. Real visitors usually see nothing; signed-in users are never checked." },
+  { id: "stock", title: "B-roll stock footage", desc: "Free stock video cut into clips over what the speaker is talking about.",
+    icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#05A081] text-white"><FilmIcon width="18" height="18" /></span>,
+    console: "https://www.pexels.com/api/", consoleLabel: "Pexels API",
+    steps: "Free. Sign in at pexels.com/api and request a key (instant), paste it here. A Pixabay key (pixabay.com/api/docs) is an optional backup. Both allow commercial use with no attribution required." },
   { id: "ai", title: "AI: Claude (Anthropic)", desc: "Scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
     console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console. With both AI keys saved, each one backs up the other: if one fails during a job, RinDrow switches automatically." },
   { id: "gemini", title: "AI: Gemini (Google)", desc: "Same AI features, powered by Google Gemini.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#1A73E8] text-white"><CpuIcon width="18" height="18" /></span>,

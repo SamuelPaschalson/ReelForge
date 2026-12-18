@@ -45,6 +45,7 @@ export function describe(post, tzOffsetMin = 0) {
     format: f.mode === "parts" ? "Parts of a video" : f.mode === "recap" ? "Movie recap" : "Best clips",
     captions: f.captions === false ? "No captions" : CAPTION_NAMES[f.captionStyle] || "Other",
     opening: f.coldOpen ? "Hook opener" : "Starts as filmed",
+    broll: f.broll == null ? null : f.broll === "off" ? "No B-roll" : "With B-roll", // unknown for older posts
     length: lengthBucket(f.duration ?? post.duration),
     title: titleKind(post.title),
     time: hourBucket(at.getUTCHours()),
@@ -58,6 +59,7 @@ export const DIMENSIONS = [
   ["title", "Title style"],
   ["length", "Length"],
   ["captions", "Captions"],
+  ["broll", "B-roll"],
   ["time", "Time of day"],
   ["day", "Day of the week"],
 ];
@@ -81,6 +83,7 @@ export function analyse(posts, { tzOffsetMin = 0 } = {}) {
   const groups = DIMENSIONS.map(([key, label]) => {
     const by = new Map();
     for (const { p, d } of described) {
+      if (d[key] == null) continue;
       if (!by.has(d[key])) by.set(d[key], []);
       by.get(d[key]).push(p);
     }
@@ -119,6 +122,7 @@ export function settingsFrom(recommend) {
   if (recommend.opening) out.coldOpen = recommend.opening === "Hook opener";
   const cap = Object.entries(CAPTION_NAMES).find(([, name]) => name === recommend.captions);
   if (cap) out.captionStyle = cap[0];
+  if (recommend.broll) out.broll = recommend.broll === "With B-roll" ? "light" : "off";
   const hours = { "Morning (5 to 11)": 8, "Midday (11 to 16)": 13, "Evening (16 to 21)": 18, "Night (21 to 5)": 21 };
   if (hours[recommend.time] != null) out.postHour = hours[recommend.time];
   const len = { "Under 20 s": [12, 20], "20 to 35 s": [20, 35], "35 to 60 s": [35, 60], "1 to 2 min": [60, 120] };

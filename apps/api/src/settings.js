@@ -24,6 +24,9 @@ export const SETTING_DEFS = {
   YTDLP_PROXY:           { group: "ytdlp", label: "Residential proxy URL (optional)", secret: true, placeholder: "http://user:pass@host:port" },
   YTDLP_POT_URL:         { group: "ytdlp", label: "Proof-of-origin token helper URL (optional)", secret: false, placeholder: "http://127.0.0.1:4416" },
   YTDLP_PLAYER_CLIENT:   { group: "ytdlp", label: "Player client override (optional)", secret: false, placeholder: "default,android,web_safari,tv" },
+  // B-roll: free stock footage cut into clips (either key works; both = a backup)
+  PEXELS_API_KEY:        { group: "stock", label: "Pexels API key", secret: true },
+  PIXABAY_API_KEY:       { group: "stock", label: "Pixabay API key (backup)", secret: true },
   // Explainer videos pilot: "admins" (default) or "everyone".
   EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },
   EXPLAINER_OWN_KEY:     { group: "explainer", label: "Users' own AI keys", secret: false, placeholder: "on" },

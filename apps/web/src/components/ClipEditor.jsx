@@ -49,6 +49,9 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
   const [extraDirty, setExtraDirty] = useState(false);
   const [soundsAuto, setSoundsAuto] = useState(false); // "back to automatic" chosen
   const [addKind, setAddKind] = useState("boom");
+  const [brolls, setBrolls] = useState([]);          // cutaways {t (clip s), query}
+  const [brollDirty, setBrollDirty] = useState(false);
+  const [brollAuto, setBrollAuto] = useState(false);  // "back to automatic" chosen
   const videoRef = useRef(null);
   const barRef = useRef(null);
   const drag = useRef(null);
@@ -61,6 +64,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
         setData(d); setStart(d.start); setEnd(d.end); setOver(d.overrides || {});
         setSounds(d.sounds || []); setSoundsDirty(false); setSoundsAuto(false);
         setMirror(d.mirror ?? null); setLayout(d.layout ?? null); setReaction(d.reaction || null); setTexts(d.texts || []); setExtraDirty(false);
+        setBrolls(d.broll || []); setBrollDirty(false); setBrollAuto(false);
       })
       .catch((e) => setError(e.message));
   }, [projectId, clip.id]);
@@ -116,6 +120,7 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
       await api.editClip(projectId, clip.id, reset ? { reset: true } : {
         start, end, words: over,
         ...(soundsDirty ? { sounds: soundsAuto ? null : sounds } : {}),
+        ...(brollDirty ? { broll: brollAuto ? null : brolls.filter((b) => b.query.trim()).map((b) => ({ t: b.t, query: b.query.trim() })) } : {}),
         ...(extraDirty ? { mirror, texts, layout: layout ?? null, reaction: reaction ? { pos: reaction.pos, audio: reaction.audio } : null } : {}),
       });
       onSaved?.();
@@ -313,6 +318,47 @@ export default function ClipEditor({ projectId, clip, onSaved }) {
           })}
         </div>
       </div>
+
+      {/* B-roll cutaways */}
+      {(data.brollOn || data.brollCustom || brolls.length > 0) && data.brollReady && (
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="label">B-roll <span className="normal-case tracking-normal text-ink-400">
+              {brollAuto ? "back to automatic on save" : data.brollCustom || brollDirty ? "your picks" : "stock footage picked automatically · change the search words"}
+            </span></p>
+            <div className="flex items-center gap-3">
+              {(data.brollCustom || brollDirty) && !brollAuto && (
+                <button type="button" onClick={() => { setBrollAuto(true); setBrollDirty(true); }} className="text-xs font-semibold text-clay-600 hover:underline">Back to automatic</button>
+              )}
+              {brolls.length < 8 && (
+                <Nudge label="Add B-roll at playhead" onClick={() => {
+                  const t = Math.round(Math.max(0, Math.min(playhead, end - 1.5) - start) * 10) / 10;
+                  setBrolls((l) => [...l, { t, query: "" }].sort((a, b) => a.t - b.t)); setBrollDirty(true); setBrollAuto(false);
+                }}>+ Add at playhead</Nudge>
+              )}
+            </div>
+          </div>
+          {brolls.length === 0 && <p className="text-xs text-ink-400">No cutaways in this clip. Play to a moment and add one: type what the footage should show, like "city at night".</p>}
+          <div className="space-y-2">
+            {brolls.map((b, i) => {
+              const upd = (patch) => { setBrolls((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setBrollDirty(true); setBrollAuto(false); };
+              return (
+                <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-2">
+                  <span className="text-xs text-ink-400">at</span>
+                  <input type="number" step="0.1" min="0" className="input w-20 py-1.5 text-sm tabular-nums" value={b.t}
+                    onChange={(e) => upd({ t: Math.max(0, Math.round((Number(e.target.value) || 0) * 10) / 10) })} />
+                  <span className="text-xs text-ink-400">s, show</span>
+                  <input className="input min-w-[160px] flex-1 py-1.5 text-sm" maxLength={40} value={b.query} placeholder="e.g. ocean waves"
+                    onChange={(e) => upd({ query: e.target.value })} />
+                  <button type="button" aria-label="Remove cutaway" onClick={() => { setBrolls((l) => l.filter((_, j) => j !== i)); setBrollDirty(true); setBrollAuto(false); }}
+                    className="grid h-7 w-7 place-items-center rounded-full text-ink-400 hover:bg-magenta-100 hover:text-magenta">×</button>
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-[11px] text-ink-400">Each cutaway lasts up to 3 seconds. Your voice and captions carry on over it. Footage from Pexels and Pixabay, free for commercial use.</p>
+        </div>
+      )}
 
       {/* Sound effects */}
       <div>
