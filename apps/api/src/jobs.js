@@ -33,6 +33,18 @@ function engineArgs(project) {
     for (const c of project.rerenderClips || []) args.push("--clip", c); // one edited clip only
     return args;
   }
+  if (o.mode === "story") { // no source video: the engine makes one from the story request
+    const req = path.join(PROJECTS_DIR, id, "story_request.json");
+    fs.mkdirSync(path.dirname(req), { recursive: true });
+    fs.writeFileSync(req, JSON.stringify(o.story || {}));
+    const args = ["-m", "reelforge", "run", "-", "--work-dir", PROJECTS_DIR, "--project", id, "--model", o.model || "base", "--story-request", req];
+    if (o.story?.language && o.story.language !== "English") {
+      const codes = { Spanish: "es", French: "fr", Portuguese: "pt", Hindi: "hi", Italian: "it", Chinese: "zh" };
+      if (codes[o.story.language]) args.push("--language", codes[o.story.language]);
+    }
+    pushRenderOpts(args, o, project.ownerId);
+    return args;
+  }
   const args = [
     "-m", "reelforge", "run", source.input,
     "--work-dir", PROJECTS_DIR,

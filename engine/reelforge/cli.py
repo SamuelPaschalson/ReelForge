@@ -183,6 +183,7 @@ def run(
     pace: bool = typer.Option(None, "--pace/--no-pace", help="Pace Tightener: cut fillers, stutters and dead air"),
     grade: str = typer.Option(None, "--grade", help="Colour look: none|cinematic|vivid|moody|warm"),
     broll: str = typer.Option(None, "--broll", help="Stock-footage cutaways: off|light|more"),
+    story_request: Path = typer.Option(None, "--story-request", help="Story video: JSON {topic|script, minutes, style, voice, language} (input is ignored)"),
     layout: str = typer.Option(None, "--layout", help="Smart framing: auto|solo|duo|reaction|context|trio"),
     stay: bool = typer.Option(None, "--layout-stay/--layout-mix", help="Stay on --layout, or prefer it and still switch"),
     borders: str = typer.Option(None, "--borders", help="Smart framing: none|line|gap"),
@@ -272,10 +273,15 @@ def run(
             raise typer.BadParameter("--borders must be none|line|gap")
         cfg.borders = borders
 
-    from .pipeline import run_pipeline
+    from .pipeline import run_pipeline, run_story
 
     try:
-        manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
+        if story_request:
+            import json as _json
+            req = _json.loads(Path(story_request).read_text(encoding="utf-8"))
+            manifest = run_story(cfg.work_dir / (project or "story"), cfg, req, progress=_echo)
+        else:
+            manifest = run_pipeline(input, cfg, progress=_echo, resume=resume, render=render, project_name=project)
     except typer.Exit:
         raise
     except Exception as exc:  # noqa: BLE001 - top-level error surface

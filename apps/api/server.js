@@ -330,7 +330,32 @@ function recapOptions(b, boolOf) {
   };
 }
 
+// Story video: a topic (the AI writes the script) or the user's own script, voiced over stock footage.
+export const STORY_STYLES = ["explainer", "story", "facts", "motivation"];
+export const STORY_LANGUAGES = ["English", "Spanish", "French", "Portuguese", "Hindi", "Italian", "Chinese"];
+function storyOptions(b) {
+  const s = b.story && typeof b.story === "object" ? b.story : {};
+  const pick = (k, flat) => (s[k] !== undefined ? s[k] : b[flat]);
+  const clean = (v, n) => String(v || "").replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, n);
+  const topic = clean(pick("topic", "storyTopic"), 500);
+  const script = clean(pick("script", "storyScript"), 20000);
+  if (!topic && !script) throw new HttpError(400, "Give a topic, or paste your script.");
+  const voice = String(pick("voice", "storyVoice") || "");
+  const language = STORY_LANGUAGES.includes(pick("language", "storyLanguage")) ? pick("language", "storyLanguage") : "English";
+  return {
+    mode: "story",
+    story: {
+      topic, script,
+      minutes: Math.round(Math.min(10, Math.max(0.25, Number(pick("minutes", "storyMinutes")) || 1)) * 4) / 4,
+      style: STORY_STYLES.includes(pick("style", "storyStyle")) ? pick("style", "storyStyle") : "explainer",
+      voice: Object.values(DUB_LANGUAGES).flat().includes(voice) || /^el:[A-Za-z0-9]{8,40}$/.test(voice) ? voice : (DUB_LANGUAGES[language] || DUB_LANGUAGES.English)[0],
+      language,
+    },
+  };
+}
+
 function partsOptions(b, boolOf) {
+  if (b.mode === "story") return storyOptions(b);
   if (b.mode === "recap") return recapOptions(b, boolOf);
   if (b.mode !== "parts") return { mode: "clips" };
   const len = Math.round(Math.min(10800, Math.max(15, Number(b.partLen) || 300)));
@@ -340,6 +365,13 @@ function partsOptions(b, boolOf) {
 }
 
 async function requireLlmForCaptions(options, req) {
+  if (options.mode === "story") {
+    if (!req.user) throw new AuthError(401, "Create a free account to make story videos.", "auth_required");
+    if (options.story?.script && !options.captionLang) return; // your own script: no AI needed
+    const ai = await userAiConfig(req.user.id);
+    if (!aiAvailable(ai)) throw new HttpError(503, "Writing a script needs an AI key. Connect Claude or Gemini in Account settings, or paste your own script.");
+    return;
+  }
   if (!options.captionLang && options.mode !== "recap") return;
   if (!req.user) {
     throw new AuthError(401, options.mode === "recap" ? "Create a free account to make movie recaps." : "Create a free account to translate your captions.", "auth_required");
@@ -998,6 +1030,9 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     const clip = (from.clips || []).find((c) => c.id === clipId);
     const name = `${(clip?.title || from.source?.title || "Recap").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 150)}.mp4`;
     source = { kind: "upload", name, input: copy, title: name.replace(/\.mp4$/, "") };
+  } else if (options.mode === "story") {
+    const title = (options.story.topic || options.story.script.split(/[.!?\n]/)[0] || "Story video").trim().slice(0, 120);
+    source = { kind: "story", name: title, title };
   } else if (body.url) {
     const href = await validatePublicUrl(body.url);
     source = { kind: "url", name: href, input: href };
@@ -1079,6 +1114,7 @@ app.post("/api/projects/:id/more", wrap(async (req, res) => {
   if (p.status !== "done") throw new HttpError(409, "Wait for this project to finish first.");
   if (p.options.mode === "parts") throw new HttpError(409, "This project is split into parts. Change the part length instead.");
   if (p.options.mode === "recap") throw new HttpError(409, "This project is a movie recap. Start a new recap for a different version.");
+  if (p.options.mode === "story") throw new HttpError(409, "This is a story video. Start a new one for a different story.");
   requireSource(p);
   if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The uploaded file is gone. Start a new project.");
   const n = req.body?.n != null ? Math.min(100, Math.max(1, parseInt(req.body.n, 10) || p.options.n)) : p.options.n; // up to 100 per project
@@ -1238,7 +1274,7 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   // a recap keeps its script, voice and rights confirmation: only the look changes
   const merged = parseOptions({ ...p.options, ...req.body, model: p.options.model, n: p.options.n, ...(isRecap ? { mode: "recap", recapRights: true } : {}) });
   if (p.options.fill) merged.fill = true;
-  await requireLlmForCaptions(merged, req);
+  if (merged.mode !== "story" || merged.captionLang) await requireLlmForCaptions(merged, req); // a story's script is already written
   const kitId = req.body?.brandKitId;
   if (kitId === "none") Object.assign(merged, { brandKit: null, brandKitId: null, brandKitName: null });
   else if (kitId && isUserId(req.user)) await applyBrandKit(merged, req.user.id, kitId);
@@ -1911,7 +1947,7 @@ app.delete("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
 function jobFeatures(p, clip) {
   const o = p?.options || {};
   return {
-    mode: ["parts", "recap"].includes(o.mode) ? o.mode : "clips",
+    mode: ["parts", "recap", "story"].includes(o.mode) ? o.mode : "clips",
     captionStyle: o.captionStyle || null, captions: o.burnCaptions !== false,
     coldOpen: !!o.coldOpen, pace: !!o.pace, hookTitle: o.hookTitle !== false, loopEnd: !!o.loopEnd,
     broll: o.mode === "recap" ? null : (["light", "more"].includes(o.broll) ? o.broll : "off"),
