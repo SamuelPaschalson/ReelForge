@@ -127,8 +127,15 @@ const HOW = {
   ] },
 };
 
-function HowPanel({ mode }) {
-  const how = HOW[mode] || HOW.clips;
+function HowPanel({ mode, look = null }) {
+  const how = look ? {
+    title: "Use this look",
+    steps: [
+      ["Add your video", "Drop it on the left or paste a link: the video you filmed from the shot list, or any video you want in this style."],
+      ["The look is applied", `${STYLE_LOOKS[look.captionStyle]?.label || "Matching"} captions, ${look.aspect || "9:16"}${INTENSITIES[look.intensity] ? `, ${INTENSITIES[look.intensity].label.toLowerCase()} editing` : ""}${look.broll && look.broll !== "off" ? ", B-roll" : ""}. Change anything once your video is in.`],
+      ["Get your clips", "Short clips in this style with captions burned in, ready to edit, post or schedule. Usually a few minutes."],
+    ],
+  } : (HOW[mode] || HOW.clips);
   return (
     <aside className="rounded-2xl bg-cream-50 p-5" aria-label="What happens next">
       <p className="text-[11px] font-bold uppercase tracking-wider text-ink-400">What happens next</p>
@@ -656,7 +663,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
           onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); pickFile(e.dataTransfer.files?.[0]); }}
           className={`flex w-full flex-col items-center justify-center gap-3 rounded-xl2 border-2 border-dashed px-6 py-11 text-center transition ${
-            drag ? "scale-[1.01] border-clay bg-clay-100/60" : "border-line bg-cream-50 hover:border-clay-300"
+            drag ? "scale-[1.01] border-clay bg-clay-100/60" : preset?.look && !file ? "border-clay/50 bg-clay-100/30 ring-4 ring-clay/10 hover:border-clay" : "border-line bg-cream-50 hover:border-clay-300"
           }`}
         >
           <span className={`grid h-12 w-12 place-items-center rounded-full bg-clay-100 text-clay ${drag ? "animate-bounce" : ""}`}>
@@ -710,7 +717,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
 
       </>)}
       </div>
-      {wide && !hasInput && <HowPanel mode={projectMode} />}
+      {wide && !hasInput && <HowPanel mode={projectMode} look={preset?.look ? preset : null} />}
       </div>
       {!hasInput && !wide && (
         <p className="mt-5 flex items-center justify-center gap-2 text-center text-sm text-ink-400">
