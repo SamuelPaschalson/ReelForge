@@ -456,7 +456,9 @@ def render_clip(
     else:
         crf, maxrate, bufsize = "24", "1500k", "3000k"
     cmd += [
-        "-c:v", "libx264", "-preset", "fast", "-crf", crf,
+        # long videos (recaps, story videos, long parts) encode about twice as fast on veryfast;
+        # files come out a little larger, short clips keep the tighter "fast"
+        "-c:v", "libx264", "-preset", "veryfast" if duration > 180 else "fast", "-crf", crf,
         "-maxrate", maxrate, "-bufsize", bufsize,
         "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         "-max_muxing_queue_size", "2048",
