@@ -170,7 +170,7 @@ const RECAP_VOICES = [
   ["bf_emma", "Emma: UK female"],
 ];
 
-export default function Uploader({ onCreated, preset = null }) {
+export default function Uploader({ onCreated, preset = null, wide = false, onLayout = null }) {
   const health = useHealth();
   const [mode, setMode] = useState("upload");
   const [file, setFile] = useState(null);
@@ -214,6 +214,7 @@ export default function Uploader({ onCreated, preset = null }) {
   const [recapNotes, setRecapNotes] = useState("");
   const [recapRights, setRecapRights] = useState(false);
   const [recapStrength, setRecapStrength] = useState("standard");
+  const [autoShorts, setAutoShorts] = useState(0); // recap: also cut it into vertical Shorts of N seconds
   const [partPreset, setPartPreset] = useState("5");
   const [customMin, setCustomMin] = useState(5);
   const [customSec, setCustomSec] = useState(0);
@@ -257,7 +258,6 @@ export default function Uploader({ onCreated, preset = null }) {
   }, [preset]);
 
   // Recaps start on the film's own shape; vertical is a choice, never a surprise crop.
-  useEffect(() => { if (projectMode === "recap") setAspect((a) => (a === "9:16" ? "original" : a)); }, [projectMode]);
 
   const intensity = intensityOf({ smartCuts, pace, coldOpen, maxEdit, sfx });
   const setIntensity = (id) => {
@@ -326,6 +326,10 @@ export default function Uploader({ onCreated, preset = null }) {
     return { items, total, known: mode === "upload" ? !!duration : false };
   }, [pricing, duration, captionLang, mode]);
   const notEnough = !!(user && estimate && estimate.known && user.credits < estimate.total);
+  // New project on a wide screen: what to make, the video and the summary on the left (kept in
+  // view), every setting on the right. The landing page and small screens stay one column.
+  const twoCol = wide && hasInput;
+  useEffect(() => { onLayout?.(twoCol); }, [twoCol, onLayout]);
   const canSubmit = hasInput && !busy && !notEnough && (projectMode !== "recap" || recapRights);
 
   useEffect(() => {
@@ -401,7 +405,7 @@ export default function Uploader({ onCreated, preset = null }) {
           ...(projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : projectMode === "recap"
-              ? { mode: "recap", recapStyle, recapMinutes, recapVoice, recapSpoilers, recapNotes: recapNotes.trim() || null, recapRights, recapStrength }
+              ? { mode: "recap", recapStyle, recapMinutes, recapVoice, recapSpoilers, recapNotes: recapNotes.trim() || null, recapRights, recapStrength, autoShortsLen: autoShorts || null }
               : { mode: "clips", ...lengthBand }),
           brandKitId: brandKitId !== "none" ? brandKitId : undefined,
           ...watermarkPayload(wm), sfx, burnCaptions, normalizeAudio,
@@ -432,10 +436,69 @@ export default function Uploader({ onCreated, preset = null }) {
     }
   }
 
+  const actions = (
+    <>
+      {estimate && (
+        <div className="mt-6 rounded-xl2 border border-line bg-cream-50 p-4">
+          <p className="label flex items-center gap-1.5"><BoltIcon width="12" height="12" className="text-honey" /> Summary</p>
+          <ul className="mt-1 divide-y divide-line/70 text-sm">
+            {estimate.items.map((it) => (
+              <li key={it.label} className="flex items-center justify-between py-1.5 text-ink-600">
+                <span>{it.label}</span>
+                <span className={it.free ? "font-semibold text-pine" : "font-semibold tabular-nums text-ink"}>
+                  {it.free ? "Free" : `${it.credits} credit${it.credits === 1 ? "" : "s"}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex items-center justify-between border-t border-line pt-2">
+            <span className="font-display font-bold text-ink">Total</span>
+            <span className="font-display font-extrabold tabular-nums text-ink">
+              {estimate.total} credit{estimate.total === 1 ? "" : "s"}{!estimate.known && mode === "link" ? " +" : ""}
+            </span>
+          </div>
+          {!estimate.known && (
+            <p className="mt-1 text-xs text-ink-400">{mode === "link" ? "Final cost is set once we fetch the video." : "Add a video to see the exact cost."}</p>
+          )}
+          {user && <p className="mt-1 text-xs text-ink-400">You have {user.credits?.toLocaleString?.() ?? user.credits} credits.</p>}
+          {notEnough && (
+            <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-magenta/30 bg-magenta-100 px-3 py-2 text-xs font-semibold text-magenta">
+              Not enough credits for this video.
+              <a href="#/billing" className="underline underline-offset-2">Add credits or upgrade</a>
+            </p>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className="mt-5 animate-fade-up rounded-xl border border-magenta/30 bg-magenta-100 px-4 py-3 text-sm text-magenta">{error}</p>
+      )}
+
+      {uploadPct != null ? (
+        <div className="mt-6 animate-fade-up">
+          <div className="mb-2 flex items-center justify-between text-sm">
+            <span className="font-medium text-ink">{uploadPct < 100 ? `Uploading… ${uploadPct}%` : "Starting the job…"}</span>
+            <button type="button" onClick={() => abortRef.current?.abort()} className="inline-flex items-center gap-1 text-ink-500 hover:text-clay-600">
+              <XIcon width="14" height="14" /> Cancel
+            </button>
+          </div>
+          <div className="progress-track"><div className="progress-fill animate-stripes" style={{ width: `${uploadPct}%` }} /></div>
+        </div>
+      ) : (
+        <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
+          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : projectMode === "recap" ? (recapRights ? "Make my recap" : "Confirm your rights to the video above") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
+        </button>
+      )}
+      <p className="mt-3 text-center text-xs text-ink-400">{user ? "Free to start · download and publish when your clips are ready" : "No sign-up needed to try · create a free account to download and publish"}</p>
+    </>
+  );
+
   return (
     <div className="card p-5 text-left sm:p-6">
+      <div className={twoCol ? "grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:gap-8" : ""}>
+      <div className={twoCol ? "xl:sticky xl:top-4 xl:self-start" : ""}>
       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-400">What do you want to make?</p>
-        <div role="radiogroup" aria-label="What should we make?" className="mb-5 grid gap-3 sm:grid-cols-3">
+        <div role="radiogroup" aria-label="What should we make?" className={`mb-5 grid gap-3 sm:grid-cols-3 ${twoCol ? "xl:grid-cols-1 xl:gap-2" : ""}`}>
           {[
             ["clips", "Find the best clips", "AI picks the strongest standalone moments", (
               <svg key="c" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
@@ -541,8 +604,10 @@ export default function Uploader({ onCreated, preset = null }) {
         </p>
       )}
 
+      {twoCol && actions}
+      </div>
       {hasInput && (<>
-      <div className="mt-6 grid gap-5">
+      <div className={twoCol ? "grid content-start gap-5" : "mt-6 grid gap-5"}>
 
         {projectMode === "parts" && (
           <div className="grid animate-fade-up gap-4 rounded-xl2 border border-line bg-cream-50 p-4">
@@ -623,6 +688,16 @@ export default function Uploader({ onCreated, preset = null }) {
               <VoicePreview voice={recapVoice} voices={elVoices} />
               {!elVoices.length && <p className="w-full text-xs text-ink-400">Want ElevenLabs voices? Add your own ElevenLabs key in <a href="#/settings" className="font-semibold text-clay-600 hover:underline">Settings</a>.</p>}
             </Field>
+            <Field label="Shorts from the recap">
+              {[[0, "Off"], [60, "60 s parts"], [90, "90 s parts"], [180, "3 min parts"]].map(([v, label]) => (
+                <Chip key={v} active={autoShorts === v} onClick={() => setAutoShorts(v)}>{label}</Chip>
+              ))}
+            </Field>
+            <p className="-mt-2 text-xs text-ink-400">
+              {autoShorts
+                ? `When the recap is ready, RinDrow also cuts it into vertical ${autoShorts === 180 ? "3 minute" : `${autoShorts} second`} parts with captions, each opening on its own hook, as a new project you can schedule as a series. Uses credits for the recap's length.`
+                : "The recap comes out as one video in the format below. Turn this on to also get vertical Shorts from it automatically."}
+            </p>
             <Field label="Commentary">
               <Chip active={recapStrength === "standard"} onClick={() => setRecapStrength("standard")}>Standard</Chip>
               <Chip active={recapStrength === "strong"} onClick={() => setRecapStrength("strong")}>Strong commentary</Chip>
@@ -700,6 +775,13 @@ export default function Uploader({ onCreated, preset = null }) {
             {ASPECTS.map((a) => <Chip key={a} active={aspect === a} onClick={() => setAspect(a)}
               title={a === "original" ? "The video's own shape, whole frame: no crop or zoom" : undefined}>{a === "original" ? "Original" : a}</Chip>)}
           </Field>
+          {projectMode === "recap" && (
+            <p className="self-end text-xs text-ink-400">
+              {aspect === "original" ? "The film's own shape, whole frame: best for YouTube."
+                : aspect === "9:16" ? `Vertical, following the action.${recapMinutes > 3 ? " Over 3 minutes, YouTube treats it as a regular video, not a Short: use Shorts from the recap for those." : ""}`
+                : `${aspect}, following the action.`}
+            </p>
+          )}
           {projectMode === "clips" && (
             <div>
               <Field label="Clips">
@@ -942,59 +1024,9 @@ export default function Uploader({ onCreated, preset = null }) {
         </>)}
       </div>
 
-      {estimate && (
-        <div className="mt-6 rounded-xl2 border border-line bg-cream-50 p-4">
-          <p className="label flex items-center gap-1.5"><BoltIcon width="12" height="12" className="text-honey" /> Summary</p>
-          <ul className="mt-1 divide-y divide-line/70 text-sm">
-            {estimate.items.map((it) => (
-              <li key={it.label} className="flex items-center justify-between py-1.5 text-ink-600">
-                <span>{it.label}</span>
-                <span className={it.free ? "font-semibold text-pine" : "font-semibold tabular-nums text-ink"}>
-                  {it.free ? "Free" : `${it.credits} credit${it.credits === 1 ? "" : "s"}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-2 flex items-center justify-between border-t border-line pt-2">
-            <span className="font-display font-bold text-ink">Total</span>
-            <span className="font-display font-extrabold tabular-nums text-ink">
-              {estimate.total} credit{estimate.total === 1 ? "" : "s"}{!estimate.known && mode === "link" ? " +" : ""}
-            </span>
-          </div>
-          {!estimate.known && (
-            <p className="mt-1 text-xs text-ink-400">{mode === "link" ? "Final cost is set once we fetch the video." : "Add a video to see the exact cost."}</p>
-          )}
-          {user && <p className="mt-1 text-xs text-ink-400">You have {user.credits?.toLocaleString?.() ?? user.credits} credits.</p>}
-          {notEnough && (
-            <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-magenta/30 bg-magenta-100 px-3 py-2 text-xs font-semibold text-magenta">
-              Not enough credits for this video.
-              <a href="#/billing" className="underline underline-offset-2">Add credits or upgrade</a>
-            </p>
-          )}
-        </div>
-      )}
-
-      {error && (
-        <p className="mt-5 animate-fade-up rounded-xl border border-magenta/30 bg-magenta-100 px-4 py-3 text-sm text-magenta">{error}</p>
-      )}
-
-      {uploadPct != null ? (
-        <div className="mt-6 animate-fade-up">
-          <div className="mb-2 flex items-center justify-between text-sm">
-            <span className="font-medium text-ink">{uploadPct < 100 ? `Uploading… ${uploadPct}%` : "Starting the job…"}</span>
-            <button type="button" onClick={() => abortRef.current?.abort()} className="inline-flex items-center gap-1 text-ink-500 hover:text-clay-600">
-              <XIcon width="14" height="14" /> Cancel
-            </button>
-          </div>
-          <div className="progress-track"><div className="progress-fill animate-stripes" style={{ width: `${uploadPct}%` }} /></div>
-        </div>
-      ) : (
-        <button type="button" onClick={submit} disabled={!canSubmit} className="btn-primary mt-6 w-full text-[15px]">
-          {busy ? <><Spinner width="18" height="18" /> Starting…</> : <>{projectMode === "parts" ? (plan ? `Split into ${plan.n} part${plan.n === 1 ? "" : "s"}` : "Split into parts") : projectMode === "recap" ? (recapRights ? "Make my recap" : "Confirm your rights to the video above") : "Generate clips"} <ArrowRight width="18" height="18" /></>}
-        </button>
-      )}
-      <p className="mt-3 text-center text-xs text-ink-400">{user ? "Free to start · download and publish when your clips are ready" : "No sign-up needed to try · create a free account to download and publish"}</p>
+      {!twoCol && actions}
       </>)}
+      </div>
     </div>
   );
 }

@@ -18,6 +18,7 @@ const TOOL_PRESETS = {
 export default function NewProjectView({ params }) {
   const tool = params?.get?.("tool");
   const url = params?.get?.("url");
+  const [twoCol, setTwoCol] = useState(false);
   const [preset] = useState(() => (tool || url ? { ...(TOOL_PRESETS[tool] || {}), ...(url ? { url } : {}), _t: Date.now() } : null));
   return (
     <div className="wrap pb-20 pt-6 sm:pt-8">
@@ -29,7 +30,7 @@ export default function NewProjectView({ params }) {
           film or episode into a narrated movie recap.
         </p>
       </div>
-      <div className="mx-auto max-w-3xl">
+      <div className={`mx-auto transition-[max-width] duration-300 ${twoCol ? "max-w-3xl xl:max-w-[1360px]" : "max-w-3xl"}`}>
         <div className="rounded-[1.9rem] border border-line bg-paper p-px shadow-soft">
           <div className="rounded-[1.85rem] bg-cream-50 p-2">
             {preset?.industry && (
@@ -37,7 +38,7 @@ export default function NewProjectView({ params }) {
                 <CheckIcon width="13" height="13" /> Industry setup applied. Tweak anything below.
               </p>
             )}
-            <Uploader onCreated={(id) => navigate(`/p/${id}`)} preset={preset} />
+            <Uploader onCreated={(id) => navigate(`/p/${id}`)} preset={preset} wide onLayout={setTwoCol} />
           </div>
         </div>
       </div>

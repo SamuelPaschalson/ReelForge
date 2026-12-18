@@ -1035,6 +1035,16 @@ export default function ProjectView({ projectId }) {
 
       {/* ------------------------------------------------ results */}
       {!working && more && project.status === "done" && <MorePanel project={project} have={clips.length} onDone={() => setMore(false)} />}
+      {!working && recapMode && project.status === "done" && project.autoShorts && (
+        <div className={`mb-6 flex flex-wrap items-center gap-3 rounded-xl2 px-4 py-3 text-sm ${project.autoShorts.error ? "bg-magenta-100/60 text-magenta" : "bg-clay-100/60 text-ink-600"}`}>
+          <FilmIcon width="16" height="16" className={project.autoShorts.error ? "" : "text-clay"} />
+          {project.autoShorts.error
+            ? <span>{project.autoShorts.error}</span>
+            : project.autoShorts.id
+              ? <><span>Your Shorts from this recap are being made as their own project.</span><a href={`#/p/${project.autoShorts.id}`} className="font-semibold text-clay-600 hover:underline">Open the Shorts</a></>
+              : <span>Starting your Shorts from this recap in a moment...</span>}
+        </div>
+      )}
       {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
       {!working && project.status === "done" && clips.length > 0 && <StorageNote storage={project.storage} />}
       {!working && series && partsMode && project.status === "done" && <SeriesPanel project={project} onDone={() => setSeries(false)} />}

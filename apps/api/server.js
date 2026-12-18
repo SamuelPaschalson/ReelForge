@@ -325,6 +325,8 @@ function recapOptions(b, boolOf) {
     recapSpoilers: boolOf(b.recapSpoilers, true),
     recapStrength: b.recapStrength === "strong" ? "strong" : "standard",
     recapNotes: String(b.recapNotes || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 500) || null,
+    // also cut the finished recap into vertical Shorts of this many seconds (a new project)
+    autoShortsLen: [60, 90, 180].includes(Number(b.autoShortsLen)) ? Number(b.autoShortsLen) : null,
   };
 }
 
@@ -453,6 +455,7 @@ function projectView(p) {
     job: p.job || "run",
     source: { kind: p.source.kind, name: p.source.name, title: p.source.title || null, dubOf: p.source.dubOf || null },
     options: p.options,
+    autoShorts: p.options?.autoShortsLen ? { id: p.autoShortsId || null, error: p.autoShortsError || null } : null,
     languageVersions: p.options?.mode === "recap" && !p.source.dubOf
       ? store.list().filter((d) => d.source?.dubOf === p.id && d.ownerId === p.ownerId)
         .map((d) => ({ id: d.id, language: d.options?.recapLanguage, status: d.status }))
@@ -1785,6 +1788,52 @@ async function scheduleAutopilotPosts(user, ap, p, posts) {
   return n;
 }
 
+// "Shorts from the recap": once a recap with autoShortsLen is done, its video becomes a
+// parts project (vertical, captions, a hook per part), like Make Shorts on the project page.
+const recapShortsBusy = new Set();
+async function startRecapShorts(p) {
+  const clip = (p.clips || [])[0];
+  const clipPath = clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.mp4`) : null;
+  const fail = (msg) => { store.update(p.id, { autoShortsError: msg }, { immediate: true }); persistProject(store.get(p.id)); };
+  if (!clipPath || !fs.existsSync(clipPath)) return fail("The recap video wasn't there to cut into Shorts.");
+  const user = dbEnabled() ? await autopilotUser(p.ownerId) : null;
+  if (dbEnabled() && !user) return;
+  const active = store.list().filter((x) => x.ownerId === p.ownerId && ["queued", "running"].includes(x.status)).length;
+  if (active >= MAX_ACTIVE_PER_USER) return; // try again on the next pass
+  const options = parseOptions({ mode: "parts", partLen: p.options.autoShortsLen, partLabel: false, aspect: "9:16", reframe: "auto", model: "base",
+    captionStyle: p.options.captionStyle || "bold_center", watermarkMode: p.options.watermarkMode, watermark: p.options.watermark }, user?.plan || "free");
+  enforcePlanWatermark(options, user);
+  enforcePlanOverlays(options, user);
+  if (user) {
+    const est = creditBreakdown({ durationSec: clip.duration || 0, options });
+    if (Number(user.credits) < est.total) return fail(`Not enough credits to make the Shorts (about ${est.total} needed). Use Make Shorts once you've added credits.`);
+  }
+  const id = nanoid(12);
+  const copy = path.join(UPLOADS_DIR, `${id}.mp4`);
+  fs.copyFileSync(clipPath, copy);
+  const title = `${(clip.title || p.source?.title || "Recap").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 140)} (Shorts)`;
+  fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
+  const project = store.create({ id, ownerId: p.ownerId, source: { kind: "upload", name: `${title}.mp4`, input: copy, title }, options, idempotencyKey: null });
+  try {
+    jobs.enqueue(id);
+  } catch (e) {
+    store.update(id, { status: "error", error: e.message }, { immediate: true });
+    return;
+  }
+  persistProject(project);
+  store.update(p.id, { autoShortsId: id }, { immediate: true });
+  persistProject(store.get(p.id));
+}
+async function tickRecapShorts() {
+  if (process.env.DESKTOP_MODE === "1") return; // the desktop app uses Make Shorts on the project page
+  for (const p of store.list()) {
+    if (p.status !== "done" || p.options?.mode !== "recap" || !p.options.autoShortsLen || p.autoShortsId || p.autoShortsError) continue;
+    if (Date.now() - (p.finishedAt || 0) > 2 * 24 * 3600_000 || recapShortsBusy.has(p.id)) continue;
+    recapShortsBusy.add(p.id);
+    try { await startRecapShorts(p); } catch (e) { console.warn(`[recap shorts] ${p.id}: ${e.message}`); } finally { recapShortsBusy.delete(p.id); }
+  }
+}
+
 const autopilotDeps = {
   loadUser: autopilotUser,
   startProject: startAutopilotProject,
@@ -2344,6 +2393,7 @@ if (dbEnabled()) {
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }
 setTimeout(runPurge, 2 * 60_000).unref();
 setInterval(runPurge, 60 * 60_000).unref();
+setInterval(() => tickRecapShorts().catch((e) => console.warn("[recap shorts]", e.message)), 30_000).unref();
 const server = app.listen(config.port, config.host, () => {
   const users = "accounts enabled";
   console.log(`RinDrow API ${VERSION} on http://${config.host}:${config.port}  (python: ${PYTHON_BIN})`);
