@@ -124,7 +124,8 @@ class ProjectStore extends EventEmitter {
       status: "queued", job, stages, progress: job === "rerender" ? 72 : 0,
       message: "Waiting for a free worker…", error: null, errorDetail: null,
       interrupted: false, finishedAt: null, totalClips: null,
-      ...(auto ? {} : { autoResumes: 0 }),
+      retryAt: null,
+      ...(auto ? {} : { autoResumes: 0, autoRetries: 0 }),
     }, { immediate: true });
   }
 

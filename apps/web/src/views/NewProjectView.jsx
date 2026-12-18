@@ -42,7 +42,7 @@ export default function NewProjectView({ params }) {
       <div className={`transition-[max-width] duration-300 ${twoCol ? "max-w-3xl xl:max-w-[1360px]" : "max-w-[1180px]"}`}>
         {preset?.look && (
           <p className="mb-3 flex w-fit items-center gap-2 rounded-full bg-clay-100/60 px-3 py-1.5 text-xs font-medium text-clay-600">
-            <CheckIcon width="13" height="13" /> The look from your breakdown is applied: captions, format, pace{preset.broll && preset.broll !== "off" ? " and B-roll" : ""}. Add your video.
+            <CheckIcon width="13" height="13" /> The look from your breakdown is applied. Now add your video below.
           </p>
         )}
         {preset?.industry && (

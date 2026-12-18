@@ -69,3 +69,21 @@ def test_a_refused_key_goes_last_next_time(tmp_path, monkeypatch):
     order.clear()
     assert llm.generate_json("p", cfg, "s", {}) == {"ok": True}
     assert order == ["gemini"]   # straight to the key that works
+
+
+def test_gemini_busy_partway_moves_to_the_next_model(monkeypatch):
+    urls = []
+    busy = {"error": {"code": 503, "status": "UNAVAILABLE", "message": "This model is currently experiencing high demand."}}
+    ok = {"candidates": [{"content": {"parts": [{"text": "{}"}]}, "finishReason": "STOP"}]}
+
+    def urlopen(req, timeout):
+        urls.append(req.full_url)
+        return sse({"candidates": [{"content": {"parts": [{"text": "{"}]}}]}, busy) if len(urls) == 1 else sse(ok)
+    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen)
+    out = llm.gemini_generate({}, "k", "gemini-x")
+    assert out["candidates"][0]["content"]["parts"][0]["text"] == "{}"   # the half answer is not kept
+    assert len(urls) == 2
+
+
+def test_busy_errors_read_as_busy():
+    assert str(llm._plain_error("gemini", RuntimeError("Gemini is busy or unavailable right now."))) == "Gemini is busy right now."
