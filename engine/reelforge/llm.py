@@ -166,18 +166,21 @@ def _gemini_schema(schema: dict) -> dict:
 GEMINI_FALLBACK_MODELS = ("gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest")
 
 
-def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 180) -> dict:
-    """POST generateContent, trying fallback models when one is retired or busy."""
-    tried, last = [], ""
+def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 120, progress=None) -> dict:
+    """Stream generateContent, trying fallback models only when one is retired or busy.
+
+    Streaming: a long answer can take minutes; the timeout is the longest wait between
+    pieces, so a model that is writing is never cut off and started again from zero on
+    another model. Returns the usual {"candidates": [...]} shape."""
+    last = ""
     for name in dict.fromkeys([model, *GEMINI_FALLBACK_MODELS]):
-        tried.append(name)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(name, safe='-.')}:generateContent"
+        url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+               f"{urllib.parse.quote(name, safe='-.')}:streamGenerateContent?alt=sse")
         req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
             "Content-Type": "application/json", "x-goog-api-key": api_key,
         }, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
+            response = urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as exc:
             # Never include request headers or key in the error returned to logs.
             detail = exc.read(2048).decode("utf-8", errors="replace")
@@ -189,11 +192,41 @@ def gemini_generate(body: dict, api_key: str, model: str, timeout: int = 180) ->
             raise RuntimeError(f"Gemini request failed {last}") from None
         except (urllib.error.URLError, TimeoutError):
             last = "(network)"
-            continue
+            continue  # could not even connect: next model
+        texts, finish, usage, shown = [], None, None, 0
+        try:
+            with response:
+                for raw in response:
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    try:
+                        obj = json.loads(line[5:].strip())
+                    except ValueError:
+                        continue
+                    if obj.get("error"):
+                        raise RuntimeError(f"Gemini request failed: {str(obj['error'].get('message', ''))[:200]}")
+                    usage = obj.get("usageMetadata") or usage
+                    for cand in (obj.get("candidates") or [])[:1]:
+                        finish = cand.get("finishReason") or finish
+                        for part in (cand.get("content") or {}).get("parts") or []:
+                            if part.get("text") and not part.get("thought"):
+                                texts.append(part["text"])
+                    n = sum(len(t) for t in texts)
+                    if progress and n - shown >= 400:
+                        shown = n
+                        try:
+                            progress(n)
+                        except Exception:  # noqa: BLE001 - progress is only for show
+                            pass
+        except (TimeoutError, OSError) as exc:
+            raise RuntimeError(f"Gemini stopped answering ({str(exc)[:80]}). Try again in a few minutes.") from None
+        return {"candidates": [{"content": {"parts": [{"text": "".join(texts)}]}, "finishReason": finish}],
+                "usageMetadata": usage or {}}
     raise RuntimeError("Gemini is busy or unavailable right now. Try again in a few minutes.")
 
 
-def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int) -> dict:
+def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens: int, progress=None) -> dict:
     if not cfg.gemini_api_key:
         raise RuntimeError("Gemini API key is not configured")
     body = {
@@ -205,7 +238,7 @@ def _call_gemini(prompt: str, cfg: Config, system: str, schema: dict, max_tokens
             "maxOutputTokens": max_tokens,
         },
     }
-    result = gemini_generate(body, cfg.gemini_api_key, cfg.llm_model)
+    result = gemini_generate(body, cfg.gemini_api_key, cfg.llm_model, progress=progress)
     candidates = result.get("candidates") or []
     if not candidates:
         raise RuntimeError("Gemini returned no candidate")
@@ -229,15 +262,34 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
     if not plan:
         return _generate_with(prompt, cfg, system, schema, max_tokens, progress)  # raises the clear "not configured" error
     last: Exception | None = None
+    reasons: list[str] = []
     for i, (provider, model) in enumerate(plan):
         try:
             return _generate_with(prompt, dataclasses.replace(cfg, llm_provider=provider, llm_model=model), system, schema,
                                   max_tokens, progress)
         except Exception as exc:  # noqa: BLE001 - any provider failure moves on to the backup
+            exc = _plain_error(provider, exc)
             last = exc
+            reasons.append(str(exc))
             if i + 1 < len(plan):
-                print(f"[ai] {provider} failed ({str(exc)[:160]}); switching to {plan[i + 1][0]}", flush=True)
+                print(f"[select:ai] {provider} failed ({str(exc)[:160]}); switching to {plan[i + 1][0]}", flush=True)
+    if len(reasons) > 1:   # say why each one failed, not only the last
+        raise RuntimeError(" ".join(reasons)) from last
     raise last  # type: ignore[misc]
+
+
+def _plain_error(provider: str, exc: Exception) -> Exception:
+    """The provider's raw error (status codes, JSON) as a sentence a person can act on."""
+    text = str(exc)
+    name = "Claude" if provider == "claude" else "Gemini"
+    if "authentication_error" in text or "invalid x-api-key" in text or "API key not valid" in text \
+            or type(exc).__name__ == "AuthenticationError":
+        return RuntimeError(f"Your {name} key was refused. Update it in Account settings.")
+    if "credit balance" in text.lower() or "billing" in text.lower():
+        return RuntimeError(f"Your {name} account is out of credit. Top it up with the provider.")
+    if type(exc).__name__ in ("RateLimitError", "OverloadedError") or "overloaded" in text.lower():
+        return RuntimeError(f"{name} is busy right now. Try again in a few minutes.")
+    return exc
 
 
 def _stream_claude(client, kwargs: dict, progress=None):
@@ -281,7 +333,7 @@ def _generate_with(prompt: str, cfg: Config, system: str, schema: dict, max_toke
         text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         return extract_json(text)
     if cfg.llm_provider == "gemini":
-        return _call_gemini(prompt, cfg, system, schema, max_tokens)
+        return _call_gemini(prompt, cfg, system, schema, max_tokens, progress)
     raise RuntimeError(f"Unsupported AI provider: {cfg.llm_provider}")
 
 

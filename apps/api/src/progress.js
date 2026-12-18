@@ -81,6 +81,14 @@ export function friendly(ev, state = {}) {
     return "Analyzing speech and scenes…";
   }
   if (token === "select") {
+    if (sub === "ai") {
+      const m = text.match(/^(\w+) failed \((.*)\); switching to (\w+)/);
+      const cap = (x) => (x === "claude" ? "Claude" : x === "gemini" ? "Gemini" : x);
+      if (m) return /refused|401|invalid x-api-key|not valid/i.test(m[2])
+        ? `Your ${cap(m[1])} key was refused, using ${cap(m[3])} instead`
+        : `${cap(m[1])} didn't answer, using ${cap(m[3])} instead`;
+      return null;
+    }
     if (sub === "llm") {
       if (/^scoring/.test(text)) return "AI is reviewing the best moments…";
       if (/reusing/.test(text)) return "Reusing saved AI scores";
@@ -102,6 +110,7 @@ export function friendly(ev, state = {}) {
     if (/^adding \d+ extra pick/.test(text)) return `Adding ${text.match(/(\d+)/)[1]} extra picks, as you asked`;
     const sel = text.match(/(\d+) candidates -> (\d+) selected/);
     if (sel) return `Picked ${sel[2]} clips from ${Number(sel[1]).toLocaleString()} candidates`;
+    if (state.mode === "recap" || state.mode === "story") return null; // keep "Writing the script…"
     return "Finding the best moments…";
   }
   if (stage === "render") {

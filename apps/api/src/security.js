@@ -95,6 +95,35 @@ const CSP = [
   "form-action 'self'",
 ].join("; ");
 
+// Requests per IP per minute across /api: a person clicking around never gets near it; a
+// script flooding or scraping the API gets 429s. Reads and writes have separate budgets.
+// In memory, swept every window; capped so a flood of addresses can't grow it without end.
+export function rateLimiter({ windowMs = 60_000, max = 900, writeMax = 150, now = Date.now, cap = 50_000 } = {}) {
+  const hits = new Map();
+  const sweep = setInterval(() => {
+    const t = now();
+    for (const [k, v] of hits) if (t - v.start > windowMs) hits.delete(k);
+  }, windowMs);
+  sweep.unref?.();
+  return (req, res, next) => {
+    const ip = req.ip || req.socket?.remoteAddress || "?";
+    const t = now();
+    let h = hits.get(ip);
+    if (!h || t - h.start > windowMs) {
+      if (hits.size >= cap) hits.clear();
+      h = { start: t, all: 0, write: 0 };
+      hits.set(ip, h);
+    }
+    h.all += 1;
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) h.write += 1;
+    if (h.all > max || h.write > writeMax) {
+      res.set("Retry-After", String(Math.max(1, Math.ceil((h.start + windowMs - t) / 1000))));
+      return res.status(429).json({ error: "Too many requests. Wait a minute and try again." });
+    }
+    next();
+  };
+}
+
 export function securityHeaders(_req, res, next) {
   res.set("X-Content-Type-Options", "nosniff");
   res.set("Referrer-Policy", "no-referrer");

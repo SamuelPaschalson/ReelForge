@@ -15,7 +15,7 @@ import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull } from "./src/jobs.js";
 import { PRICING, creditBreakdown, sourceSecondsOf } from "./src/credits.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabled } from "./src/db.js";
-import { securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
+import { rateLimiter, securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
   AuthError, GUEST_TTL, Limiter, PLANS, ROLES, actorMiddleware, clampModel, csrfGuard, endAllSessions, ensureGuest,
   tokenScope, listTokens, createToken, revokeToken,
@@ -146,6 +146,7 @@ async function enqueueDesktopRun(projectId, ticket) {
 app.disable("x-powered-by");
 app.set("trust proxy", "loopback");
 app.use(securityHeaders);
+app.use("/api", rateLimiter());
 app.use(cors({
   origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin)),
   credentials: true,
@@ -2493,5 +2494,17 @@ function shutdown(sig) {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
+let crashes = [];
+function survive(kind, err) {
+  console.error(`[${kind}]`, err?.stack || err);
+  crashes = crashes.filter((t) => Date.now() - t < 60_000).concat(Date.now());
+  if (crashes.length > 20) { // something is badly wrong: stop cleanly; jobs resume on the next start
+    console.error("Too many errors in a minute: stopping.");
+    shutdown("errors");
+  }
+}
+process.on("unhandledRejection", (err) => survive("unhandled rejection", err));
+process.on("uncaughtException", (err) => survive("uncaught exception", err));
+server.headersTimeout = 60_000; // a client must send its headers within a minute (slow-connection attacks)
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
