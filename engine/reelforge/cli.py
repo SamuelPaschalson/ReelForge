@@ -415,13 +415,18 @@ def style_clone(
     input: str = typer.Argument(..., help="A link to, or file of, a Short whose look you like"),
     out: Path = typer.Option(..., "--out", help="Where to write the settings (JSON)"),
     work: Path = typer.Option(..., "--work", help="Scratch folder (download, frames)"),
+    full: bool = typer.Option(False, "--breakdown", help="Shot-by-shot breakdown (and a remake plan with --topic)"),
+    topic: str = typer.Option("", "--topic", help="Your own video's topic, for the remake plan"),
 ):
     """Copy a reference video's look into RinDrow settings (needs the AI key)."""
     cfg = Config.from_env()
-    from .styleclone import main as clone_main
+    from .styleclone import main as clone_main, main_breakdown
 
     try:
-        clone_main(input, out, work, cfg, log=lambda m: _echo(f"PROGRESS style: {m}"))
+        if full:
+            main_breakdown(input, out, work, cfg, topic=topic, log=lambda m: _echo(f"PROGRESS style: {m}"))
+        else:
+            clone_main(input, out, work, cfg, log=lambda m: _echo(f"PROGRESS style: {m}"))
     except Exception as exc:  # noqa: BLE001
         _fail(exc)
         return

@@ -760,9 +760,13 @@ app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
   const work = path.join(DATA_DIR, "style-clone", crypto.randomBytes(8).toString("hex"));
   fs.mkdirSync(work, { recursive: true });
   const out = path.join(work, "style.json");
+  // Full breakdown: every shot of the reference, plus an original shot list for the user's topic.
+  const full = req.body?.breakdown === true;
+  const topic = String(req.body?.topic || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  const extra = full ? ["--breakdown", ...(topic ? ["--topic", topic] : [])] : [];
   try {
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(PYTHON_BIN, ["-m", "reelforge", "style-clone", href, "--out", out, "--work", work], {
+      const child = spawn(PYTHON_BIN, ["-m", "reelforge", "style-clone", href, "--out", out, "--work", work, ...extra], {
         cwd: ENGINE_DIR, windowsHide: true,
         env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", ...engineAiEnv(ai),
           REELFORGE_MAX_SOURCE_S: "900",
@@ -771,7 +775,7 @@ app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
       });
       let err = "";
       child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-3000); });
-      const timer = setTimeout(() => { child.kill(); reject(new HttpError(504, "Copying the style took too long. Try a shorter video.")); }, 5 * 60_000);
+      const timer = setTimeout(() => { child.kill(); reject(new HttpError(504, "Copying the style took too long. Try a shorter video.")); }, (full ? 8 : 5) * 60_000);
       child.on("close", (code) => {
         clearTimeout(timer);
         if (code === 0 && fs.existsSync(out)) return resolve(JSON.parse(fs.readFileSync(out, "utf8")));
