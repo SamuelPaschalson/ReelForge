@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from pathlib import Path
 import re
 import urllib.error
 import urllib.parse
@@ -261,6 +262,8 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
         plan.append((fb, cfg.llm_fallback_model or default))
     if not plan:
         return _generate_with(prompt, cfg, system, schema, max_tokens, progress)  # raises the clear "not configured" error
+    if len(plan) > 1:   # a key refused in the last hour goes last, so no time is lost on it first
+        plan.sort(key=lambda pm: _refused_recently(cfg, pm[0]))
     last: Exception | None = None
     reasons: list[str] = []
     for i, (provider, model) in enumerate(plan):
@@ -269,6 +272,8 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
                                   max_tokens, progress)
         except Exception as exc:  # noqa: BLE001 - any provider failure moves on to the backup
             exc = _plain_error(provider, exc)
+            if "key was refused" in str(exc):
+                _mark_refused(cfg, provider)
             last = exc
             reasons.append(str(exc))
             if i + 1 < len(plan):
@@ -276,6 +281,31 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
     if len(reasons) > 1:   # say why each one failed, not only the last
         raise RuntimeError(" ".join(reasons)) from last
     raise last  # type: ignore[misc]
+
+
+def _key_mark(cfg: Config, provider: str) -> Path:
+    """A marker per key (by a hash, never the key) for keys the provider refused."""
+    import hashlib
+    key = cfg.anthropic_api_key if provider == "claude" else cfg.gemini_api_key
+    h = hashlib.sha256(f"{provider}:{key or ''}".encode()).hexdigest()[:20]
+    return Path(cfg.work_dir) / "_ai_refused" / h
+
+
+def _refused_recently(cfg: Config, provider: str) -> bool:
+    import time
+    try:
+        return time.time() - _key_mark(cfg, provider).stat().st_mtime < 3600
+    except OSError:
+        return False
+
+
+def _mark_refused(cfg: Config, provider: str) -> None:
+    try:
+        f = _key_mark(cfg, provider)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("refused", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _plain_error(provider: str, exc: Exception) -> Exception:

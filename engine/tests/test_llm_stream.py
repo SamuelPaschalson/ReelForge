@@ -49,3 +49,23 @@ def test_a_slow_gemini_is_not_restarted_on_another_model(monkeypatch):
 def test_provider_errors_read_as_sentences():
     e = llm._plain_error("claude", Exception("Error code: 401 - {'type': 'error', 'error': {'type': 'authentication_error', 'message': 'invalid x-api-key'}}"))
     assert str(e) == "Your Claude key was refused. Update it in Account settings."
+
+
+def test_a_refused_key_goes_last_next_time(tmp_path, monkeypatch):
+    import dataclasses
+    from reelforge.config import Config
+    cfg = dataclasses.replace(Config(), work_dir=tmp_path, llm_provider="claude", llm_fallback="gemini",
+                              anthropic_api_key="sk-bad", gemini_api_key="g-ok")
+    order = []
+
+    def fake(prompt, c, system, schema, max_tokens, progress=None):
+        order.append(c.llm_provider)
+        if c.llm_provider == "claude":
+            raise Exception("Error code: 401 - invalid x-api-key")
+        return {"ok": True}
+    monkeypatch.setattr(llm, "_generate_with", fake)
+    assert llm.generate_json("p", cfg, "s", {}) == {"ok": True}
+    assert order == ["claude", "gemini"]
+    order.clear()
+    assert llm.generate_json("p", cfg, "s", {}) == {"ok": True}
+    assert order == ["gemini"]   # straight to the key that works
