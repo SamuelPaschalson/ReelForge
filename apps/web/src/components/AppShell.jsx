@@ -3,7 +3,7 @@ import Logo from "./Logo.jsx";
 import { Avatar, ROLE_LABEL } from "./UserMenu.jsx";
 import {
   PlayIcon,
-  PlusIcon, FilmIcon, ShareIcon, LinkIcon, LayersIcon, GaugeIcon, BoltIcon, UserIcon, ArrowUpIcon, TargetIcon,
+  PlusIcon, FilmIcon, ShareIcon, LinkIcon, LayersIcon, GaugeIcon, BoltIcon, UserIcon, ArrowUpIcon, TargetIcon, CopyIcon,
 } from "./Icons.jsx";
 import { logout, useAuth } from "../auth.js";
 import { navigate } from "../router.js";
@@ -16,6 +16,7 @@ const NAV = [
   ["Publishing", "/publishing", ShareIcon],
   ["Autopilot", "/autopilot", BoltIcon],
   ["Results", "/results", TargetIcon],
+  ["Remake a style", "/remake", CopyIcon],
   ["Channels", "/accounts", LinkIcon],
   ["Brand kit", "/brand", LayersIcon],
   ["Analytics", "/analytics", GaugeIcon],
@@ -28,6 +29,7 @@ const TITLES = {
   "/publishing": "Publishing",
   "/autopilot": "Autopilot",
   "/results": "Results",
+  "/remake": "Remake a style",
   "/accounts": "Channels",
   "/brand": "Brand kit",
   "/analytics": "Analytics",
