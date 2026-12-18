@@ -155,6 +155,36 @@ function HowPanel({ mode, look = null }) {
   );
 }
 
+const MUSIC_MOODS = [["off", "Off"], ["auto", "Auto"], ["calm", "Calm"], ["upbeat", "Upbeat"], ["dramatic", "Dramatic"]];
+
+// Background music under the voice: RinDrow's own tracks by mood (made by code, nobody can
+// claim them) or tracks from the admin's library. It drops while someone speaks.
+function MusicField({ value, onChange, tracks, mode }) {
+  const track = tracks.find((t) => t.id === value);
+  const previewId = value === "auto" ? "calm" : value;
+  return (
+    <div className="grid gap-1 sm:col-span-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-semibold text-ink-500">Music</span>
+        {MUSIC_MOODS.map(([id, label]) => (
+          <Chip key={id} active={value === id} onClick={() => onChange(id)}>{label}</Chip>
+        ))}
+        {tracks.map((t) => (
+          <Chip key={t.id} active={value === t.id} onClick={() => onChange(t.id)} title={t.credit ? `Credit: ${t.credit}` : undefined}>{t.title}</Chip>
+        ))}
+        {value !== "off" && <VoicePreview src={`/api/music/${encodeURIComponent(previewId)}/preview`} what="track" />}
+      </div>
+      <p className="text-xs text-ink-400">
+        {value === "off"
+          ? (mode === "recap" ? "The film's own sound plays under the narration." : "No music. Turn it on for a soft track under the voice.")
+          : track
+            ? `${track.title}${track.credit ? `, by ${track.credit}` : ""}. It loops under the voice and drops while someone speaks.${track.credit ? " Credit the artist in your description." : ""}`
+            : `${value === "auto" ? "A mood picked for the video" : `A ${value} track`}, made by RinDrow, so nobody can claim it. It loops under the voice and drops while someone speaks.`}
+      </p>
+    </div>
+  );
+}
+
 function Chip({ active, onClick, children, title, disabled = false }) {
   return (
     <button type="button" title={title} onClick={onClick} disabled={disabled} className={`chip ${active ? "chip-on" : "chip-off"} disabled:cursor-not-allowed disabled:opacity-50`}>
@@ -265,6 +295,10 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   const [coldOpen, setColdOpen] = useState(learned.coldOpen === true);
   const [pace, setPace] = useState(false);
   const [grade, setGrade] = useState("");
+  // background music: off | auto | calm | upbeat | dramatic | a library track id. Story videos start on auto.
+  const [music, setMusic] = useState(null); // null = the mode's default
+  const [tracks, setTracks] = useState([]);
+  useEffect(() => { api.music().then((r) => setTracks(r.tracks || [])).catch(() => setTracks([])); }, []);
   const [broll, setBroll] = useState(["light", "more"].includes(learned.broll) ? learned.broll : "off");
   const [layoutLock, setLayoutLock] = useState("auto");
   const [borders, setBorders] = useState("none");
@@ -480,7 +514,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
         url: projectMode === "story" ? undefined : link || url.trim(),
         options: {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
-          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, broll: projectMode === "recap" ? "off" : broll, layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
+          denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, broll: projectMode === "recap" ? "off" : broll, music: music ?? (projectMode === "story" ? "auto" : "off"), layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "story"
             ? { mode: "story", storyTopic: story.own ? "" : story.topic.trim(), storyScript: story.own ? story.script.trim() : "",
@@ -1120,6 +1154,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
                   <Chip key={id || "none"} active={grade === id} onClick={() => setGrade(id)}>{label}</Chip>
                 ))}
               </div>
+              <MusicField value={music ?? (projectMode === "story" ? "auto" : "off")} onChange={setMusic} tracks={tracks} mode={projectMode} />
               {!["recap", "story"].includes(projectMode) && (
                 <div className="grid gap-1">
                   <div className="flex flex-wrap items-center gap-1.5">

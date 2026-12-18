@@ -456,7 +456,9 @@ def render_clip(
     else:
         crf, maxrate, bufsize = "24", "1500k", "3000k"
     cmd += [
-        "-c:v", "libx264", "-preset", "fast", "-crf", crf,
+        # long videos (recaps, story videos, long parts) encode about twice as fast on veryfast;
+        # files come out a little larger, short clips keep the tighter "fast"
+        "-c:v", "libx264", "-preset", "veryfast" if duration > 180 else "fast", "-crf", crf,
         "-maxrate", maxrate, "-bufsize", bufsize,
         "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         "-max_muxing_queue_size", "2048",
@@ -464,11 +466,28 @@ def render_clip(
     ]
 
     log(f"ffmpeg {plan.layout} layout -> {out_path.name}")
-    proc = subprocess.run(cmd, cwd=str(out_path.parent), capture_output=True, text=True,
-                          encoding="utf-8", errors="replace")
+    # -progress: a long render (a 10-minute recap) reports how far along it is
+    cmd[1:1] = ["-progress", "pipe:1", "-nostats"]
+    import tempfile
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err:
+        proc = subprocess.Popen(cmd, cwd=str(out_path.parent), stdout=subprocess.PIPE, stderr=err,
+                                text=True, encoding="utf-8", errors="replace")
+        shown = -1
+        for line in proc.stdout:
+            if line.startswith("out_time_us=") and duration > 20:
+                try:
+                    pct = int(min(99, max(0, int(line.split("=", 1)[1]) / 1e6 / duration * 100)))
+                except ValueError:
+                    continue
+                if pct >= shown + 5:
+                    shown = pct
+                    log(f"rendering {pct}%")
+        proc.wait()
+        err.seek(0)
+        stderr = err.read()
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"ffmpeg render failed: {proc.stderr.strip()[-1200:]}")
+        raise RuntimeError(f"ffmpeg render failed: {stderr.strip()[-1200:]}")
     # Atomic publish: a crashed render never leaves a half-written clip_NN.mp4.
     tmp.replace(out_path)
     return out_path
