@@ -641,6 +641,7 @@ mountAuthRoutes(app, {
     }
     accounts.forgetOwner(user.id);
     publisher.forgetOwner(user.id);
+    fs.rmSync(remakesFile(user.id), { force: true }); // saved breakdowns
   },
 });
 
@@ -787,10 +788,35 @@ app.post("/api/style-clone", requireUser, wrap(async (req, res) => {
         reject(new HttpError(400, msg));
       });
     });
+    if (full && result?.breakdown) result.saved = saveRemake(req.user.id, { url: href, topic, result });
     res.json(result);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
+}));
+
+// Saved breakdowns (Remake a style page): the last 30 per user, small JSON files.
+const REMAKES_MAX = 30;
+const remakesFile = (userId) => path.join(DATA_DIR, "remakes", `${String(userId).replace(/[^\w-]/g, "")}.json`);
+function loadRemakes(userId) {
+  try { return JSON.parse(fs.readFileSync(remakesFile(userId), "utf8")); } catch { return []; }
+}
+function saveRemake(userId, { url, topic, result }) {
+  const item = { id: nanoid(10), url, topic: topic || "", createdAt: Date.now(), result: { ...result, saved: undefined } };
+  const list = [item, ...loadRemakes(userId)].slice(0, REMAKES_MAX);
+  fs.mkdirSync(path.dirname(remakesFile(userId)), { recursive: true });
+  fs.writeFileSync(remakesFile(userId), JSON.stringify(list));
+  return item.id;
+}
+app.get("/api/remakes", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json(loadRemakes(req.user.id));
+}));
+app.delete("/api/remakes/:id", requireUser, wrap(async (req, res) => {
+  const list = loadRemakes(req.user.id);
+  const next = list.filter((x) => x.id !== req.params.id);
+  if (next.length === list.length) throw new HttpError(404, "Not found");
+  fs.writeFileSync(remakesFile(req.user.id), JSON.stringify(next));
+  res.json({ ok: true });
 }));
 
 // "Play sample" for the free narrators: spoken once by the local voice model (no AI cost),

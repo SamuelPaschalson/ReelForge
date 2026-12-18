@@ -254,6 +254,12 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     if (preset.sfx) setSfx(preset.sfx);
     if (preset.progressBar != null) setProgressBar(preset.progressBar);
     if (preset.instruction != null) setInstruction(preset.instruction);
+    // a look from Remake a style / Copy a look
+    if (preset.burnCaptions != null) setBurnCaptions(preset.burnCaptions !== false);
+    if (preset.captionY !== undefined || preset.captionAnimation !== undefined) setCapPlace({ y: preset.captionY ?? null, animation: preset.captionAnimation ?? null });
+    if (preset.hookTitle != null) setHookTitle(!!preset.hookTitle);
+    if (INTENSITIES[preset.intensity]) setIntensity(preset.intensity);
+    if (["off", "light", "more"].includes(preset.broll)) setBroll(preset.broll);
     setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
 
