@@ -492,6 +492,8 @@ function projectView(p) {
     source: { kind: p.source.kind, name: p.source.name, title: p.source.title || null, dubOf: p.source.dubOf || null },
     options: p.options,
     autoShorts: p.options?.autoShortsLen ? { id: p.autoShortsId || null, error: p.autoShortsError || null } : null,
+    shortsReady: p.options?.mode === "recap" && p.status === "done" && !!(p.clips || [])[0]
+      && fs.existsSync(path.join(PROJECTS_DIR, p.id, "clips", `${p.clips[0].id}.clean.mp4`)),
     languageVersions: p.options?.mode === "recap" && !p.source.dubOf
       ? store.list().filter((d) => d.source?.dubOf === p.id && d.ownerId === p.ownerId)
         .map((d) => ({ id: d.id, language: d.options?.recapLanguage, status: d.status }))
@@ -1140,7 +1142,9 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     const [srcId, clipId] = String(body.fromClip).split("/");
     if (!/^clip_\d{1,3}$/.test(clipId || "")) throw new HttpError(400, "Choose one of your clips.");
     const from = await findProject(req, srcId);
-    const clipPath = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.mp4`);
+    const plain = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.mp4`);
+    const clean = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.clean.mp4`);
+    const clipPath = fs.existsSync(clean) ? clean : plain; // no captions burned in: the Shorts add their own
     if (!fs.existsSync(clipPath)) throw new HttpError(404, "That clip isn't ready.");
     const copy = path.join(UPLOADS_DIR, `${req.projectId}.mp4`);
     fs.copyFileSync(clipPath, copy);
@@ -1975,7 +1979,8 @@ async function scheduleAutopilotPosts(user, ap, p, posts) {
 const recapShortsBusy = new Set();
 async function startRecapShorts(p) {
   const clip = (p.clips || [])[0];
-  const clipPath = clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.mp4`) : null;
+  const cleanPath = clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.clean.mp4`) : null;
+  const clipPath = cleanPath && fs.existsSync(cleanPath) ? cleanPath : clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.mp4`) : null;
   const fail = (msg) => { store.update(p.id, { autoShortsError: msg }, { immediate: true }); persistProject(store.get(p.id)); };
   if (!clipPath || !fs.existsSync(clipPath)) return fail("The recap video wasn't there to cut into Shorts.");
   const user = dbEnabled() ? await autopilotUser(p.ownerId) : null;

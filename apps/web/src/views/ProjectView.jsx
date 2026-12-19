@@ -723,6 +723,15 @@ function ShortsPanel({ project, onDone }) {
   const [state, setState] = useState({ busy: false, error: null });
   const total = clip ? Math.max(0, (clip.end || 0) - (clip.start || 0)) : 0;
   const n = total ? Math.max(1, Math.round(total / len)) : null;
+  const prepare = async () => {
+    setState({ busy: true, error: null });
+    try {
+      await api.rerender(project.id, {});
+      onDone();
+    } catch (e) {
+      setState({ busy: false, error: e.message });
+    }
+  };
   const make = async () => {
     setState({ busy: true, error: null });
     try {
@@ -754,6 +763,16 @@ function ShortsPanel({ project, onDone }) {
         </div></div>
       </div>
       <p className="mt-4 text-xs text-ink-400">This starts a new project and uses processing credits for the recap's length, like any video.</p>
+      {!project.shortsReady && (
+        <div className="mt-4 rounded-xl bg-honey/15 px-4 py-3 text-sm text-ink-600">
+          <p className="flex items-start gap-2"><InfoIcon width="16" height="16" className="mt-0.5 shrink-0 text-honey" />
+            <span>This recap has its captions burned in. Cut into Shorts, they'd show cut off at the sides under the Shorts' own captions.
+              Prepare it once and RinDrow makes a copy without captions to cut from. It takes a few minutes and uses no credits.</span></p>
+          <button type="button" className="btn-primary mt-3 px-4 py-2 text-sm" onClick={prepare} disabled={state.busy}>
+            {state.busy && <Spinner width="15" height="15" />} Prepare it for Shorts
+          </button>
+        </div>
+      )}
       {state.error && <p className="mt-3 text-sm text-magenta">{state.error}</p>}
       <div className="mt-4 flex gap-2">
         <button className="btn-primary px-5 py-2.5 text-sm" onClick={make} disabled={state.busy}>{state.busy && <Spinner width="16" height="16" />} Make the Shorts</button>

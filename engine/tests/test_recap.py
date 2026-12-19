@@ -250,3 +250,25 @@ def test_the_report_counts_only_film_in_a_commentary_recap(tmp_path, monkeypatch
     test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch)
     r = recap.fair_use_report(tmp_path)
     assert r["stats"]["commentary"] is True and r["stats"]["film_on_screen"] <= 0.21
+
+
+def test_recap_shorts_get_a_copy_without_captions_cards_or_logo(tmp_path, monkeypatch):
+    import copy
+    from types import SimpleNamespace
+    from reelforge import pipeline
+
+    fx = SimpleNamespace(texts=[{"text": "Point"}], hook_title="Title", progress_bar=True,
+                         watermark_image="logo.png", overlays=object(), loop=True, music={"path": "m.wav"})
+    plan = SimpleNamespace(effects=fx)
+    plan.model_copy = lambda deep=False: copy.deepcopy(plan)
+    seen = {}
+
+    def fake_render(p, out, ass_path=None, has_audio=True, progress=None, np_ass_path=None):
+        seen.update(plan=p, out=out, ass=ass_path)
+    monkeypatch.setattr(pipeline, "render_clip", fake_render)
+    pipeline._render_clean_copy(plan, tmp_path / "clip_01.mp4", True, lambda m: None, "clip_01")
+    e = seen["plan"].effects
+    assert seen["out"].name == "clip_01.clean.mp4" and seen["ass"] is None
+    assert e.texts == [] and e.hook_title is None and not e.progress_bar and e.watermark_image is None and e.overlays is None
+    assert e.music == {"path": "m.wav"}  # voice, music and footage stay
+    assert plan.effects.hook_title == "Title"  # the recap itself keeps everything

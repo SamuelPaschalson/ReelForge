@@ -788,6 +788,28 @@ def _translation_for(
     return lang, mapping
 
 
+def _render_clean_copy(plan, mp4_path: Path, has_audio: bool, log: ProgressFn, clip_id: str) -> None:
+    """A recap without captions, key-point cards, title card, bar or logo, saved beside it as
+    <clip>.clean.mp4. "Make Shorts" cuts that one, so the Shorts don't carry the wide recap's
+    captions (cropped at the sides) under their own."""
+    clean = plan.model_copy(deep=True)
+    fx = clean.effects
+    fx.texts = []
+    fx.hook_title = None
+    fx.progress_bar = False
+    fx.watermark_image = None
+    fx.overlays = None
+    fx.loop = False
+    out = mp4_path.with_name(f"{clip_id}.clean.mp4")
+    log(f"[render {clip_id}] making a copy without captions for Shorts")
+    try:
+        render_clip(clean, out, ass_path=None, has_audio=has_audio,
+                    progress=lambda m: log(f"[render {clip_id}] clean copy: {m}"))
+    except Exception as e:  # noqa: BLE001 - the recap itself is done; Shorts fall back to it
+        out.unlink(missing_ok=True)
+        log(f"[render {clip_id}] couldn't make the copy for Shorts: {e}")
+
+
 def _music_for(cand, cfg: Config, story_style: str | None, log: ProgressFn) -> dict | None:
     """The clip's background music ({path, db, title, credit}) or None. Never stops a render."""
     if not cfg.music or cfg.music == "off":
@@ -1005,7 +1027,9 @@ def _render_clips(
                 log(f"[render {cand.id}] has your reaction in it, kept as it is")
                 log(f"[qa {cand.id}] OK (reused)")
                 continue
-            if (prev and prev.status == "ready" and mp4_path.exists() and key_path.exists()
+            needs_clean = (cfg.mode == "recap" and cfg.recap_clean_copy
+                           and not mp4_path.with_name(f"{cand.id}.clean.mp4").exists())  # older recaps
+            if (prev and prev.status == "ready" and mp4_path.exists() and key_path.exists() and not needs_clean
                     and key_path.read_text(encoding="utf-8").strip() == key):
                 out = prev.model_copy(update={
                     "title": cand.suggested_title, "description": cand.description,
@@ -1096,6 +1120,8 @@ def _render_clips(
             plan.effects.music = _music_for(cand, cfg, music_style, log) if ana.source.has_audio else None
             render_clip(plan, mp4_path, ass_path=ass_path, has_audio=ana.source.has_audio,
                         progress=lambda m, c=cand: log(f"[render {c.id}] {m}"), np_ass_path=np_ass)
+            if cfg.mode == "recap" and cfg.recap_clean_copy:
+                _render_clean_copy(plan, mp4_path, ana.source.has_audio, log, cand.id)
             if holds:
                 log(f"[render {cand.id}] adding your reaction with {len(holds)} talking pause(s)")
                 tmp = mp4_path.with_name(f"{cand.id}.holds.mp4")
