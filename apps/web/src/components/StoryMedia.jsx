@@ -42,11 +42,11 @@ export default function StoryMedia({ items, onChange, lines }) {
   };
 
   return (
-    <div className="rounded-2xl border border-line bg-cream-50 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
+    <div className="min-w-0 rounded-2xl border border-line bg-cream-50 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-sm font-semibold text-ink-800">Your images and clips <span className="font-normal text-ink-400">(optional)</span></p>
-          <p className="text-xs text-ink-400">They show instead of stock footage. Images zoom and pan slowly; clips play muted. Metadata (location, device, software) is removed when you upload.</p>
+          <p className="text-xs text-ink-400">Used instead of stock footage. Images move slowly and fade into each other; clips keep their background sound, and talking is muted. Metadata is removed on upload.</p>
         </div>
         <button type="button" className="btn-ghost shrink-0 px-3 py-2 text-sm" disabled={items.length >= STORY_MEDIA_MAX}
           onClick={() => fileRef.current?.click()}>
@@ -56,7 +56,7 @@ export default function StoryMedia({ items, onChange, lines }) {
           onChange={(e) => { const f = e.target.files; if (f?.length) add(f); e.target.value = ""; }} />
       </div>
       {items.length > 0 && (
-        <ul className="mt-3 grid gap-2">
+        <ul className="mt-3 grid min-w-0 grid-cols-1 gap-2">
           {items.map((m, i) => (
             <li key={m.key} className="flex items-center gap-3 rounded-xl bg-white p-2 shadow-soft">
               <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-ink-100">
@@ -70,14 +70,27 @@ export default function StoryMedia({ items, onChange, lines }) {
                 {m.status === "error"
                   ? <p className="text-xs text-magenta">{m.error || "Upload failed."}</p>
                   : (
-                    <label className="mt-1 flex items-center gap-2 text-xs text-ink-500">
-                      Shows on
-                      <select className="input max-w-full py-1 text-xs" value={m.line ?? ""} aria-label={`Where ${m.name} shows`}
-                        onChange={(e) => update(m.key, { line: e.target.value === "" ? null : Number(e.target.value) })}>
-                        <option value="">Auto (in order)</option>
-                        {lines.map((t, n) => <option key={n} value={n}>Line {n + 1}: {t.length > 48 ? `${t.slice(0, 48)}…` : t}</option>)}
-                      </select>
-                    </label>
+                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+                      <label className="flex min-w-0 flex-1 basis-48 items-center gap-1.5">
+                        <span className="shrink-0 whitespace-nowrap">Shows on</span>
+                        <select className="input w-full min-w-0 truncate py-1 text-xs" value={m.line ?? ""} aria-label={`Where ${m.name} shows`}
+                          onChange={(e) => update(m.key, { line: e.target.value === "" ? null : Number(e.target.value) })}>
+                          <option value="">Auto (in order)</option>
+                          {lines.map((t, n) => <option key={n} value={n}>Line {n + 1}: {t.length > 40 ? `${t.slice(0, 40)}…` : t}</option>)}
+                        </select>
+                      </label>
+                      {m.kind === "clip" && (
+                        <label className="flex shrink-0 items-center gap-1.5"
+                          title="Auto keeps background sound (splashes, crowds, wind) quietly under the narration and mutes clips with talking">
+                          <span className="whitespace-nowrap">Sound</span>
+                          <select className="input w-auto py-1 text-xs" value={m.sound || "auto"} aria-label={`Sound of ${m.name}`}
+                            onChange={(e) => update(m.key, { sound: e.target.value })}>
+                            <option value="auto">Auto</option>
+                            <option value="off">Off</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
                   )}
               </div>
               <button type="button" className="rounded-full p-1.5 text-ink-400 hover:bg-ink-100 hover:text-ink" aria-label={`Remove ${m.name}`} onClick={() => remove(m.key)}>

@@ -90,3 +90,42 @@ def test_strip_metadata_drops_tags(tmp_path):
                            capture_output=True, text=True, check=True)
         assert "SomeGenerator" not in r.stdout and "51.51" not in r.stdout and "Someone" not in r.stdout
         assert "SomeGenerator" not in out.read_bytes().decode("latin-1")
+
+
+def test_fades_only_next_to_your_media():
+    shots = [{"d": 3.0, "own": False}, {"d": 3.0, "own": False}, {"d": 4.0, "own": True}, {"d": 0.8, "own": True}]
+    f = story.fade_plan(shots)
+    assert f[0] == 0.0 and f[1] == 0.0          # stock to stock: hard cut
+    assert f[2] == story.FADE_S                 # into your image: full fade
+    assert 0 < f[3] <= 0.4 * 0.8 + 1e-9         # quick line: shorter fade
+
+
+def test_join_keeps_slot_timing(tmp_path):
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    shots = [{"d": 1.0, "own": True}, {"d": 1.5, "own": True}, {"d": 1.0, "own": False}]
+    for k, sh in enumerate(shots):
+        subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s=180x320:r=30:d={sh['d'] + story.FADE_S}",
+                        "-pix_fmt", "yuv420p", str(parts / f"{k:04d}.mp4")], check=True)
+    out = tmp_path / "footage.mp4"
+    story.join_shots(parts, shots, out)
+    r = subprocess.run([ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
+                       capture_output=True, text=True, check=True)
+    assert abs(float(r.stdout) - 3.5) < 0.1
+
+
+def _clip(tmp_path, name, audio):
+    p = tmp_path / name
+    args = [ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=30:d=3"]
+    if audio:
+        args += ["-f", "lavfi", "-i", audio, "-shortest"]
+    subprocess.run(args + ["-pix_fmt", "yuv420p", str(p)], check=True)
+    return p
+
+
+def test_clip_sound_choices(tmp_path):
+    assert story.clip_sound(_clip(tmp_path, "mute.mp4", None)) == "off"                                  # no audio track
+    assert story.clip_sound(_clip(tmp_path, "quiet.mp4", "anullsrc=r=48000:cl=stereo:d=3")) == "off"     # silent
+    assert story.clip_sound(_clip(tmp_path, "rain.mp4", "anoisesrc=d=3:c=pink:a=0.3")) == "ambient"      # background sound
+    assert story.clip_sound(_clip(tmp_path, "rain2.mp4", "anoisesrc=d=3:c=pink:a=0.3"), "off") == "off"  # you turned it off
+    assert story.clip_sound(tmp_path / "x.png") == "off"
