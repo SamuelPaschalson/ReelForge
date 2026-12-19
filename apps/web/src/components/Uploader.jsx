@@ -10,6 +10,7 @@ import { pendingUpload } from "./CreateHero.jsx";
 import VoicePreview from "./VoicePreview.jsx";
 import StyleBreakdown from "./StyleBreakdown.jsx";
 import { normalizeLink } from "../linkUrl.js";
+import NicheNote from "./NicheNote.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -675,6 +676,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
             <>
               <textarea className="input min-h-[88px] resize-y" maxLength={500} value={story.topic} onChange={(e) => setSt({ topic: e.target.value })}
                 placeholder="What's the video about? e.g. why honey never spoils, or 5 habits of people who wake up early" aria-label="Your topic" />
+              <NicheNote text={story.topic} />
               <p className="text-xs text-ink-400">Your connected AI (Claude or Gemini) writes the script in one request. You can see it in the project afterwards.</p>
             </>
           )}

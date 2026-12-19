@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
+import { setLaneCache } from "../lane.js";
 import { navigate } from "../router.js";
 import { ArrowRight, CheckIcon, ExternalIcon, InfoIcon, RefreshIcon, Spinner, TrendIcon } from "../components/Icons.jsx";
 
@@ -55,7 +56,9 @@ function LaneCard({ lane, onSaved }) {
     setBusy(true);
     setErr(null);
     try {
-      onSaved(await api.saveLane(form));
+      const saved = await api.saveLane(form);
+      setLaneCache(saved);
+      onSaved(saved);
       setDone(true);
       setTimeout(() => setDone(false), 2000);
     } catch (x) {

@@ -13,6 +13,7 @@ import PlatformIcon from "../components/PlatformIcon.jsx";
 import CaptionPlacement from "../components/CaptionPlacement.jsx";
 import { STYLE_LOOKS } from "../components/CaptionPreview.jsx";
 import { playPreview } from "../components/WatermarkPicker.jsx";
+import NicheNote from "../components/NicheNote.jsx";
 
 const EFFECT_HINTS = {
   hook: "Animated title over the first seconds (written by AI).",
@@ -886,6 +887,9 @@ export default function ProjectView({ projectId }) {
             <h1 className="line-clamp-2 font-display text-xl font-bold leading-snug tracking-tight sm:text-2xl" title={project.source?.name}>
               {sourceTitle(project)}
             </h1>
+            {!project.source?.dubOf && (
+              <NicheNote text={`${project.source?.title || project.options?.story?.topic || ""}${project.options?.mode === "recap" ? " movie film series recap review" : ""}`} dismissKey={project.id} className="mt-2 w-fit max-w-xl" />
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-500">
               <StatusPill status={project.retryAt ? "waiting" : project.status} />
               {working && !live && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-400"><Spinner width="12" height="12" /> Reconnecting…</span>}
