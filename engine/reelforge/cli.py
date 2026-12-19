@@ -159,7 +159,7 @@ def run(
     recap_minutes: float = typer.Option(None, "--recap-minutes", help="Recap: narration minutes (1-20)"),
     recap_voice: str = typer.Option(None, "--recap-voice", help="Recap: voice id"),
     recap_spoilers: bool = typer.Option(None, "--recap-spoilers/--recap-no-spoilers"),
-    recap_strength: str = typer.Option(None, "--recap-strength", help="standard | strong (more commentary)"),
+    recap_strength: str = typer.Option(None, "--recap-strength", help="standard | strong (more commentary) | commentary (analysis first, film under 20%)"),
     recap_language: str = typer.Option(None, "--recap-language", help="Recap narration language (English, Spanish, ...)"),
     recap_dub: bool = typer.Option(False, "--recap-dub", help="Re-voice the copied recap script in --recap-language"),
     recap_notes: str = typer.Option(None, "--recap-notes", help="Recap: style wishes"),
@@ -222,7 +222,7 @@ def run(
         cfg.recap_voice = recap_voice
     if recap_spoilers is not None:
         cfg.recap_spoilers = recap_spoilers
-    if recap_strength in ("standard", "strong"):
+    if recap_strength in ("standard", "strong", "commentary"):
         cfg.recap_strength = recap_strength
     if recap_language:
         from .voiceover import LANGUAGES

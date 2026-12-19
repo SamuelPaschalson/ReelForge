@@ -973,9 +973,9 @@ def _render_clips(
                     [w for w in src_words if w.end > plan.in_ and w.start < plan.out], plan.in_, plan.out)
             from .stages.overlay import clip_texts
             texts_in = edits.get("texts")
-            if texts_in is None and cfg.mode == "story":  # the story's scene headings
+            if texts_in is None and cfg.mode in ("story", "recap"):  # story headings, commentary key points
                 try:
-                    texts_in = json.loads((project_dir / "story" / "texts.json").read_text(encoding="utf-8"))
+                    texts_in = json.loads((project_dir / cfg.mode / "texts.json").read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     texts_in = None
             plan.effects.texts = clip_texts(texts_in, plan.in_, plan.duration)

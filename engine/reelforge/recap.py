@@ -46,6 +46,13 @@ Strong commentary is on: this recap must be commentary, not a retelling.
 - Keep each line's footage to 1 or 2 beats.
 - At most 2 moments."""
 
+COMMENTARY_RULES = """
+Commentary mode is on: this is a commentary and analysis video, made for channels that want to earn from ads. The narration is the product; film footage only illustrates it.
+- At least half of the lines give your own analysis: why a choice matters, what a scene means, themes, foreshadowing, comparisons, what most viewers miss, your verdict. The rest moves the story along briefly.
+- For every line also write "card": the key point on screen in 2 to 7 words (your own words, never a line of dialogue), and "visual": 2 or 3 plain words for stock footage that shows the IDEA of the line (e.g. "crown gold", "storm castle", "poison bottle"), never actor or character names.
+- Keep each line's footage to 1 beat.
+- No moments: the film never plays out loud."""
+
 SYSTEM = """You write narration scripts for movie recap videos, like the biggest recap channels. You get the film's dialogue split into numbered beats (B0001, B0002, ...), each with its time, a tag for what the picture is doing, and what is said.
 Work in this order, in the same answer:
 1. characters: the main people (3 to 8). Use their names from the dialogue; if a name is never said, give a short label ("the detective", "her brother").
@@ -237,7 +244,14 @@ def clean_script(data: dict, beats: list[dict], max_moments: int = 6) -> dict:
             continue
         bs = [str(x).strip().upper() for x in (ln.get("beats") or [])]
         bs = [("B" + x.lstrip("B").zfill(4)) if re.fullmatch(r"B?\d{1,4}", x) else x for x in bs]
-        lines.append({"text": text[:600], "beats": [x for x in bs if x in ids][:4]})
+        line = {"text": text[:600], "beats": [x for x in bs if x in ids][:4]}
+        card = re.sub(r"\s+", " ", str(ln.get("card") or "")).strip(" .")
+        visual = re.sub(r"[^\w\s-]", "", str(ln.get("visual") or "")).strip()
+        if card:
+            line["card"] = card[:60]
+        if visual:
+            line["visual"] = visual[:40]
+        lines.append(line)
     if not lines:
         raise RuntimeError("The AI didn't return a usable script. Try again.")
     moments, last = [], -9
@@ -326,13 +340,15 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
     n_action = sum(1 for b in beats if "action" in (b.get("tag") or ""))
     prompt = beats_prompt(beats, ana.source.title or "", style, minutes, language, notes, spoilers)
     log(f"[recap] writing the script ({len(beats)} beats, {n_action} with action, {len(prompt) // 4:,} tokens approx)")
-    strong = strength == "strong"
+    strong = strength in ("strong", "commentary")
+    commentary = strength == "commentary"
     expect = minutes * WORDS_PER_MIN * 7 + 1500    # characters of JSON a script this long comes to, roughly
-    data = generate_json(prompt, cfg, SYSTEM + (STRONG_RULES if strong else ""), SCHEMA,
+    data = generate_json(prompt, cfg, SYSTEM + (COMMENTARY_RULES if commentary else STRONG_RULES if strong else ""),
+                         _commentary_schema() if commentary else SCHEMA,
                          max_tokens=int(minutes * WORDS_PER_MIN * 3.5) + 3500,
                          progress=lambda n: log(f"[recap] writing the script {min(95, int(n * 100 / expect))}%"))
-    script = clean_script(data, beats, max_moments=2 if strong else 6)
-    script["strength"] = "strong" if strong else "standard"
+    script = clean_script(data, beats, max_moments=0 if commentary else 2 if strong else 6)
+    script["strength"] = strength if strength in ("strong", "commentary") else "standard"
     found = locate_moments(script["moments"], beats, sents)
     if script["moments"]:
         log(f"[recap] {len(found)} of {len(script['moments'])} film moments found in the dialogue")
@@ -343,6 +359,16 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
     (out / "beats.json").write_text(json.dumps(beats, ensure_ascii=False), encoding="utf-8")
     (out / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")
     return script
+
+
+def _commentary_schema() -> dict:
+    import copy
+    sch = copy.deepcopy(SCHEMA)
+    item = sch["properties"]["lines"]["items"]
+    item["properties"]["card"] = {"type": "string"}
+    item["properties"]["visual"] = {"type": "string"}
+    item["required"] = ["text", "beats", "card", "visual"]
+    return sch
 
 
 # --------------------------------------------------------------------------- cuts
@@ -385,6 +411,42 @@ def plan_cuts(lines: list[dict], durations: list[float], beats: list[dict], cut_
             cuts[-1]["dur"] = round(cuts[-1]["dur"] + left, 3)
             cuts[-1]["src_end"] = round(cuts[-1]["src_end"] + left, 3)
     return cuts
+
+
+COMMENTARY_FILM_SHARE = 0.2   # at most this share of the runtime is film footage
+COMMENTARY_FILM_MAX_S = 2.0   # and each film piece is this short
+
+
+def commentary_cuts(lines: list[dict], durations: list[float], film_cuts: list[dict]) -> list[dict]:
+    """Commentary mode: film illustrates the narration in short pieces (about 1 line in 3,
+    at most COMMENTARY_FILM_SHARE of the runtime); everything else is the video's own
+    visuals, stock footage of the line's idea or a card with its key point ({"own": True})."""
+    from .story import shot_lengths
+    budget = sum(durations) * COMMENTARY_FILM_SHARE
+    first = {}
+    for c in film_cuts:
+        first.setdefault(c["line"], c)
+    out, used = [], 0.0
+    for li, (ln, need) in enumerate(zip(lines, durations)):
+        left = need
+        fc = first.get(li)
+        if fc and li % 3 == 1 and used < budget:
+            take = round(min(COMMENTARY_FILM_MAX_S, need * 0.6, budget - used, fc["dur"] + 2.0), 3)
+            if take >= 0.8:
+                out.append({"line": li, "src_start": fc["src_start"], "src_end": round(fc["src_start"] + take, 3), "dur": take})
+                used += take
+                left = round(need - take, 3)
+        if left > 0.05:
+            for d in shot_lengths(left):
+                out.append({"line": li, "own": True, "dur": d, "query": ln.get("visual") or "", "k": li})
+        elif out:   # a sliver: the piece before holds a little longer
+            out[-1]["dur"] = round(out[-1]["dur"] + left, 3)
+    return out
+
+
+def footage_share(cuts: list[dict]) -> float:
+    total = sum(c["dur"] for c in cuts) or 1.0
+    return sum(c["dur"] for c in cuts if not c.get("own")) / total
 
 
 # --------------------------------------------------------------------------- delivery
@@ -475,8 +537,12 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
         log(f"[recap] {exc} Using the free RinDrow narrator instead.")
         spans = vo.synthesize_lines(texts, voice_wav, voice=vo.DEFAULT_VOICE, speed=speed, log=log, pauses=line_pauses(texts))
     durations = [b - a for a, b in spans]
+    commentary = script.get("strength") == "commentary"
     cuts = plan_cuts(script["lines"], durations, beats,
-                     STRONG_CUT_MAX_S if script.get("strength") == "strong" else CUT_MAX_S)
+                     STRONG_CUT_MAX_S if script.get("strength") in ("strong", "commentary") else CUT_MAX_S)
+    if commentary:
+        cuts = commentary_cuts(script["lines"], durations, cuts)
+        log(f"[recap] commentary: film is {round(100 * footage_share(cuts))}% of the video, the rest is your own visuals")
     moments = script.get("moments") or []
     cuts, line_spans, film_spans, silences = with_moments(cuts, spans, moments)
     if silences:
@@ -498,8 +564,53 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
         pre = f"crop={bars[0]}:{bars[1]}:{bars[2]}:{bars[3]},"
         log(f"[recap] black bars removed: the picture is {w}x{h}")
     scale = f"{pre}scale={w // 2 * 2}:{h // 2 * 2}:force_original_aspect_ratio=decrease,pad={w // 2 * 2}:{h // 2 * 2}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30"
+    # commentary: stock footage for each own piece (fetched first, a few at a time)
+    stock: dict[int, str] = {}
+    if commentary:
+        from .stages import broll
+        if broll.available():
+            cache = project_dir.parent / "_broll"
+            seen: set[str] = set()
+            own = [(i, c) for i, c in enumerate(cuts) if c.get("own") and c.get("query")]
+
+            def find(ic):
+                i, c = ic
+                got = broll.fetch(c["query"], w // 2 * 2, h // 2 * 2, cache, avoid=seen, log=lambda m: None)
+                if got:
+                    seen.add(f"{got['source']}_{got['id']}")
+                    stock[i] = got["path"]
+            from concurrent.futures import ThreadPoolExecutor as _Pool
+            with _Pool(4) as ex:
+                list(ex.map(find, own))
+            log(f"[recap] {len(stock)} stock shots for {len(own)} of your own scenes")
+        else:
+            log("[recap] no stock footage key set up (Admin > B-roll stock footage): cards with the key points instead")
+
+    def own_part(i: int, c: dict, p: Path) -> None:
+        from .story import CARD_COLOURS
+        W, H = w // 2 * 2, h // 2 * 2
+        if i in stock:
+            vin = ["-stream_loop", "-1", "-i", stock[i]]
+            vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30,format=yuv420p"
+        else:
+            c0, c1 = CARD_COLOURS[c.get("k", 0) % len(CARD_COLOURS)]
+            vin = ["-f", "lavfi", "-i", f"gradients=s={W}x{H}:c0={c0}:c1={c1}:x0=0:y0=0:x1={W}:y1={H}:speed=0.01:r=30:d={c['dur']:.3f}"]
+            vf = "setsar=1,fps=30,format=yuv420p"
+        cmd = [ffmpeg_bin(), "-y", "-v", "error", *vin, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+               "-t", f"{c['dur']:.3f}", "-vf", vf, "-map", "0:v", "-map", "1:a",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-b:a", "160k", "-ac", "2", str(p)]
+        r = subprocess.run(cmd, capture_output=True)
+        if r.returncode != 0 and i not in stock:   # older FFmpeg has no gradients: a plain colour
+            cmd[cmd.index("-i") + 1] = f"color=c={CARD_COLOURS[0][1]}:s={W}x{H}:r=30:d={c['dur']:.3f}"
+            r = subprocess.run(cmd, capture_output=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"Couldn't make a scene: {r.stderr.decode(errors='replace')[-300:]}")
+
     def cut(i: int, c: dict) -> None:
         p = parts / f"{i:04d}.mp4"
+        if c.get("own"):
+            return own_part(i, c, p)
         cmd = [ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{c['src_start']:.3f}", "-i", src, "-t", f"{c['dur']:.3f}",
                "-vf", scale, "-af", ("aresample=48000,volume=%.1fdB,afade=t=in:d=%.2f,afade=t=out:st=%.3f:d=%.2f"
                                      % (0.0 if c.get("moment") else bed_db, 0.12 if c.get("moment") else 0.05,
@@ -533,6 +644,14 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
     timed += [{**f, "film": True} for f in film_spans]
     (out_dir / "lines.json").write_text(json.dumps(sorted(timed, key=lambda x: x["start"]), ensure_ascii=False),
                                         encoding="utf-8")
+    # commentary: each line's key point on screen as it starts
+    cards = [{"text": ln["card"], "start": a, "end": round(min(b, a + 2.8), 3), "pos": "top", "style": "box"}
+             for ln, (a, b) in zip(script["lines"], line_spans) if commentary and ln.get("card")]
+    texts_file = out_dir / "texts.json"
+    if cards:
+        texts_file.write_text(json.dumps(cards, ensure_ascii=False), encoding="utf-8")
+    else:
+        texts_file.unlink(missing_ok=True)
     for f in parts.glob("*"):
         f.unlink()
     log(f"[recap] done: {final.name}")
