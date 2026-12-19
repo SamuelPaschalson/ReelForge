@@ -209,6 +209,31 @@ def place_media(scenes: list[dict], media: list[dict], script_text: str = "") ->
     return out
 
 
+def strip_metadata(src: Path, out: Path) -> None:
+    """A copy of an image or clip with no metadata: EXIF/XMP/text chunks, GPS, camera and
+    device, software tags and embedded notes are all dropped. Images are re-encoded at high
+    quality in the same format; clips are remuxed without re-encoding."""
+    src, out = Path(src), Path(out)
+    ext = src.suffix.lower()
+    base = [ffmpeg_bin(), "-y", "-v", "error", "-i", str(src), "-map_metadata", "-1", "-map_chapters", "-1",
+            "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact"]
+    if ext in VIDEO_EXT:
+        cmd = base + ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-dn", "-sn"]
+        if ext in (".mp4", ".mov", ".m4v"):
+            cmd += ["-movflags", "+faststart"]
+    elif ext in (".jpg", ".jpeg"):
+        cmd = base + ["-frames:v", "1", "-q:v", "1"]
+    elif ext == ".webp":
+        cmd = base + ["-frames:v", "1", "-c:v", "libwebp", "-lossless", "0", "-quality", "95"]
+    elif ext == ".png":
+        cmd = base + ["-frames:v", "1"]
+    else:
+        raise RuntimeError("Use a PNG, JPG or WebP image, or an MP4, MOV or WebM clip.")
+    r = subprocess.run(cmd + [str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+        raise RuntimeError(f"Couldn't read {src.name}. Try saving it again as PNG, JPG or MP4.")
+
+
 def _image_size(src: Path) -> tuple[int, int]:
     from .media import ffprobe_bin
     r = subprocess.run([ffprobe_bin(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",

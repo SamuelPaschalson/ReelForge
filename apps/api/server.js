@@ -1533,6 +1533,22 @@ const storyMediaUpload = multer({
   limits: { fileSize: 200 * 1024 * 1024, files: 1 },
 });
 const storyMediaLimit = new Limiter(60, 60 * 60_000);
+function runCleanMedia(src, out) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_BIN, ["-m", "reelforge", "clean-media", src, out], { cwd: ENGINE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-2000); });
+    const timer = setTimeout(() => child.kill(), 120_000);
+    child.on("error", () => { clearTimeout(timer); reject(new HttpError(500, "Couldn't save that file.")); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0 && fs.existsSync(out)) return resolve();
+      fs.rmSync(out, { force: true });
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(400, line && !/Traceback/.test(line) ? line.slice(6).trim().slice(0, 200) : "Couldn't read that file. Try saving it again as PNG, JPG or MP4."));
+    });
+  });
+}
 function sniffClip(buf) {
   if (buf.length > 12 && buf.toString("ascii", 4, 8) === "ftyp") return buf.toString("ascii", 8, 10) === "qt" ? "mov" : "mp4";
   if (buf.length > 4 && buf.readUInt32BE(0) === 0x1a45dfa3) return "webm";
@@ -1557,7 +1573,13 @@ app.post("/api/story-media", (req, res, next) => storyMediaUpload.single("file")
   const dir = path.join(STORY_MEDIA_DIR, req.user.id);
   fs.mkdirSync(dir, { recursive: true });
   const id = `${nanoid(16)}.${ext}`;
-  fs.renameSync(req.file.path, path.join(dir, id));
+  const typed = `${req.file.path}.${ext}`; // the engine reads the format from the name
+  fs.renameSync(req.file.path, typed);
+  try {
+    await runCleanMedia(typed, path.join(dir, id)); // stored without metadata (location, device, software, notes)
+  } finally {
+    fs.rmSync(typed, { force: true });
+  }
   res.status(201).json({ id, kind: image ? "image" : "clip" });
 }));
 

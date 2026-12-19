@@ -46,7 +46,7 @@ export default function StoryMedia({ items, onChange, lines }) {
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-ink-800">Your images and clips <span className="font-normal text-ink-400">(optional)</span></p>
-          <p className="text-xs text-ink-400">They show instead of stock footage. Images zoom and pan slowly; clips play muted.</p>
+          <p className="text-xs text-ink-400">They show instead of stock footage. Images zoom and pan slowly; clips play muted. Metadata (location, device, software) is removed when you upload.</p>
         </div>
         <button type="button" className="btn-ghost shrink-0 px-3 py-2 text-sm" disabled={items.length >= STORY_MEDIA_MAX}
           onClick={() => fileRef.current?.click()}>

@@ -74,3 +74,19 @@ def test_clip_loops_to_fill_the_shot(tmp_path):
     r = subprocess.run([ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
                        capture_output=True, text=True, check=True)
     assert abs(float(r.stdout) - 1.5) < 0.1
+
+
+def test_strip_metadata_drops_tags(tmp_path):
+    src = tmp_path / "tagged.jpg"
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=1", "-frames:v", "1",
+                    "-metadata", "comment=made with SomeGenerator", "-metadata", "artist=Someone", str(src)], check=True)
+    clip = tmp_path / "tagged.mp4"
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=1:r=30",
+                    "-metadata", "comment=made with SomeGenerator", "-metadata", "location=+51.51-000.13/", str(clip)], check=True)
+    for f in (src, clip):
+        out = tmp_path / f"clean{f.suffix}"
+        story.strip_metadata(f, out)
+        r = subprocess.run([ffprobe_bin(), "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(out)],
+                           capture_output=True, text=True, check=True)
+        assert "SomeGenerator" not in r.stdout and "51.51" not in r.stdout and "Someone" not in r.stdout
+        assert "SomeGenerator" not in out.read_bytes().decode("latin-1")
