@@ -104,10 +104,17 @@ STYLE_IDS = tuple(_STYLES)
 ANIMATIONS = ("pop", "bounce", "flip", "fade", "karaoke", "typewriter", "none")
 
 
-def with_overrides(style: CaptionStyle, y: float | None = None, animation: str | None = None) -> CaptionStyle:
-    """Caption position (0 = top .. 1 = bottom, the caption's centre) and
-    animation chosen per project, on top of any style or brand kit."""
+CAPTION_SIZES = {"s": 0.8, "m": 1.0, "l": 1.2, "xl": 1.4}  # x the style's own size
+
+
+def with_overrides(style: CaptionStyle, y: float | None = None, animation: str | None = None,
+                   scale: float | None = None) -> CaptionStyle:
+    """Caption position (0 = top .. 1 = bottom, the caption's centre), animation and size
+    (a multiple of the style's own size) chosen per project, on top of any style or brand kit.
+    A word too wide for the frame is still shrunk to fit, per line (caption.build_ass)."""
     changes: dict = {}
+    if scale is not None and abs(float(scale) - 1.0) > 0.01:
+        style = replace(style, size_frac=round(style.size_frac * max(0.7, min(1.6, float(scale))), 4))
     if animation in ANIMATIONS:
         changes["animation"] = animation
         if animation in ("karaoke", "typewriter"):

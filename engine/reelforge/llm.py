@@ -279,8 +279,12 @@ def generate_json(prompt: str, cfg: Config, system: str, schema: dict, max_token
     reasons: list[str] = []
     for i, (provider, model) in enumerate(plan):
         try:
-            return _generate_with(prompt, dataclasses.replace(cfg, llm_provider=provider, llm_model=model), system, schema,
-                                  max_tokens, progress)
+            pcfg = dataclasses.replace(cfg, llm_provider=provider, llm_model=model)
+            try:
+                return _generate_with(prompt, pcfg, system, schema, max_tokens, progress)
+            except json.JSONDecodeError:   # a cut-off or broken answer is usually a one-off: ask once more
+                print(f"[select:ai] {provider} sent a broken answer; asking again", flush=True)
+                return _generate_with(prompt, pcfg, system, schema, max_tokens, progress)
         except Exception as exc:  # noqa: BLE001 - any provider failure moves on to the backup
             exc = _plain_error(provider, exc)
             if "key was refused" in str(exc):
@@ -331,6 +335,8 @@ def _plain_error(provider: str, exc: Exception) -> Exception:
     if type(exc).__name__ in ("RateLimitError", "OverloadedError", "InternalServerError") or "overloaded" in text.lower() \
             or "high demand" in text.lower() or "busy or unavailable" in text.lower() or "stopped answering" in text.lower():
         return RuntimeError(f"{name} is busy right now.")
+    if isinstance(exc, json.JSONDecodeError):   # matches the job's busy check, so the job waits and tries again
+        return RuntimeError(f"{name}'s answer was cut off twice, so {name} is busy right now.")
     return exc
 
 

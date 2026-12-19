@@ -323,8 +323,56 @@ function RecapHeadsUp({ projectId, onClose }) {
   );
 }
 
+// Thumbnail maker: three finished thumbnails (clean frames, big words on a dark fade).
+function ThumbMaker({ clip, projectId, suggest, onUse }) {
+  const [text, setText] = useState(() => (suggest?.[0] || "").toUpperCase());
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  useEffect(() => { api.thumbs(projectId, clip.id).then(setList).catch(() => setList([])); }, [projectId, clip.id]);
+  useEffect(() => { if (suggest?.[0] && !text) setText(suggest[0].toUpperCase()); }, [suggest]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function make() {
+    setBusy(true); setErr(null);
+    try {
+      const others = (suggest || []).map((x) => x.toUpperCase()).filter((x) => x !== text.trim());
+      setList(await api.makeThumbs(projectId, clip.id, [text.trim(), ...others].filter(Boolean).slice(0, 3)));
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="rounded-xl bg-cream-50 p-3">
+      <p className="text-xs font-semibold text-ink-500">Make a thumbnail</p>
+      <p className="text-xs text-ink-400">RinDrow picks three clear frames (a face, sharp, nothing written on them) and puts your words on a dark fade.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <input className="input min-w-0 flex-1 py-1.5 text-sm uppercase" maxLength={40} value={text} onChange={(e) => setText(e.target.value)}
+          placeholder="2 to 4 big words, e.g. NOBODY SAW THIS" aria-label="Thumbnail words" />
+        <button type="button" onClick={make} disabled={busy} className="btn-primary px-3 py-1.5 text-xs">
+          {busy ? <Spinner width="12" height="12" /> : null} {busy ? "Making…" : list?.length ? "Make again" : "Make 3 thumbnails"}
+        </button>
+      </div>
+      {suggest?.length > 1 && (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {suggest.map((s) => <button key={s} type="button" onClick={() => setText(s.toUpperCase())} className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold uppercase text-ink-500 ring-1 ring-line hover:text-ink">{s}</button>)}
+        </div>
+      )}
+      {busy && <p className="mt-2 text-xs text-ink-400">Looking through the clip for the best frames…</p>}
+      {list?.length > 0 && (
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {list.map((th) => (
+            <button key={th.n} type="button" onClick={() => onUse(th.n)} disabled={busy} title="Use this thumbnail"
+              className="group relative overflow-hidden rounded-lg bg-black ring-2 ring-transparent transition hover:ring-clay">
+              <img src={withToken(th.url)} alt={th.text || "Thumbnail"} className={`w-full object-cover ${clip.aspect === "16:9" ? "aspect-video" : "aspect-[9/16]"}`} />
+              <span className="absolute inset-x-0 bottom-0 bg-clay/90 py-0.5 text-[10px] font-bold uppercase text-white opacity-0 transition group-hover:opacity-100">Use this</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {err && <p className="mt-2 text-xs text-clay-600">{err}</p>}
+    </div>
+  );
+}
+
 // Cover for the post: a frame of the clip or the user's own picture.
-function CoverPicker({ clip, projectId }) {
+function CoverPicker({ clip, projectId, suggest }) {
   const [cover, setCover] = useState(clip.cover || null);
   const [open, setOpen] = useState(false);
   const [t, setT] = useState(clip.cover?.t ?? Math.min(1, (clip.duration || 2) / 2));
@@ -339,7 +387,7 @@ function CoverPicker({ clip, projectId }) {
     try { const r = await fn(); setCover(r && r.kind ? { kind: r.kind, t: r.t, url: r.coverUrl } : null); setOpen(false); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
-  const label = cover ? (cover.kind === "image" ? "Your picture" : `Frame at ${Number(cover.t).toFixed(1)} s`) : "Chosen by the platform";
+  const label = cover ? (cover.kind === "image" ? "Your picture" : cover.kind === "made" ? "Your thumbnail" : `Frame at ${Number(cover.t).toFixed(1)} s`) : "Chosen by the platform";
   return (
     <div className="rounded-2xl border border-line p-3">
       <div className="flex items-center gap-3">
@@ -354,8 +402,9 @@ function CoverPicker({ clip, projectId }) {
       </div>
       {open && (
         <div className="mt-3 grid animate-fade-up gap-3">
+          <ThumbMaker clip={clip} projectId={projectId} suggest={suggest} onUse={(n) => act(() => api.useThumb(projectId, clip.id, n))} />
           <div>
-            <p className="mb-1.5 text-xs font-semibold text-ink-500">Quick picks</p>
+            <p className="mb-1.5 text-xs font-semibold text-ink-500">Or pick a frame</p>
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {[0.4, ...[0.2, 0.4, 0.6, 0.8].map((f) => +(dur * f).toFixed(2))].filter((x, i, all) => x < dur && all.indexOf(x) === i).map((x, i) => (
                 <button key={x} type="button" onClick={() => setT(x)} title={i === 0 ? "The opening, with your hook title on screen" : `${x.toFixed(1)} s`}
@@ -636,7 +685,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
         <label className="label flex items-center gap-1"><CalendarIcon width="12" height="12" /> Schedule (optional)</label>
         <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)} />
       </div>
-      <CoverPicker key={clip.id} clip={clip} projectId={projectId} />
+      <CoverPicker key={clip.id} clip={clip} projectId={projectId} suggest={pack?.thumbnail} />
       {error && !similar && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
       {error && similar && (
         <div className="rounded-xl bg-honey/15 px-3.5 py-3 text-ink-600">

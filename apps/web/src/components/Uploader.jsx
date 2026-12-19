@@ -5,7 +5,7 @@ import { creditBreakdown } from "../pricing.js";
 import { authApi, requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
-import CaptionPreview, { STYLE_LOOKS } from "./CaptionPreview.jsx";
+import CaptionPreview, { STYLE_LOOKS, CAPTION_SIZES } from "./CaptionPreview.jsx";
 import { pendingUpload } from "./CreateHero.jsx";
 import VoicePreview from "./VoicePreview.jsx";
 import StyleBreakdown from "./StyleBreakdown.jsx";
@@ -340,6 +340,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   const [wm, setWm] = useState(DEFAULT_WATERMARK);
   const [sfx, setSfx] = useState("off");
   const [capPlace, setCapPlace] = useState({ y: null, animation: null });
+  const [captionSize, setCaptionSize] = useState("m");
   const [hoverStyle, setHoverStyle] = useState(null);
   const [burnCaptions, setBurnCaptions] = useState(true);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
@@ -537,7 +538,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
               : { mode: "clips", ...lengthBand }),
           brandKitId: brandKitId !== "none" ? brandKitId : undefined,
           ...watermarkPayload(wm), sfx, burnCaptions, normalizeAudio,
-          captionY: capPlace.y, captionAnimation: capPlace.animation,
+          captionY: capPlace.y, captionAnimation: capPlace.animation, captionSize,
           instruction: instruction.trim() || null,
           vocabulary: vocabulary.trim() || null,
           durationSec: projectMode === "story" ? storySecs : duration || 0,
@@ -1070,8 +1071,11 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
             </span>
           ))}
         </Field>
+        <Field label="Caption size">
+          {CAPTION_SIZES.map(([id, label]) => <Chip key={id} active={captionSize === id} onClick={() => setCaptionSize(id)}>{label}</Chip>)}
+        </Field>
         <div className="-mt-2 flex items-center gap-3 rounded-xl2 border border-line bg-cream-50 p-3">
-          <CaptionPreview styleId={hoverStyle || captionStyle} animation={capPlace.animation} y={capPlace.y} />
+          <CaptionPreview styleId={hoverStyle || captionStyle} animation={capPlace.animation} y={capPlace.y} textSize={captionSize} />
           <p className="text-sm text-ink-600">
             <b className="text-ink">{STYLE_LOOKS[hoverStyle || captionStyle]?.label}</b>
             {hoverStyle && hoverStyle !== captionStyle ? <span className="text-ink-400"> (preview)</span> : null}
