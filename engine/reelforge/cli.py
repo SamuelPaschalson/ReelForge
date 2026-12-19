@@ -97,9 +97,14 @@ def _apply_render_opts(cfg: Config, aspect, caption_style, reframe_mode, hook_ti
         cfg.watermark = watermark or None
 
 
-def _caption_place(cfg: Config, y, anim) -> None:
-    """--caption-y -1 / --caption-anim style restore the style's own choice."""
-    from .styles import ANIMATIONS
+def _caption_place(cfg: Config, y, anim, size=None) -> None:
+    """--caption-y -1 / --caption-anim style / --caption-size m restore the style's own choice."""
+    from .styles import ANIMATIONS, CAPTION_SIZES
+
+    if size is not None:
+        if size not in CAPTION_SIZES:
+            raise typer.BadParameter("--caption-size must be " + "|".join(CAPTION_SIZES))
+        cfg.caption_scale = None if size == "m" else CAPTION_SIZES[size]
 
     if y is not None:
         cfg.caption_y = None if y < 0 else max(0.04, min(0.96, y))
@@ -191,6 +196,7 @@ def run(
     caption_y: float = typer.Option(None, "--caption-y", help="Caption height: 0 top .. 1 bottom (-1 = style default)"),
     vocabulary: str = typer.Option(None, "--vocabulary", help="Names/brands to spell right, comma separated"),
     caption_anim: str = typer.Option(None, "--caption-anim", help="pop|bounce|flip|fade|karaoke|typewriter|none|style"),
+    caption_size: str = typer.Option(None, "--caption-size", help="s|m|l|xl: caption size against the style's own"),
     render: bool = typer.Option(True, "--render/--no-render", help="Render clips (reframe+captions+export)"),
     resume: bool = typer.Option(True, "--resume/--no-resume", help="Reuse cached transcript/analysis"),
     project: str = typer.Option(None, "--project", help="Deterministic project id (output dir name)"),
@@ -241,7 +247,7 @@ def run(
     _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
                        denoise, trim, caption_lang, part_label, clean_meta,
                        _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx), loop=loop)
-    _caption_place(cfg, caption_y, caption_anim)
+    _caption_place(cfg, caption_y, caption_anim, caption_size)
     if vocabulary:
         cfg.vocabulary = vocabulary.strip()[:300] or None
     _apply_brand(cfg, brand_kit)
@@ -334,6 +340,7 @@ def rerender(
     borders: str = typer.Option(None, "--borders"),
     caption_y: float = typer.Option(None, "--caption-y"),
     caption_anim: str = typer.Option(None, "--caption-anim"),
+    caption_size: str = typer.Option(None, "--caption-size"),
     clip: list[str] = typer.Option(None, "--clip", help="Only these clip ids (repeatable)"),
     debug: bool = typer.Option(False, "--debug"),
 ):
@@ -342,7 +349,7 @@ def rerender(
     _apply_render_opts(cfg, aspect, caption_style, reframe_mode, hook_title, progress_bar, watermark, fade,
                        denoise, trim, caption_lang, part_label, clean_meta,
                        _wm(watermark_image, wm_position, wm_motion, wm_every, wm_opacity, captions, normalize, sfx), loop=loop)
-    _caption_place(cfg, caption_y, caption_anim)
+    _caption_place(cfg, caption_y, caption_anim, caption_size)
     _apply_brand(cfg, brand_kit)
     _apply_overlays(cfg, overlays)
     if mirror is not None:

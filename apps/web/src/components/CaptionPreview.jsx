@@ -38,7 +38,11 @@ function useLoop(ms) {
   return t;
 }
 
-export default function CaptionPreview({ styleId = "bold_center", animation = null, y = null, size = "md", captions = true }) {
+// Caption size against the style's own (the engine uses the same multiples).
+export const CAPTION_SIZES = [["s", "Small", 0.8], ["m", "Normal", 1], ["l", "Large", 1.2], ["xl", "Extra large", 1.4]];
+export const sizeScale = (id) => CAPTION_SIZES.find(([k]) => k === id)?.[2] || 1;
+
+export default function CaptionPreview({ styleId = "bold_center", animation = null, y = null, size = "md", captions = true, textSize = "m" }) {
   const look = STYLE_LOOKS[styleId] || STYLE_LOOKS.bold_center;
   const anim = animation || look.anim;
   const pos = y ?? look.y;
@@ -49,7 +53,7 @@ export default function CaptionPreview({ styleId = "bold_center", animation = nu
   const inCue = t % per;
   const words = SAMPLE.slice(cueIdx * per, cueIdx * per + per).map((w) => (look.upper ? w.toUpperCase() : w));
   const w = size === "sm" ? 104 : 132;
-  const scale = w / 132;
+  const scale = (w / 132) * sizeScale(textSize);
 
   const text = {
     fontFamily: look.font || "'Arial Black', Arial, sans-serif",

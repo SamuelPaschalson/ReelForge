@@ -106,6 +106,7 @@ class Config:
     grade: str | None = None               # colour look: cinematic | vivid | moody | warm (None: as shot)
     vocabulary: str | None = None          # names/brands to spell right ("Makiyejon, RinDrow")
     caption_y: float | None = None         # caption centre, 0 = top .. 1 = bottom (None: the style's)
+    caption_scale: float | None = None     # caption size x the style's own (styles.CAPTION_SIZES)
     caption_animation: str | None = None   # pop|bounce|flip|fade|karaoke|typewriter|none (None: the style's)
     brand_kit: dict | None = None          # caption designer output (see styles.style_from_brand)
     overlays: dict | None = None           # brand kit overlays (Pro): nowPlaying / stickers / outro

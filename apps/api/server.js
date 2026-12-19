@@ -242,6 +242,7 @@ function parseOptions(body, plan) {
     captionY: b.captionY === null || b.captionY === "" || b.captionY === undefined || !Number.isFinite(Number(b.captionY))
       ? null : Math.round(Math.min(0.96, Math.max(0.04, Number(b.captionY))) * 100) / 100,
     captionAnimation: ["pop", "bounce", "flip", "fade", "karaoke", "typewriter", "none"].includes(b.captionAnimation) ? b.captionAnimation : null,
+    captionSize: ["s", "l", "xl"].includes(b.captionSize) ? b.captionSize : "m",
     ...watermarkOptions(b),
     ...clipLength(b),
     ...partsOptions(b, boolOf),

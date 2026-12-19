@@ -11,7 +11,7 @@ import { LanguageSelect, intensityOf } from "../components/Uploader.jsx";
 import ConfirmAction from "../components/ConfirmAction.jsx";
 import PlatformIcon from "../components/PlatformIcon.jsx";
 import CaptionPlacement from "../components/CaptionPlacement.jsx";
-import { STYLE_LOOKS } from "../components/CaptionPreview.jsx";
+import { STYLE_LOOKS, CAPTION_SIZES } from "../components/CaptionPreview.jsx";
 import { playPreview } from "../components/WatermarkPicker.jsx";
 import NicheNote from "../components/NicheNote.jsx";
 import RecapStudio from "../components/RecapStudio.jsx";
@@ -244,6 +244,7 @@ function RestylePanel({ project, onDone, workspace }) {
   const [sfx, setSfx] = useState(o.sfx || "off");
   const [burnCaptions, setBurnCaptions] = useState(o.burnCaptions !== false);
   const [capPlace, setCapPlace] = useState({ y: o.captionY ?? null, animation: o.captionAnimation ?? null });
+  const [captionSize, setCaptionSize] = useState(o.captionSize || "m");
   const [hoverStyle, setHoverStyle] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -251,13 +252,13 @@ function RestylePanel({ project, onDone, workspace }) {
     || progressBar !== !!o.progressBar || hookTitle !== (o.hookTitle !== false) || fadeOut !== (o.fadeOut !== false && !o.loopEnd) || loopEnd !== !!o.loopEnd
     || trimSilence !== (o.trimSilence !== false) || denoise !== !!o.denoise || mirror !== !!o.mirror || captionLang !== (o.captionLang || "")
     || sfx !== (o.sfx || "off") || burnCaptions !== (o.burnCaptions !== false)
-    || capPlace.y !== (o.captionY ?? null) || capPlace.animation !== (o.captionAnimation ?? null);
+    || capPlace.y !== (o.captionY ?? null) || capPlace.animation !== (o.captionAnimation ?? null) || captionSize !== (o.captionSize || "m");
 
   async function go() {
     setBusy(true);
     setError(null);
     try {
-      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, loopEnd, trimSilence, denoise, mirror, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation });
+      await api.rerender(project.id, { aspect, captionStyle, reframe, progressBar, hookTitle, fadeOut, loopEnd, trimSilence, denoise, mirror, captionLang: captionLang || null, sfx, burnCaptions, captionY: capPlace.y, captionAnimation: capPlace.animation, captionSize });
       onDone();
       // The progress card is at the top of the page: take the user there so the
       // re-render is visibly happening (the panel itself closes).
@@ -287,7 +288,8 @@ function RestylePanel({ project, onDone, workspace }) {
             <button key={id} onClick={() => setCaptionStyle(id)} onMouseEnter={() => setHoverStyle(id)} title={STYLE_LOOKS[id]?.desc}
               className={`chip ${captionStyle === id ? "chip-on" : "chip-off"}`}>{label}</button>
           ))}
-        </div></div>
+        </div>
+        <p className="label mt-3">Caption size</p><div className="flex flex-wrap gap-2">{chips(CAPTION_SIZES.map(([k, l]) => [k, l]), captionSize, setCaptionSize)}</div></div>
         <div><p className="label">Framing</p><div className="flex flex-wrap gap-2">{chips(FRAMING, reframe, setReframe)}</div></div>
         <div>
           <p className="label">Effects</p>
@@ -722,6 +724,7 @@ function ShortsPanel({ project, onDone }) {
   const clip = (project.clips || [])[0];
   const [len, setLen] = useState(90);
   const [captionStyle, setCaptionStyle] = useState("bold_center");
+  const [captionSize, setCaptionSize] = useState("m");
   const [state, setState] = useState({ busy: false, error: null });
   const total = clip ? Math.max(0, (clip.end || 0) - (clip.start || 0)) : 0;
   const n = total ? Math.max(1, Math.round(total / len)) : null;
@@ -740,7 +743,7 @@ function ShortsPanel({ project, onDone }) {
       const r = await createProject({
         idempotencyKey: newIdempotencyKey(),
         options: { fromClip: `${project.id}/${clip.id}`, mode: "parts", partLen: len, partLabel: false, aspect: "9:16",
-          captionStyle, reframe: "auto", model: "base", durationSec: Math.round(total) },
+          captionStyle, captionSize, reframe: "auto", model: "base", durationSec: Math.round(total) },
       });
       onDone();
       navigate(`/p/${r.id}`);
@@ -762,6 +765,9 @@ function ShortsPanel({ project, onDone }) {
         </div>{n && <p className="mt-1.5 text-xs text-ink-400">About {n} part{n === 1 ? "" : "s"}.</p>}</div>
         <div><p className="label">Captions</p><div className="flex flex-wrap gap-2">
           {STYLES.map(([id, label]) => <button key={id} onClick={() => setCaptionStyle(id)} title={STYLE_LOOKS[id]?.desc} className={`chip ${captionStyle === id ? "chip-on" : "chip-off"}`}>{label}</button>)}
+        </div>
+        <p className="label mt-3">Caption size</p><div className="flex flex-wrap gap-2">
+          {CAPTION_SIZES.map(([id, label]) => <button key={id} onClick={() => setCaptionSize(id)} className={`chip ${captionSize === id ? "chip-on" : "chip-off"}`}>{label}</button>)}
         </div></div>
       </div>
       <p className="mt-4 text-xs text-ink-400">This starts a new project and uses processing credits for the recap's length, like any video.</p>

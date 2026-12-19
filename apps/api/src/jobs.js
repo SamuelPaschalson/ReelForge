@@ -107,6 +107,7 @@ function pushRenderOpts(args, o, ownerId) {
   args.push("--sfx", o.sfx || "off");
   args.push("--caption-y", o.captionY != null ? String(o.captionY) : "-1");
   args.push("--caption-anim", o.captionAnimation || "style");
+  args.push("--caption-size", ["s", "l", "xl"].includes(o.captionSize) ? o.captionSize : "m");
   args.push("--aspect", o.aspect, "--caption-style", o.captionStyle, "--reframe", o.reframe || "auto");
   args.push("--layout", o.layoutLock || "auto", "--borders", o.borders || "none", o.layoutStay ? "--layout-stay" : "--layout-mix");
   args.push(o.hookTitle === false ? "--no-hook-title" : "--hook-title");

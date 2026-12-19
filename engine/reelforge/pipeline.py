@@ -886,7 +886,7 @@ def _render_clips(
     clips_dir = project_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
     style = style_from_brand(cfg.brand_kit, cfg.caption_style_id) if cfg.brand_kit else get_style(cfg.caption_style_id)
-    style = with_overrides(style, cfg.caption_y, cfg.caption_animation)
+    style = with_overrides(style, cfg.caption_y, cfg.caption_animation, cfg.caption_scale)
     manifest_path = project_dir / "manifest.json"
     previous = previous or {}
     lang, mapping = _translation_for(selected, analysis, project_dir, cfg, log)
