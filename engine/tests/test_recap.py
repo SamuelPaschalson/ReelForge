@@ -164,3 +164,12 @@ def test_chinese_captions_are_cut_into_short_runs_and_voices_follow_the_language
     assert voice_for("Spanish", "ef_dora") == "ef_dora"
     assert voice_for("English", "am_fenrir") == "am_fenrir" and voice_for("English", "ef_dora") == "am_michael"
     assert voice_for("Hindi", "el:abc12345xyz") == "el:abc12345xyz"
+
+
+def test_no_speech_words_and_post_titles():
+    from reelforge.pipeline import clean_post_title
+    from reelforge.schemas import Word
+    from reelforge.stages.transcribe import is_phantom
+    assert is_phantom([Word(start=0.8, end=1.3, text="you")])
+    assert not is_phantom([Word(start=0, end=1, text="you"), Word(start=1, end=2, text="won")])
+    assert clean_post_title("194M views · 3.2M reactions | DANCING BONINAY #cutebaby") == "DANCING BONINAY"

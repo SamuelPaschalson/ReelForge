@@ -185,6 +185,12 @@ function MusicField({ value, onChange, tracks, mode }) {
   );
 }
 
+// the same post, whatever the link's form: no protocol, www, query or trailing slash
+const sameLink = (a, b) => {
+  const k = (u) => String(u || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^(www|m|web)\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+  return !!a && !!b && k(a) === k(b);
+};
+
 function Chip({ active, onClick, children, title, disabled = false }) {
   return (
     <button type="button" title={title} onClick={onClick} disabled={disabled} className={`chip ${active ? "chip-on" : "chip-off"} disabled:cursor-not-allowed disabled:opacity-50`}>
@@ -730,6 +736,12 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-400 focus:outline-none"
             />
           </div>
+          {preset?.reference && sameLink(url, preset.reference) && (
+            <p className="mt-3 flex items-start gap-1.5 rounded-xl bg-honey/10 px-3 py-2 text-xs text-ink-600">
+              <InfoIcon width="13" height="13" className="mt-0.5 shrink-0 text-[#b86e00]" />
+              This is the video you broke down. It already has this look, so you'd get the same video back. Film your own video from the shot list and add that here.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="mr-1 text-xs font-semibold text-ink-500">Download quality</span>
             {QUALITIES.map(([q, label, hint]) => (

@@ -376,9 +376,25 @@ def run_pipeline(
             selected = selected + extra
     if len(selected) < cfg.target_clips:
         log(f"[select] this video has {len(selected)} standalone moments (asked for {cfg.target_clips})")
+    if not analysis.words:
+        log("[select] no speech in this video: no captions or cutaways to add")
+        fallback = clean_post_title(analysis.source.title or "")
+        for c in selected:   # nothing was said to name it after: use the post's own title
+            if not c.suggested_title and fallback:
+                c.suggested_title = fallback
     log(f"[select] {len(candidates)} candidates -> {len(selected)} selected")
     return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
                    selected, llm_used, cfg, log, render, resume)
+
+
+def clean_post_title(title: str) -> str:
+    """'194M views · 3.2M reactions | DANCING BONINAY #cutebaby #babydance' -> 'DANCING BONINAY'."""
+    import re
+    parts = [x.strip() for x in re.split(r"\s+[|·•]\s+", title or "") if x.strip()]
+    parts = [x for x in parts if not re.fullmatch(r"[\d.,]+[KMB]?\s+(views|reactions|likes|comments|shares|plays)", x, re.I)]
+    text = re.sub(r"#\w+", "", " ".join(parts)).strip(" -|·")
+    text = re.sub(r"\s{2,}", " ", text)
+    return text[:80]
 
 
 def _add_visual_moments(analysis, project_dir, candidates, selected, cfg, log):
