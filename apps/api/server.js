@@ -326,7 +326,7 @@ function recapOptions(b, boolOf) {
     recapMinutes: Math.round(Math.min(20, Math.max(1, Number(b.recapMinutes) || 10))),
     recapVoice: RECAP_VOICES.includes(b.recapVoice) || /^el:[A-Za-z0-9]{8,40}$/.test(String(b.recapVoice || "")) ? b.recapVoice : "am_michael",
     recapSpoilers: boolOf(b.recapSpoilers, true),
-    recapStrength: b.recapStrength === "strong" ? "strong" : "standard",
+    recapStrength: ["strong", "commentary"].includes(b.recapStrength) ? b.recapStrength : "standard",
     recapNotes: String(b.recapNotes || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 500) || null,
     // also cut the finished recap into vertical Shorts of this many seconds (a new project)
     autoShortsLen: [60, 90, 180].includes(Number(b.autoShortsLen)) ? Number(b.autoShortsLen) : null,
