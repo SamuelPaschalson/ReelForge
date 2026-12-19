@@ -842,15 +842,16 @@ def fair_use_report(project_dir: Path) -> dict:
     quotes = [x for x in lines if x.get("film")]
     narration_s = sum(x["end"] - x["start"] for x in narr)
     quote_s = sum(x["end"] - x["start"] for x in quotes)
-    excerpts = [c for c in cuts if not c.get("moment")]
+    film_cuts = [c for c in cuts if not c.get("own")]   # commentary: RinDrow's own scenes aren't film
+    excerpts = [c for c in film_cuts if not c.get("moment")]
     lens = [c["dur"] for c in excerpts] or [0.0]
     # longest stretch of the film shown without a cut away
     longest, run, prev_end = 0.0, 0.0, None
-    for c in cuts:
+    for c in film_cuts:
         run = run + c["dur"] if prev_end is not None and abs(c["src_start"] - prev_end) < 0.15 else c["dur"]
         longest = max(longest, run)
         prev_end = c["src_end"]
-    spans = sorted((c["src_start"], c["src_end"]) for c in cuts)
+    spans = sorted((c["src_start"], c["src_end"]) for c in film_cuts)
     used, cur = 0.0, None
     for a, b in spans:
         if cur and a <= cur[1]:
@@ -879,16 +880,20 @@ def fair_use_report(project_dir: Path) -> dict:
         "max_excerpt_s": round(max(lens), 2), "longest_run_s": round(longest, 1), "quotes": len(quotes),
         "quote_s": round(quote_s, 1), "film_used_s": round(used, 1), "film_share": round(used / film_len, 3),
         "film_length_s": round(film_len, 1),
+        "film_on_screen": round(footage_share(cuts), 3), "commentary": script.get("strength") == "commentary",
     }
     # weakest parts, so the user knows what would strengthen it
     tips = {
-        "narration": "Make the narration cover more of the runtime (pick Strong commentary or a longer recap).",
-        "short excerpts": "Use shorter excerpts (Strong commentary).",
+        "narration": "Make the narration cover more of the runtime (pick the Commentary style or a longer recap).",
+        "short excerpts": "Use shorter excerpts (the Commentary style keeps them under 2 s).",
         "little original sound": "Use fewer film moments that play out loud.",
         "small share of the film": "Recap fewer scenes, or make a shorter recap.",
         "no long stretches": "Avoid long uninterrupted stretches of the film.",
     }
     advice = [tips[k] for k, (w, v) in sorted(parts.items(), key=lambda kv: kv[1][1]) if v < 0.7][:3]
+    if script.get("strength") != "commentary" and stats["film_on_screen"] > 0.5:
+        advice.append("For a channel that should earn from ads, make it in the Commentary style: "
+                      "film stays under a fifth of the video and the rest is your own scenes.")
 
     source = film.source.title or "the original work"
     examples = narr[:: max(1, len(narr) // 3)][:3]

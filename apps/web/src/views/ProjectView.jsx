@@ -407,10 +407,15 @@ function FairUsePanel({ project }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <GaugeIcon width="16" height="16" className="text-ink-400" />
-            <h3 className="font-bold">Fair use report</h3>
-            <span className={`badge border-transparent ${tone}`}>{r.label} commentary</span>
+            <h3 className="font-bold">How much is yours</h3>
+            <span className={`badge border-transparent ${tone}`}>{r.label}</span>
+            {st.commentary && <span className="badge border-transparent bg-pine-100 text-pine">Commentary style</span>}
           </div>
+          <p className="mt-1 text-sm font-semibold text-ink-600">
+            This doesn't prevent Content ID claims. Film and TV owners usually claim recaps of their content.
+          </p>
           <p className="mt-1 text-sm text-ink-500">
+            Film is on screen for {Math.round((st.film_on_screen ?? 1) * 100)}% of the video.{" "}
             Your voice covers {Math.round((st.narration_share || 0) * 100)}% of the recap, the film appears in {st.excerpts} short excerpts
             (about {Number(st.avg_excerpt_s || 0).toFixed(1)} s each) and {Math.round((st.film_share || 0) * 100)}% of the film is used.
           </p>
@@ -462,7 +467,7 @@ function FairUsePanel({ project }) {
             </p>
             <p className="mt-3 rounded-xl bg-cream-50 px-3 py-2.5 text-xs text-ink-500">
               <InfoIcon width="13" height="13" className="mr-1 inline -translate-y-px text-ink-400" />
-              The score is a guide to how much commentary the recap adds. It isn't legal advice, and only the platform or a court decides fair use. Claims can still happen.
+              The score shows how much of the video is your own work. It doesn't predict claims: matching systems like Content ID find the footage whatever the score. It isn't legal advice. Only dispute when you believe the use is fair; a rejected dispute can turn into a copyright strike.
             </p>
           </div>
         </div>

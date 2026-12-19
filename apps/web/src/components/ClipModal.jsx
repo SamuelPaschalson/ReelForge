@@ -152,13 +152,13 @@ function Details({ clip, projectId }) {
       {clip.summary && (
         <div className="rounded-xl border border-line bg-cream-50 p-3">
           <p className="label flex items-center gap-1 text-ink-500"><InfoIcon width="12" height="12" /> What this clip is about</p>
-          <p className="text-ink-700">{clip.summary}</p>
+          <p className="text-ink-600">{clip.summary}</p>
         </div>
       )}
       {clip.reason && (
         <div className="rounded-xl border border-clay/20 bg-clay-100/60 p-3">
           <p className="label flex items-center gap-1 text-clay-600"><TargetIcon width="12" height="12" /> Why the model chose this clip</p>
-          <p className="text-ink-700">{clip.reason}</p>
+          <p className="text-ink-600">{clip.reason}</p>
         </div>
       )}
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -226,8 +226,12 @@ function plainError(m = "") {
 function RecapHeadsUp({ projectId, onClose }) {
   const [r, setR] = useState(null);
   const [gone, setGone] = useState(() => localStorage.getItem("rf_recap_headsup") === "1");
+  // the user says whether this channel earns (or wants to earn) from ads; remembered on this device
+  const [ypp, setYpp] = useState(() => localStorage.getItem("rf_channel_ypp") === "1");
   useEffect(() => { api.fairUse(projectId).then(setR).catch(() => {}); }, [projectId]);
-  if (gone) return null;
+  const commentary = !!r?.stats?.commentary;
+  const setYppSaved = (v) => { setYpp(v); localStorage.setItem("rf_channel_ypp", v ? "1" : "0"); };
+  if (gone && !(ypp && r && !commentary)) return null;
   return (
     <div className="relative rounded-2xl bg-honey/10 p-3.5 pr-10 text-xs text-ink-600">
       <button type="button" aria-label="Got it" title="Got it"
@@ -239,16 +243,27 @@ function RecapHeadsUp({ projectId, onClose }) {
         <InfoIcon width="15" height="15" className="text-[#9a5a00]" /> Before you post a recap
       </p>
       <p className="mt-1">
-        Film studios use automatic matching (like YouTube's Content ID), so a recap can be claimed even when it's your own commentary.
+        Film and TV owners usually claim recaps of their content: matching systems like YouTube's Content ID find the footage, however much commentary there is.
         A claim usually means ads go to the owner or the video is blocked in some countries; it isn't a strike.
-        {r ? <> This recap scores <b className="text-ink">{r.score}/100 ({r.label})</b> for commentary.</> : null}
+        {r ? <> Film is on screen for <b className="text-ink">{Math.round((r.stats?.film_on_screen ?? 1) * 100)}%</b> of this recap.</> : null}
       </p>
+      <label className="mt-2 flex cursor-pointer items-center gap-2 font-medium text-ink">
+        <input type="checkbox" checked={ypp} onChange={(e) => setYppSaved(e.target.checked)} className="h-4 w-4 accent-[#6c47ff]" />
+        This channel is in, or applying to, the YouTube Partner Program
+      </label>
+      {ypp && r && !commentary && (
+        <p className="mt-2 rounded-xl bg-magenta-100 px-3 py-2 text-ink-600">
+          <b>Think twice before posting this one there.</b> A claimed recap earns for the owner, not you, and channels made mostly of film footage
+          are often turned down for ads as "reused content". For a channel that should earn, make it again in the <b>Commentary</b> style:
+          film stays under a fifth of the video and the rest is your own scenes. You can still post it if you choose.
+        </p>
+      )}
       <p className="mt-1">
         If a claim comes in, use the dispute text in the recap's{" "}
         <button type="button" className="font-semibold text-clay-600 hover:underline" onClick={() => {
           onClose?.();
           setTimeout(() => window.dispatchEvent(new Event("rf-open-fair-use")), 60);
-        }}>Fair use report</button>, and mark the claim on the{" "}
+        }}>How much is yours</button> report (only if you believe the use is fair), and mark the claim on the{" "}
         <a href="#/publishing" className="font-semibold text-clay-600 hover:underline">Publishing page</a> (the "Claim?" button on the post) so you can follow it.
         Posting as private first shows you any claim before anyone sees the video.
       </p>
@@ -568,7 +583,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
       <CoverPicker key={clip.id} clip={clip} projectId={projectId} />
       {error && !similar && <p className="rounded-xl border border-magenta/30 bg-magenta-100 px-3 py-2 text-magenta">{error}</p>}
       {error && similar && (
-        <div className="rounded-xl bg-honey/15 px-3.5 py-3 text-ink-700">
+        <div className="rounded-xl bg-honey/15 px-3.5 py-3 text-ink-600">
           <p>{error}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => submit(true)} className="btn-ghost px-3 py-1.5 text-xs">Post anyway</button>

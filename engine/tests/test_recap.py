@@ -244,3 +244,9 @@ def test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch):
     assert [c["text"] for c in cards][:2] == ["Point 0", "Point 1"]
     cuts = json.loads((out / "cuts.json").read_text(encoding="utf-8"))
     assert recap.footage_share(cuts) <= 0.21
+
+
+def test_the_report_counts_only_film_in_a_commentary_recap(tmp_path, monkeypatch):
+    test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch)
+    r = recap.fair_use_report(tmp_path)
+    assert r["stats"]["commentary"] is True and r["stats"]["film_on_screen"] <= 0.21

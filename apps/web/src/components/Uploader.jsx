@@ -903,11 +903,14 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
             <Field label="Commentary">
               <Chip active={recapStrength === "standard"} onClick={() => setRecapStrength("standard")}>Standard</Chip>
               <Chip active={recapStrength === "strong"} onClick={() => setRecapStrength("strong")}>Strong commentary</Chip>
+              <Chip active={recapStrength === "commentary"} onClick={() => setRecapStrength("commentary")}>Commentary (for channels that earn)</Chip>
             </Field>
             <p className="-mt-2 text-xs text-ink-400">
-              {recapStrength === "strong"
+              {recapStrength === "commentary"
+                ? "Analysis first: the narrator explains why scenes matter, themes and what most people miss. Film stays under a fifth of the video in pieces of 2 seconds or less; the rest is stock footage or cards with each key point. No film moments play out loud. The best choice for a channel that should earn from ads, though owners can still claim the film parts."
+                : recapStrength === "strong"
                 ? "More of your voice, less of the film: the narrator explains and gives opinions, film clips stay under 2.5 s and at most two lines of dialogue are quoted. Best when you plan to post on YouTube."
-                : "A balanced recap with up to six short moments from the film. Every recap gets a fair-use report with a score."}
+                : "A balanced recap with up to six short moments from the film. Film and TV owners usually claim recaps like this."}
             </p>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-600">
               <input type="checkbox" checked={!recapSpoilers} onChange={(e) => setRecapSpoilers(!e.target.checked)} className="h-4 w-4 accent-[#6c47ff]" />
