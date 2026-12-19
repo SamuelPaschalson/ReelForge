@@ -34,6 +34,7 @@ WORDS_PER_MIN = 150
 MAX_SCENES = 60
 SHOT_S = 3.0          # a new shot about this often
 SHOT_MAX_S = 3.4      # stock pieces are 3.5 s long (broll.fetch)
+FADE_S = 0.5          # crossfade into or out of your own images and clips
 HEADING_S = 2.4
 
 SYSTEM = (
@@ -277,6 +278,112 @@ def _motion(src: Path, out: Path, w: int, h: int, dur: float, k: int, start: flo
         raise RuntimeError(f"Couldn't use {src.name}: {(r.stderr or '').strip()[-200:]}")
 
 
+AMBIENT_GAIN = 0.35   # a clip's own sound under the narration (ducked further while the narrator speaks)
+TALK_SHARE = 0.25     # a clip with speech for more than this share of it is muted: two voices clash
+
+
+def clip_sound(src: Path, sound: str = "auto") -> str:
+    """What to do with a clip's own audio: "off" (muted), or "ambient" (kept quietly under
+    the narration). Auto keeps background sound (splashes, crowds, wind, engines) and
+    mutes clips where someone talks or that have no real sound."""
+    if sound == "off" or Path(src).suffix.lower() not in VIDEO_EXT:
+        return "off"
+    import tempfile
+    import numpy as np
+    from .media import load_wav_mono16k
+    from .stages.analyze import detect_speech_segments
+
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "a.wav"
+        r = subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(src), "-t", "60", "-vn", "-ac", "1", "-ar", "16000",
+                            "-c:a", "pcm_s16le", str(wav)], capture_output=True)
+        if r.returncode != 0 or not wav.exists() or wav.stat().st_size < 2000:
+            return "off"   # no audio track
+        audio = load_wav_mono16k(wav)
+        if not len(audio) or float(np.sqrt(np.mean(audio ** 2))) < 0.004:
+            return "off"   # silent
+        try:
+            talk = sum(x.end - x.start for x in detect_speech_segments(wav))
+        except Exception:  # noqa: BLE001 - no detector: keep it muted, the safe choice
+            return "off"
+        return "off" if talk / (len(audio) / 16000) > TALK_SHARE else "ambient"
+
+
+def ambient_bed(shots: list[dict], fades: list[float], total: float, out: Path) -> bool:
+    """The kept sound of your clips as one track, each piece where its shot plays (starting
+    early with its fade in). False when no shot keeps its sound."""
+    keep = [(k, sh) for k, sh in enumerate(shots) if sh.get("sound") == "ambient"]
+    if not keep:
+        return False
+    ins, graph, t0 = [], [], 0.0
+    starts = []
+    for sh in shots:
+        starts.append(t0)
+        t0 += sh["d"]
+    for j, (k, sh) in enumerate(keep):
+        at = max(0.0, starts[k] - fades[k])
+        length = sh["d"] + fades[k]
+        ins += ["-stream_loop", "-1", "-ss", f"{sh.get('start', 0.0):.3f}", "-t", f"{length:.3f}", "-i", sh["path"]]
+        fi, fo = max(0.15, fades[k]), min(0.3, length / 3)
+        ms = int(round(at * 1000))
+        graph.append(f"[{j}:a]aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d={fi:.3f},"
+                     f"afade=t=out:st={max(0.0, length - fo):.3f}:d={fo:.3f},adelay={ms}|{ms}[a{j}]")
+    mix = "".join(f"[a{j}]" for j in range(len(keep)))
+    graph.append(f"{mix}amix=inputs={len(keep)}:normalize=0:duration=longest,apad=whole_dur={total:.3f},"
+                 f"atrim=duration={total:.3f}[out]")
+    r = subprocess.run([ffmpeg_bin(), "-y", "-v", "error", *ins, "-filter_complex", ";".join(graph), "-map", "[out]",
+                        "-c:a", "pcm_s16le", str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode == 0 and out.exists()
+
+
+def fade_plan(shots: list[dict]) -> list[float]:
+    """The crossfade before each shot (0 = a hard cut). A shot next to one of your images or
+    clips fades in over FADE_S, shorter on quick lines; stock next to stock cuts hard."""
+    out = [0.0]
+    for prev, cur in zip(shots, shots[1:]):
+        out.append(round(min(FADE_S, 0.4 * prev["d"], 0.4 * cur["d"]), 3) if prev["own"] or cur["own"] else 0.0)
+    return out
+
+
+def join_shots(parts: Path, shots: list[dict], footage: Path) -> None:
+    """Join the shots (parts/0000.mp4 ...) into footage.mp4. A fade ends exactly where the
+    next shot's slot starts, so each picture is fully in when its line begins, and the total
+    length is the sum of the slots."""
+    fades = fade_plan(shots)
+    if len(shots) == 1 or not any(fades):
+        names = []
+        for k, sh in enumerate(shots):   # every shot is FADE_S too long: trim to its slot
+            q = parts / f"t{k:04d}.mp4"
+            subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(parts / f"{k:04d}.mp4"), "-t", f"{sh['d']:.3f}",
+                            "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(q)],
+                           check=True, capture_output=True)
+            names.append(q.name)
+        (parts / "list.txt").write_text("\n".join(f"file '{x}'" for x in names), encoding="utf-8")
+        subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(parts / "list.txt"),
+                        "-c", "copy", str(footage)], check=True, capture_output=True)
+        return
+    graph, ins = [], []
+    for k, sh in enumerate(shots):
+        ins += ["-i", f"{k:04d}.mp4"]
+        length = sh["d"] + fades[k]   # starts early by the fade into it
+        graph.append(f"[{k}:v]trim=duration={length:.3f},setpts=PTS-STARTPTS[s{k}]")
+    cur, t = "s0", shots[0]["d"]
+    for k in range(1, len(shots)):
+        nxt = f"j{k}"
+        if fades[k]:
+            graph.append(f"[{cur}][s{k}]xfade=transition=fade:duration={fades[k]:.3f}:offset={t - fades[k]:.3f}[{nxt}]")
+        else:
+            graph.append(f"[{cur}][s{k}]concat=n=2:v=1:a=0[{nxt}]")
+        cur, t = nxt, t + shots[k]["d"]
+    script = parts / "join.txt"
+    script.write_text(";\n".join(graph), encoding="utf-8")
+    r = subprocess.run([ffmpeg_bin(), "-y", "-v", "error", *ins, "-/filter_complex", script.name, "-map", f"[{cur}]",
+                        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
+                        str(footage.resolve())], cwd=parts, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise RuntimeError(f"Couldn't join the scenes: {(r.stderr or '').strip()[-300:]}")
+
+
 def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=print,
              media: list | None = None, script_text: str = "") -> Path:
     from . import voiceover as vo
@@ -311,6 +418,8 @@ def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=pri
     if mine:
         log(f"[render] your images and clips on {mine} of {len(scenes)} scenes")
     cuts, n, found = [], 0, 0
+    shots: list[dict] = []   # every shot is rendered FADE_S longer than its slot, for a fade into it
+    sounds: dict[str, str] = {}   # each clip's sound: "ambient" (kept quietly) or "off"
     offsets: dict[str, float] = {}
     for i, (sc, (a, b)) in enumerate(zip(scenes, spans)):
         length = (b - a) + (0.4 if i == len(scenes) - 1 else 0.0)
@@ -320,9 +429,11 @@ def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=pri
                 dj = d if j < len(placed[i]) - 1 else round(length - d * j, 3)
                 p = parts / f"{n:04d}.mp4"
                 start = offsets.get(m["path"], 0.0)
-                _motion(Path(m["path"]), p, w, h, dj, n, start)
+                _motion(Path(m["path"]), p, w, h, dj + FADE_S, n, start)
                 offsets[m["path"]] = start + dj
                 cuts.append({"dur": dj, "scene": i})
+                shots.append({"d": dj, "own": True, "path": m["path"], "start": start,
+                              "sound": sounds.setdefault(m["path"], clip_sound(Path(m["path"]), m.get("sound") or "auto"))})
                 n += 1
             continue
         used: set[str] = set()
@@ -334,29 +445,46 @@ def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=pri
                 last, found = got["path"], found + 1
             p = parts / f"{n:04d}.mp4"
             if got or last:
-                subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", got["path"] if got else last, "-t", f"{d:.3f}",
+                dd = d + FADE_S
+                subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", got["path"] if got else last, "-t", f"{dd:.3f}",
                                 "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps=30,"
-                                       f"tpad=stop_mode=clone:stop_duration=1,trim=duration={d:.3f},format=yuv420p",
+                                       f"tpad=stop_mode=clone:stop_duration=2,trim=duration={dd:.3f},format=yuv420p",
                                 "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(p)], check=True, capture_output=True)
             else:
-                _card(p, w, h, d, i)
+                _card(p, w, h, d + FADE_S, i)
             cuts.append({"dur": d, "scene": i})
+            shots.append({"d": d, "own": False})
             n += 1
         if (i + 1) % 5 == 0:
             log(f"[render] footage for {i + 1}/{len(scenes)} scenes")
     log(f"[render] {found} stock shots across {len(scenes)} scenes")
-    (parts / "list.txt").write_text("\n".join(f"file '{k:04d}.mp4'" for k in range(n)), encoding="utf-8")
     footage = out / "footage.mp4"
-    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(parts / "list.txt"),
-                    "-c", "copy", str(footage)], check=True, capture_output=True)
+    join_shots(parts, shots, footage)
     final = out / "story.mp4"
-    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(footage), "-i", str(voice_wav),
-                    "-filter_complex", f"[1:a]aresample=48000,apad=whole_dur={total:.3f}[a]",
+    bed = out / "ambient.wav"
+    bed.unlink(missing_ok=True)
+    if ambient_bed(shots, fade_plan(shots), total, bed):
+        kept = sum(1 for v in sounds.values() if v == "ambient")
+        log(f"[render] keeping the background sound of {kept} of your clips under the narration")
+        # the clips' sound sits low and dips further whenever the narrator speaks
+        audio = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={total:.3f},asplit[v][key];"
+                 f"[2:a]aresample=48000,aformat=channel_layouts=stereo,volume={AMBIENT_GAIN}[b];"
+                 f"[b][key]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=350[bd];"
+                 f"[v][bd]amix=inputs=2:normalize=0:duration=first[a]")
+        extra = ["-i", str(bed)]
+    else:
+        audio = f"[1:a]aresample=48000,apad=whole_dur={total:.3f}[a]"
+        extra = []
+    if any(v == "off" for v in sounds.values()):
+        log("[render] clips with talking or no real sound play muted")
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(footage), "-i", str(voice_wav), *extra,
+                    "-filter_complex", audio,
                     "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", f"{total:.3f}",
                     "-movflags", "+faststart", str(final)], check=True, capture_output=True)
     for f in parts.glob("*"):
         f.unlink()
     footage.unlink(missing_ok=True)
+    bed.unlink(missing_ok=True)
 
     lines = [{"text": sc["text"], "start": round(a, 3), "end": round(b, 3)} for sc, (a, b) in zip(scenes, spans)]
     (out / "lines.json").write_text(json.dumps(lines, ensure_ascii=False), encoding="utf-8")

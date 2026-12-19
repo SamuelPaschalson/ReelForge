@@ -370,7 +370,7 @@ function storyMediaList(raw) {
   if (!Array.isArray(list)) return [];
   return list.slice(0, 20).filter((m) => m && STORY_MEDIA_RE.test(String(m.id))).map((m) => {
     const n = m.line === null || m.line === undefined || m.line === "" ? NaN : Number(m.line);
-    return { id: String(m.id), line: Number.isInteger(n) && n >= 0 && n < 2000 ? n : null };
+    return { id: String(m.id), line: Number.isInteger(n) && n >= 0 && n < 2000 ? n : null, sound: m.sound === "off" ? "off" : "auto" };
   });
 }
 

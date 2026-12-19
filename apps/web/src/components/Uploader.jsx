@@ -534,7 +534,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
           ...(projectMode === "story"
             ? { mode: "story", storyTopic: story.own ? "" : story.topic.trim(), storyScript: story.own ? story.script.trim() : "",
                 storyStyle: story.style, storyMinutes: story.minutes, storyLanguage: story.language, storyVoice: story.voice,
-                storyMedia: storyMedia.filter((m) => m.status === "ready").map((m) => ({ id: m.id, line: story.own ? m.line : null })) }
+                storyMedia: storyMedia.filter((m) => m.status === "ready").map((m) => ({ id: m.id, line: story.own ? m.line : null, sound: m.sound || "auto" })) }
             : projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : projectMode === "recap"
@@ -664,7 +664,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
       <div className={wide && !hasInput ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
       <div className="min-w-0">
       {projectMode === "story" && (
-        <div className="grid gap-3">
+        <div className="grid min-w-0 grid-cols-1 gap-3">
           <div className="inline-flex w-fit rounded-full border border-line bg-cream-50 p-1">
             {[[false, "From a topic"], [true, "My own script"]].map(([own, label]) => (
               <button key={label} type="button" onClick={() => setSt({ own })}

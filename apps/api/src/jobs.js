@@ -55,7 +55,7 @@ function engineArgs(project) {
     fs.mkdirSync(path.dirname(req), { recursive: true });
     // your own images and clips: full paths, only from this owner's folder
     const media = (o.story?.media || []).map((m) => ({ ...m, path: path.join(DATA_DIR, "story-media", String(project.ownerId), m.id) }))
-      .filter((m) => fs.existsSync(m.path)).map((m) => ({ path: m.path, line: m.line, kind: /\.(mp4|mov|webm)$/.test(m.id) ? "clip" : "image" }));
+      .filter((m) => fs.existsSync(m.path)).map((m) => ({ path: m.path, line: m.line, sound: m.sound === "off" ? "off" : "auto", kind: /\.(mp4|mov|webm)$/.test(m.id) ? "clip" : "image" }));
     fs.writeFileSync(req, JSON.stringify({ ...(o.story || {}), media }));
     const args = ["-m", "reelforge", "run", "-", "--work-dir", PROJECTS_DIR, "--project", id, "--model", o.model || "base", "--story-request", req];
     if (o.story?.language && o.story.language !== "English") {
