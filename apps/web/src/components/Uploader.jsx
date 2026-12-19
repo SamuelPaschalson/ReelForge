@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon, BoltIcon, InfoIcon } from "./Icons.jsx";
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
+import { creditBreakdown } from "../pricing.js";
 import { authApi, requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
@@ -440,19 +441,14 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   // show is what gets charged. For links the duration isn't known until fetch.
   const pricing = health?.pricing;
   const estimate = useMemo(() => {
-    if (!pricing) return null;
-    const mins = Math.max(pricing.minPerVideo || 1, Math.ceil(((projectMode === "story" ? storySecs : duration) || 0) / 60));
-    const processing = mins * (pricing.perMinute || 1);
-    const items = [
-      { label: "Video processing", credits: processing },
-      { label: "Clipping", credits: 0, free: true },
-      { label: "Captions", credits: 0, free: true },
-    ];
-    let total = processing;
-    if (captionLang) { items.push({ label: "Caption translation", credits: pricing.translation || 0 }); total += pricing.translation || 0; }
-    if (projectMode === "story") items[1] = { label: "Script and voiceover", credits: 0, free: true };
-    return { items, total, known: projectMode === "story" ? false : mode === "upload" ? !!duration : false };
-  }, [pricing, duration, captionLang, mode, projectMode, storySecs]);
+    if (!pricing?.clips) return null;
+    const options = projectMode === "story"
+      ? { mode: "story", story: { minutes: story.minutes, script: story.own ? story.script : "" } }
+      : projectMode === "recap" ? { mode: "recap", recapStrength }
+        : { mode: projectMode, n, broll, captionLang };
+    const r = creditBreakdown(pricing, { durationSec: duration || 0, options });
+    return { ...r, known: projectMode === "story" ? true : mode === "upload" ? !!duration : false };
+  }, [pricing, duration, captionLang, mode, projectMode, story.minutes, story.own, story.script, recapStrength, n, broll]);
   const notEnough = !!(user && estimate && estimate.known && user.credits < estimate.total);
   // New project on a wide screen: what to make, the video and the summary on the left (kept in
   // view), every setting on the right. The landing page and small screens stay one column.

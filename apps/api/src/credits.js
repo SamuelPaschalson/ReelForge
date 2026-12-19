@@ -1,8 +1,8 @@
 // Credit metering: what a video costs to process, and the ledger that records
-// each spend. Pricing mirrors the OpusClip model (tool3.txt): processing is
-// charged per minute of source; clipping and captions are free; translation is
-// a premium add-on. Tunable here in one place; the UI reads PRICING from
-// /api/workspace so the Summary always matches what the server will charge.
+// each spend. Each kind of video has a starting price sized to the work it takes
+// (clips 3 + 1 a minute, story 5 a minute, recap 40); captions and music are free.
+// Tunable here in one place; the UI reads PRICING from /api/health and runs the
+// same sums (apps/web/src/pricing.js) so the Summary matches what is charged.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,9 +10,15 @@ import { PROJECTS_DIR } from "./paths.js";
 import { q, qOne } from "./db.js";
 
 export const PRICING = {
-  perMinute: 1, // credits per started minute of source video (processing)
-  minPerVideo: 1, // never free, even for a very short clip
+  clips: { start: 3, perMinute: 1 }, // clips and parts: 3 to start + 1 per started minute of source
+  story: { perMinute: 5, min: 5 }, // story video: 5 per minute of output
+  recap: { start: 40, includedMinutes: 60, perExtra: 10, extraMinutes: 30 }, // a film up to 1 h, then 10 per extra 30 min
+  commentary: 10, // Commentary recap: stock footage on top of the recap price
+  dub: 10, // a recap re-voiced in another language
+  includedClips: 10, perExtraClip: 1, // more than 10 clips: 1 per extra clip
+  brollMore: 3, // B-roll "More"
   translation: 5, // burned-in caption translation into another language (LLM)
+  studioRender: 3, // Recap Studio: re-render after edits
 };
 
 // Source duration (seconds) from a finished project's manifest.
@@ -27,19 +33,33 @@ export function sourceSecondsOf(projectId) {
 
 // Line-item breakdown for the Summary panel and the amount to charge. durationSec
 // may be a client estimate (before processing) or the real value (at charge time).
+// Keep in step with apps/web/src/pricing.js (a test checks they agree).
 export function creditBreakdown({ durationSec = 0, options = {} } = {}) {
-  const mins = Math.max(PRICING.minPerVideo, Math.ceil((Number(durationSec) || 0) / 60));
-  const processing = mins * PRICING.perMinute;
-  const items = [
-    { label: "Video processing", credits: processing },
-    { label: "Clipping", credits: 0, free: true },
-    { label: "Captions", credits: 0, free: true },
-  ];
-  let total = processing;
-  if (options.captionLang) {
-    items.push({ label: "Caption translation", credits: PRICING.translation });
-    total += PRICING.translation;
+  const P = PRICING;
+  const mins = Math.max(1, Math.ceil((Number(durationSec) || 0) / 60));
+  const items = [];
+  let total = 0;
+  const add = (label, credits) => { items.push({ label, credits }); total += credits; };
+  if (options.mode === "story") {
+    const st = options.story || {};
+    const secs = st.script ? Math.max(15, String(st.script).trim().split(/\s+/).length / 2.5) : (Number(st.minutes) || 1) * 60;
+    add("Story video (script, voice, footage)", Math.max(P.story.min, Math.ceil((secs / 60) * P.story.perMinute)));
+  } else if (options.mode === "recap" && options.recapDub) {
+    add("Recap in another language", P.dub);
+  } else if (options.mode === "recap") {
+    const extra = Math.max(0, Math.ceil((mins - P.recap.includedMinutes) / P.recap.extraMinutes));
+    add(`Recap (film up to ${P.recap.includedMinutes} min)`, P.recap.start);
+    if (extra) add(`Longer film (+${extra * P.recap.extraMinutes} min)`, extra * P.recap.perExtra);
+    if (options.recapStrength === "commentary") add("Commentary: stock footage", P.commentary);
+  } else {
+    add("Starting price", P.clips.start);
+    add(`Video processing (${mins} min)`, mins * P.clips.perMinute);
+    const n = Number(options.n) || 0;
+    if (options.mode !== "parts" && n > P.includedClips) add(`${n - P.includedClips} extra clip${n - P.includedClips === 1 ? "" : "s"}`, (n - P.includedClips) * P.perExtraClip);
   }
+  if (options.broll === "more" && options.mode !== "recap") add("B-roll: More", P.brollMore);
+  if (options.captionLang) add("Caption translation", P.translation);
+  items.push({ label: "Captions and music", credits: 0, free: true });
   return { items, total, minutes: mins };
 }
 
