@@ -85,6 +85,20 @@ def model_tag(cfg: Config) -> str:
     return tag
 
 
+# What Whisper writes for a video with no speech (music, a crowd, silence). On its own, it is
+# not speech: keeping it gave clips titled "you" with "you" as the whole transcript.
+PHANTOM = {"you", "thank you", "thanks", "thanks for watching", "thank you for watching", "thank you so much",
+           "bye", "bye bye", "music", "applause", "laughter", "oh", "uh", "um", "hmm", "so",
+           "please subscribe", "subtitles by the amara org community", "the end"}
+
+
+def is_phantom(words: list[Word]) -> bool:
+    import re
+    text = re.sub(r"[^a-z ]", "", " ".join(w.text for w in words).lower()).strip()
+    text = re.sub(r"\s+", " ", text)
+    return bool(words) and len(words) <= 6 and text in PHANTOM
+
+
 def tidy_words(words: list[Word]) -> list[Word]:
     """Fix the timing quirks that make captions feel out of sync: a word that
     "lasts" through a long pause (Whisper stretches the last word of a phrase),
@@ -165,6 +179,9 @@ def transcribe(
         out: list[Word] = []
         last_pct = -1
         for seg in segments:  # generator, iterating triggers the actual work
+            # music, crowd noise or silence that Whisper "hears" as words (often just "you")
+            if (getattr(seg, "no_speech_prob", 0) or 0) > 0.6 and (getattr(seg, "avg_logprob", 0) or 0) < -0.7:
+                continue
             for w in (seg.words or []):
                 text = (w.word or "").strip()
                 if not text or w.end <= w.start:
@@ -193,6 +210,9 @@ def transcribe(
         words = run(segments)
     words.sort(key=lambda w: w.start)
     words = tidy_words(words)
+    if is_phantom(words):
+        log(f"no speech: dropping {' '.join(w.text for w in words)!r}, which Whisper hears in music and noise")
+        words = []
 
     sentences = segment_sentences(words)
     language = getattr(info, "language", None) or cfg.language

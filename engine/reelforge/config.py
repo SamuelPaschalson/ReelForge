@@ -130,7 +130,7 @@ class Config:
     recap_language: str = "English"
     recap_spoilers: bool = True
     recap_dub: bool = False                 # translate an existing recap script instead of writing one
-    recap_strength: str = "standard"          # standard | strong (more commentary, shorter excerpts)
+    recap_strength: str = "standard"          # standard | strong | commentary (analysis first, film under 20%)
     recap_notes: str | None = None
 
     # --- LLM scoring (optional; default provider Claude) ---

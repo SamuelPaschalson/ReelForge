@@ -164,3 +164,89 @@ def test_chinese_captions_are_cut_into_short_runs_and_voices_follow_the_language
     assert voice_for("Spanish", "ef_dora") == "ef_dora"
     assert voice_for("English", "am_fenrir") == "am_fenrir" and voice_for("English", "ef_dora") == "am_michael"
     assert voice_for("Hindi", "el:abc12345xyz") == "el:abc12345xyz"
+
+
+def test_no_speech_words_and_post_titles():
+    from reelforge.pipeline import clean_post_title
+    from reelforge.schemas import Word
+    from reelforge.stages.transcribe import is_phantom
+    assert is_phantom([Word(start=0.8, end=1.3, text="you")])
+    assert not is_phantom([Word(start=0, end=1, text="you"), Word(start=1, end=2, text="won")])
+    assert clean_post_title("194M views · 3.2M reactions | DANCING BONINAY #cutebaby") == "DANCING BONINAY"
+
+
+def test_commentary_keeps_film_short_and_under_a_fifth():
+    lines = [{"text": f"l{i}", "beats": ["B0001"], "visual": "storm castle"} for i in range(12)]
+    durs = [5.0] * 12
+    film = [{"line": i, "src_start": i * 10.0, "src_end": i * 10.0 + 3, "dur": 3.0} for i in range(12)]
+    cuts = recap.commentary_cuts(lines, durs, film)
+    assert abs(sum(c["dur"] for c in cuts) - 60.0) < 0.05             # fills the narration exactly
+    assert recap.footage_share(cuts) <= recap.COMMENTARY_FILM_SHARE + 1e-6
+    assert all(c["dur"] <= recap.COMMENTARY_FILM_MAX_S for c in cuts if not c.get("own"))
+    assert all(c["query"] == "storm castle" for c in cuts if c.get("own"))
+
+
+def test_commentary_script_asks_for_analysis_cards_and_no_moments(tmp_path, monkeypatch):
+    import json
+    from reelforge.config import Config
+    from reelforge.schemas import Analysis, SourceMedia, Sentence
+    sents = [Sentence(start=i * 6.0, end=i * 6.0 + 4, text=f"Line {i} is said here.") for i in range(30)]
+    ana = Analysis(source=SourceMedia(path="x.mp4", duration=200.0, title="Film"), sentences=sents)
+    (tmp_path / "analysis.json").write_text(ana.model_dump_json(), encoding="utf-8")
+    seen = {}
+
+    def fake(prompt, cfg, system, schema, max_tokens=0, progress=None):
+        seen["system"], seen["schema"] = system, schema
+        return {"title": "T", "characters": [], "outline": [], "lines": [
+            {"text": "Why the king lied matters.", "beats": ["B0001"], "card": "The lie that started it", "visual": "crown gold"}],
+            "moments": [{"after_line": 0, "beat": "B0001", "quote": "Line 0"}]}
+    import reelforge.llm as llm
+    monkeypatch.setattr(llm, "generate_json", fake)
+    cfg = Config(anthropic_api_key="k", llm_provider="claude")
+    script = recap.write_script(tmp_path, cfg, strength="commentary", log=lambda m: None)
+    assert "Commentary mode is on" in seen["system"]
+    assert "card" in seen["schema"]["properties"]["lines"]["items"]["required"]
+    assert script["strength"] == "commentary" and script["moments"] == []
+    assert script["lines"][0]["card"] == "The lie that started it" and script["lines"][0]["visual"] == "crown gold"
+
+
+def test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import numpy as np
+    import soundfile as sf
+    from reelforge.media import ffmpeg_bin, ffprobe_bin
+    from reelforge.schemas import Analysis, SourceMedia
+    from reelforge import voiceover as vo
+    from reelforge.stages import broll
+    film = tmp_path / "film.mp4"
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=40:r=30",
+                    "-f", "lavfi", "-i", "sine=d=40", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(film)], check=True)
+    ana = Analysis(source=SourceMedia(path=str(film), duration=40.0, width=320, height=180, has_audio=True))
+    (tmp_path / "analysis.json").write_text(ana.model_dump_json(), encoding="utf-8")
+    out = tmp_path / "recap"
+    out.mkdir()
+    beats = [{"id": f"B{i + 1:04d}", "start": i * 5.0, "end": i * 5.0 + 5, "text": "x", "tag": ""} for i in range(8)]
+    lines = [{"text": f"Line {i}.", "beats": [f"B{i + 1:04d}"], "card": f"Point {i}", "visual": "storm castle"} for i in range(6)]
+    (out / "beats.json").write_text(json.dumps(beats), encoding="utf-8")
+    (out / "script.json").write_text(json.dumps({"title": "T", "lines": lines, "moments": [], "strength": "commentary"}), encoding="utf-8")
+
+    def fake_voice(texts, wav, voice=None, speed=1.0, log=None, pauses=None):
+        sf.write(str(wav), np.zeros(24000 * 4 * len(texts), dtype="float32"), 24000)
+        return [(i * 4.0, i * 4.0 + 4.0) for i in range(len(texts))]
+    monkeypatch.setattr(vo, "synthesize_lines", fake_voice)
+    monkeypatch.setattr(broll, "available", lambda: False)   # cards, no network
+    final = recap.assemble(tmp_path, log=lambda m: None)
+    dur = float(subprocess.run([ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(final)],
+                               capture_output=True, text=True).stdout)
+    assert abs(dur - 24.0) < 0.5
+    cards = json.loads((out / "texts.json").read_text(encoding="utf-8"))
+    assert [c["text"] for c in cards][:2] == ["Point 0", "Point 1"]
+    cuts = json.loads((out / "cuts.json").read_text(encoding="utf-8"))
+    assert recap.footage_share(cuts) <= 0.21
+
+
+def test_the_report_counts_only_film_in_a_commentary_recap(tmp_path, monkeypatch):
+    test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch)
+    r = recap.fair_use_report(tmp_path)
+    assert r["stats"]["commentary"] is True and r["stats"]["film_on_screen"] <= 0.21

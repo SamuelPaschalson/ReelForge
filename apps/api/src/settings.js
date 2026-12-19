@@ -26,6 +26,8 @@ export const SETTING_DEFS = {
   YTDLP_PLAYER_CLIENT:   { group: "ytdlp", label: "Player client override (optional)", secret: false, placeholder: "default,android,web_safari,tv" },
   // B-roll: free stock footage cut into clips (either key works; both = a backup)
   PEXELS_API_KEY:        { group: "stock", label: "Pexels API key", secret: true },
+  // Trend radar: YouTube Data API key (falls back to the user's connected channel)
+  YOUTUBE_API_KEY:       { group: "trends", label: "YouTube Data API key", secret: true },
   PIXABAY_API_KEY:       { group: "stock", label: "Pixabay API key (backup)", secret: true },
   // Explainer videos pilot: "admins" (default) or "everyone".
   EXPLAINER_ACCESS:      { group: "explainer", label: "Who can make explainers", secret: false, placeholder: "admins" },

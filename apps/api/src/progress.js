@@ -105,6 +105,7 @@ export function friendly(ev, state = {}) {
     if (/^translating the recap/.test(text)) return "Translating the recap…";
     if (/^translating lines/.test(text)) return `Translating ${text.replace(/^translating /, "")}…`;
     if (/^\d+ of \d+ film moments found/.test(text)) return text.charAt(0).toUpperCase() + text.slice(1);
+    if (/^no speech in this video/.test(text)) return "No speech in this video: no captions to add";
     const parts = text.match(/^splitting into (\d+) parts? of about ([\d:]+)/);
     if (parts) return `Splitting into ${parts[1]} part${parts[1] === "1" ? "" : "s"} of about ${parts[2]}`;
     if (/^adding \d+ extra pick/.test(text)) return `Adding ${text.match(/(\d+)/)[1]} extra picks, as you asked`;

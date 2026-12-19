@@ -159,7 +159,7 @@ def run(
     recap_minutes: float = typer.Option(None, "--recap-minutes", help="Recap: narration minutes (1-20)"),
     recap_voice: str = typer.Option(None, "--recap-voice", help="Recap: voice id"),
     recap_spoilers: bool = typer.Option(None, "--recap-spoilers/--recap-no-spoilers"),
-    recap_strength: str = typer.Option(None, "--recap-strength", help="standard | strong (more commentary)"),
+    recap_strength: str = typer.Option(None, "--recap-strength", help="standard | strong (more commentary) | commentary (analysis first, film under 20%)"),
     recap_language: str = typer.Option(None, "--recap-language", help="Recap narration language (English, Spanish, ...)"),
     recap_dub: bool = typer.Option(False, "--recap-dub", help="Re-voice the copied recap script in --recap-language"),
     recap_notes: str = typer.Option(None, "--recap-notes", help="Recap: style wishes"),
@@ -222,7 +222,7 @@ def run(
         cfg.recap_voice = recap_voice
     if recap_spoilers is not None:
         cfg.recap_spoilers = recap_spoilers
-    if recap_strength in ("standard", "strong"):
+    if recap_strength in ("standard", "strong", "commentary"):
         cfg.recap_strength = recap_strength
     if recap_language:
         from .voiceover import LANGUAGES
@@ -390,14 +390,15 @@ def copy_cmd(
     clip: str = typer.Option(..., "--clip", help="Clip id"),
     platform: str = typer.Option("youtube", "--platform"),
     out: Path = typer.Option(..., "--out", help="Where to write the JSON result"),
+    lane: str = typer.Option("", "--lane", help="The channel's niche, so the copy speaks to that audience"),
 ):
-    """Write post copy (title, caption, hashtags, tags) for one clip with the connected AI."""
+    """Write post copy (title, caption, hashtags, tags, 3 title options, thumbnail text) for one clip."""
     import json
     try:
         from .copywriter import write_copy
         if platform not in {"youtube", "tiktok", "instagram", "facebook"}:
             raise ValueError("Unknown platform.")
-        result = write_copy(project_dir, clip, platform, Config.from_env())
+        result = write_copy(project_dir, clip, platform, Config.from_env(), lane=lane)
         out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:  # noqa: BLE001
         _fail(exc)

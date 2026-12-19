@@ -27,7 +27,7 @@ async function getJson(url, token) {
   return body;
 }
 
-async function freshToken(account) {
+export async function freshToken(account) {
   let tok = accounts.tokens(account);
   const provider = providerFor(account.platform);
   if (provider?.refresh && tok?.expires_at && tok.expires_at < Date.now() + 120_000) {

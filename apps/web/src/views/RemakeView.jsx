@@ -12,19 +12,19 @@ import { ArrowRight, FilmIcon, Spinner, TrashIcon } from "../components/Icons.js
 const STEPS = ["Getting the video", "Finding the shots", "Listening to what is said", "Looking at every shot", "Writing your shot list"];
 const day = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
-export function useLookInNewProject(r) {
+export function useLookInNewProject(r, reference = null) {
   return () => {
     sessionStorage.setItem("rf_style_preset", JSON.stringify({
       captionStyle: r.captionStyle, burnCaptions: r.burnCaptions, captionY: r.captionY ?? null, captionAnimation: r.captionAnimation ?? null,
       hookTitle: r.hookTitle, progressBar: r.progressBar, aspect: r.aspect, reframe: r.reframe, intensity: r.intensity, broll: r.broll,
-      summary: r.summary || "",
+      summary: r.summary || "", reference,
     }));
     navigate("/new?tool=look");
   };
 }
 
-function Look({ r }) {
-  const use = useLookInNewProject(r);
+function Look({ r, reference }) {
+  const use = useLookInNewProject(r, reference);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-clay-100/50 px-4 py-3 text-sm text-ink-600">
       <span className="min-w-0 flex-1">
@@ -134,7 +134,7 @@ export default function RemakeView() {
                 <p className="font-display text-lg font-bold text-ink">{shown.topic ? `Your video: ${shown.topic}` : "Breakdown"}</p>
                 <a href={shown.url} target="_blank" rel="noreferrer" className="text-xs text-ink-400 hover:text-clay-600 hover:underline">Reference: {shown.url}</a>
               </div>
-              <Look r={shown.result} />
+              <Look r={shown.result} reference={shown.url} />
               <StyleBreakdown breakdown={shown.result.breakdown} shotList={shown.result.shotList} />
             </div>
           ) : (

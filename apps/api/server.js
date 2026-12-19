@@ -31,7 +31,8 @@ import { publisher, providersView, startOAuth, finishOAuth, providerFor, compose
 import { PublishError } from "./src/publish/http.js";
 import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
-import { refreshStats, postView } from "./src/results.js";
+import { refreshStats, postView, freshToken } from "./src/results.js";
+import { getTrends } from "./src/trends.js";
 import { analyse as analyseResults, settingsFrom } from "./src/insights.js";
 import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
@@ -326,7 +327,7 @@ function recapOptions(b, boolOf) {
     recapMinutes: Math.round(Math.min(20, Math.max(1, Number(b.recapMinutes) || 10))),
     recapVoice: RECAP_VOICES.includes(b.recapVoice) || /^el:[A-Za-z0-9]{8,40}$/.test(String(b.recapVoice || "")) ? b.recapVoice : "am_michael",
     recapSpoilers: boolOf(b.recapSpoilers, true),
-    recapStrength: b.recapStrength === "strong" ? "strong" : "standard",
+    recapStrength: ["strong", "commentary"].includes(b.recapStrength) ? b.recapStrength : "standard",
     recapNotes: String(b.recapNotes || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 500) || null,
     // also cut the finished recap into vertical Shorts of this many seconds (a new project)
     autoShortsLen: [60, 90, 180].includes(Number(b.autoShortsLen)) ? Number(b.autoShortsLen) : null,
@@ -679,6 +680,7 @@ mountAuthRoutes(app, {
     accounts.forgetOwner(user.id);
     publisher.forgetOwner(user.id);
     fs.rmSync(remakesFile(user.id), { force: true }); // saved breakdowns
+    fs.rmSync(laneFile(user.id), { force: true }); // niche for Trends and titles
   },
 });
 
@@ -854,6 +856,49 @@ app.delete("/api/remakes/:id", requireUser, wrap(async (req, res) => {
   if (next.length === list.length) throw new HttpError(404, "Not found");
   fs.writeFileSync(remakesFile(req.user.id), JSON.stringify(next));
   res.json({ ok: true });
+}));
+
+// The user's lane (niche): steers Trends and the titles "Write with AI" suggests.
+const laneFile = (userId) => path.join(DATA_DIR, "lanes", `${String(userId).replace(/[^\w-]/g, "")}.json`);
+const cleanText = (v, max) => String(v || "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+function loadLane(userId) {
+  if (!userId) return { lane: "", keywords: "", region: "" };
+  try {
+    const j = JSON.parse(fs.readFileSync(laneFile(userId), "utf8"));
+    return { lane: cleanText(j.lane, 60), keywords: cleanText(j.keywords, 120), region: /^[A-Z]{2}$/.test(j.region) ? j.region : "" };
+  } catch { return { lane: "", keywords: "", region: "" }; }
+}
+app.get("/api/lane", requireUser, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store").json(loadLane(req.user.id));
+}));
+app.put("/api/lane", requireUser, wrap(async (req, res) => {
+  const region = String(req.body?.region || "").toUpperCase();
+  const next = { lane: cleanText(req.body?.lane, 60), keywords: cleanText(req.body?.keywords, 120), region: /^[A-Z]{2}$/.test(region) ? region : "" };
+  fs.mkdirSync(path.dirname(laneFile(req.user.id)), { recursive: true });
+  writeJsonAtomic(laneFile(req.user.id), next);
+  res.json(next);
+}));
+
+// Trend radar: what's getting views this week in the user's lane (or overall with ?all=1).
+const trendsLimit = new Limiter(60, 60 * 60_000);
+app.get("/api/trends", requireUser, wrap(async (req, res) => {
+  trendsLimit.hit(`trends:${req.user.id}`);
+  const lane = loadLane(req.user.id);
+  const want = req.query.all === "1" ? { region: lane.region } : lane;
+  const key = getSetting("YOUTUBE_API_KEY");
+  let auth = key ? { key } : {};
+  if (!key) {
+    const yt = accounts.list(req.user.id).find((a) => a.platform === "youtube" && a.status === "ok");
+    if (yt) {
+      try { const tok = await freshToken(accounts.get(yt.id)); if (tok?.access_token) auth = { token: tok.access_token }; } catch { /* reconnect needed */ }
+    }
+  }
+  try {
+    const r = await getTrends(want, auth);
+    res.set("Cache-Control", "no-store").json({ ...r, lane, all: req.query.all === "1" });
+  } catch (e) {
+    throw new HttpError(e.status === 503 ? 503 : 502, e.message);
+  }
 }));
 
 // "Play sample" for the free narrators: spoken once by the local voice model (no AI cost),
@@ -1299,11 +1344,14 @@ app.post("/api/projects/:id/clips/:clipId/ai-copy", requireUser, wrap(async (req
   if (!aiAvailable(ai)) throw new HttpError(400, "Connect an AI key in Account settings (AI providers) to write with AI.");
   const cfg = wanted ? { ...ai, preferred: wanted } : ai;
   const out = path.join(os.tmpdir(), `rf-copy-${crypto.randomBytes(6).toString("hex")}.json`);
+  const lane = loadLane(req.user.id).lane;
   try {
-    await runEngine(["copy", path.join(PROJECTS_DIR, p.id), "--clip", clipId, "--platform", platform, "--out", out], 120_000, cfg,
+    await runEngine(["copy", path.join(PROJECTS_DIR, p.id), "--clip", clipId, "--platform", platform, "--out", out, ...(lane ? ["--lane", lane] : [])], 120_000, cfg,
       "The AI couldn't write this post. Try again.");
     const data = JSON.parse(fs.readFileSync(out, "utf-8"));
-    res.json({ title: data.title, caption: data.caption, hashtags: data.hashtags || [], tags: data.tags || [], provider: wanted || cfg.preferred });
+    res.json({ title: data.title, caption: data.caption, hashtags: data.hashtags || [], tags: data.tags || [],
+      titles: Array.isArray(data.titles) ? data.titles.slice(0, 3) : [], thumbnail: Array.isArray(data.thumbnail) ? data.thumbnail.slice(0, 3) : [],
+      lane, provider: wanted || cfg.preferred });
   } finally {
     fs.rmSync(out, { force: true });
   }

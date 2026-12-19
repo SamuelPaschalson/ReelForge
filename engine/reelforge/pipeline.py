@@ -376,9 +376,25 @@ def run_pipeline(
             selected = selected + extra
     if len(selected) < cfg.target_clips:
         log(f"[select] this video has {len(selected)} standalone moments (asked for {cfg.target_clips})")
+    if not analysis.words:
+        log("[select] no speech in this video: no captions or cutaways to add")
+        fallback = clean_post_title(analysis.source.title or "")
+        for c in selected:   # nothing was said to name it after: use the post's own title
+            if not c.suggested_title and fallback:
+                c.suggested_title = fallback
     log(f"[select] {len(candidates)} candidates -> {len(selected)} selected")
     return _finish(input_str, project, project_dir, analysis, analysis_path, srt_path, candidates,
                    selected, llm_used, cfg, log, render, resume)
+
+
+def clean_post_title(title: str) -> str:
+    """'194M views · 3.2M reactions | DANCING BONINAY #cutebaby #babydance' -> 'DANCING BONINAY'."""
+    import re
+    parts = [x.strip() for x in re.split(r"\s+[|·•]\s+", title or "") if x.strip()]
+    parts = [x for x in parts if not re.fullmatch(r"[\d.,]+[KMB]?\s+(views|reactions|likes|comments|shares|plays)", x, re.I)]
+    text = re.sub(r"#\w+", "", " ".join(parts)).strip(" -|·")
+    text = re.sub(r"\s{2,}", " ", text)
+    return text[:80]
 
 
 def _add_visual_moments(analysis, project_dir, candidates, selected, cfg, log):
@@ -957,9 +973,9 @@ def _render_clips(
                     [w for w in src_words if w.end > plan.in_ and w.start < plan.out], plan.in_, plan.out)
             from .stages.overlay import clip_texts
             texts_in = edits.get("texts")
-            if texts_in is None and cfg.mode == "story":  # the story's scene headings
+            if texts_in is None and cfg.mode in ("story", "recap"):  # story headings, commentary key points
                 try:
-                    texts_in = json.loads((project_dir / "story" / "texts.json").read_text(encoding="utf-8"))
+                    texts_in = json.loads((project_dir / cfg.mode / "texts.json").read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     texts_in = None
             plan.effects.texts = clip_texts(texts_in, plan.in_, plan.duration)

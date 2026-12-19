@@ -81,7 +81,7 @@ function engineArgs(project) {
   if (o.mode === "recap") {
     args.push("--mode", "recap", "--recap-style", o.recapStyle || "dramatic", "--recap-minutes", String(o.recapMinutes || 10));
     args.push("--recap-voice", o.recapVoice || "am_michael", o.recapSpoilers === false ? "--recap-no-spoilers" : "--recap-spoilers",
-      "--recap-strength", o.recapStrength === "strong" ? "strong" : "standard");
+      "--recap-strength", ["strong", "commentary"].includes(o.recapStrength) ? o.recapStrength : "standard");
     if (o.recapNotes) args.push("--recap-notes", o.recapNotes);
     if (o.recapLanguage) args.push("--recap-language", o.recapLanguage);
     if (o.recapDub) args.push("--recap-dub");
@@ -390,9 +390,13 @@ class JobRunner {
       } else if (code === 0) {
         for (const s of Object.keys(p.stages)) store.markStage(id, s, "done");
         const asked = p.options?.n || 0;
-        const short = p.job !== "rerender" && p.options?.mode !== "parts" && !nFailed && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
+        const short = p.job !== "rerender" && !["parts", "recap", "story"].includes(p.options?.mode) && !state.noSpeech && !nFailed && clips.length && asked > clips.length ? ` (this video had ${clips.length} standalone moments of the ${asked} you asked for)` : "";
         const unit = p.options?.mode === "parts" ? "part" : "clip";
-        const msg = clips.length ? `Done: ${clips.length} ${unit}${clips.length === 1 ? "" : "s"} ready${short}` : `Done: no ${unit}s found`;
+        const unitName = p.options?.mode === "recap" ? "recap" : p.options?.mode === "story" ? "story video" : unit;
+        const quiet = state.noSpeech ? ". This video has no speech, so there were no captions or cutaways to add" : "";
+        const msg = clips.length
+          ? (["recap", "story"].includes(p.options?.mode) ? `Done: your ${unitName} is ready` : `Done: ${clips.length} ${unit}${clips.length === 1 ? "" : "s"} ready${short}${quiet}`)
+          : `Done: no ${unit}s found`;
         store.addLog(id, msg);
         store.update(id, {
           status: "done", clips, nFailed, llmUsed, progress: 100, message: msg, finishedAt: Date.now(),
@@ -429,6 +433,7 @@ class JobRunner {
     const p = store.get(id);
     if (!p) return;
     if (ev.totalClips) state.totalClips = ev.totalClips;
+    if (ev.token === "select" && /^no speech in this video/.test(ev.text)) state.noSpeech = true;
     // Remember the real video title (yt-dlp prints it while downloading).
     if (ev.token === "ingest" && /^downloading:/.test(ev.text) && !p.source.title) {
       p.source.title = ev.text.replace(/^downloading:\s*/, "").slice(0, 200);

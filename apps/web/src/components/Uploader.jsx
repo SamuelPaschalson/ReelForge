@@ -185,6 +185,12 @@ function MusicField({ value, onChange, tracks, mode }) {
   );
 }
 
+// the same post, whatever the link's form: no protocol, www, query or trailing slash
+const sameLink = (a, b) => {
+  const k = (u) => String(u || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^(www|m|web)\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+  return !!a && !!b && k(a) === k(b);
+};
+
 function Chip({ active, onClick, children, title, disabled = false }) {
   return (
     <button type="button" title={title} onClick={onClick} disabled={disabled} className={`chip ${active ? "chip-on" : "chip-off"} disabled:cursor-not-allowed disabled:opacity-50`}>
@@ -365,6 +371,14 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     if (preset.hookTitle != null) setHookTitle(!!preset.hookTitle);
     if (INTENSITIES[preset.intensity]) setIntensity(preset.intensity);
     if (["off", "light", "more"].includes(preset.broll)) setBroll(preset.broll);
+    // "Make my take" from Trends: a story video with the topic written for it
+    if (preset.storyTopic) {
+      setStory((s) => ({
+        ...s, own: false, topic: String(preset.storyTopic).slice(0, 500),
+        ...(STORY_STYLES.some(([k]) => k === preset.storyStyle) ? { style: preset.storyStyle } : {}),
+        ...(STORY_LENGTHS.some(([m]) => m === preset.storyMinutes) ? { minutes: preset.storyMinutes } : {}),
+      }));
+    }
     setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
 
@@ -730,6 +744,12 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-400 focus:outline-none"
             />
           </div>
+          {preset?.reference && sameLink(url, preset.reference) && (
+            <p className="mt-3 flex items-start gap-1.5 rounded-xl bg-honey/10 px-3 py-2 text-xs text-ink-600">
+              <InfoIcon width="13" height="13" className="mt-0.5 shrink-0 text-[#b86e00]" />
+              This is the video you broke down. It already has this look, so you'd get the same video back. Film your own video from the shot list and add that here.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="mr-1 text-xs font-semibold text-ink-500">Download quality</span>
             {QUALITIES.map(([q, label, hint]) => (
@@ -891,11 +911,14 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
             <Field label="Commentary">
               <Chip active={recapStrength === "standard"} onClick={() => setRecapStrength("standard")}>Standard</Chip>
               <Chip active={recapStrength === "strong"} onClick={() => setRecapStrength("strong")}>Strong commentary</Chip>
+              <Chip active={recapStrength === "commentary"} onClick={() => setRecapStrength("commentary")}>Commentary (for channels that earn)</Chip>
             </Field>
             <p className="-mt-2 text-xs text-ink-400">
-              {recapStrength === "strong"
+              {recapStrength === "commentary"
+                ? "Analysis first: the narrator explains why scenes matter, themes and what most people miss. Film stays under a fifth of the video in pieces of 2 seconds or less; the rest is stock footage or cards with each key point. No film moments play out loud. The best choice for a channel that should earn from ads, though owners can still claim the film parts."
+                : recapStrength === "strong"
                 ? "More of your voice, less of the film: the narrator explains and gives opinions, film clips stay under 2.5 s and at most two lines of dialogue are quoted. Best when you plan to post on YouTube."
-                : "A balanced recap with up to six short moments from the film. Every recap gets a fair-use report with a score."}
+                : "A balanced recap with up to six short moments from the film. Film and TV owners usually claim recaps like this."}
             </p>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-600">
               <input type="checkbox" checked={!recapSpoilers} onChange={(e) => setRecapSpoilers(!e.target.checked)} className="h-4 w-4 accent-[#6c47ff]" />

@@ -13,6 +13,7 @@ import PublishingView from "./views/PublishingView.jsx";
 import AutopilotView from "./views/AutopilotView.jsx";
 import ResultsView from "./views/ResultsView.jsx";
 import RemakeView from "./views/RemakeView.jsx";
+import TrendsView from "./views/TrendsView.jsx";
 import AuthView from "./views/AuthView.jsx";
 import SettingsView from "./views/SettingsView.jsx";
 import AdminView from "./views/AdminView.jsx";
@@ -81,6 +82,7 @@ const APP_NAV = [
   ["Publishing", "/publishing"],
   ["Autopilot", "/autopilot"],
   ["Results", "/results"],
+  ["Trends", "/trends"],
   ["Remake a style", "/remake"],
   ["Channels", "/accounts"],
   ["Brand kit", "/brand"],
@@ -93,12 +95,12 @@ const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms", "/deskto
 const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
 // Pages that need an account. Anything not listed anywhere is checked against
 // the server's secret ADMIN_PATH (admin entrance) and otherwise is a 404.
-const PROTECTED = new Set(["/invite", "/explainers", "/publishing", "/autopilot", "/results", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
+const PROTECTED = new Set(["/invite", "/explainers", "/publishing", "/autopilot", "/results", "/trends", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
 const KNOWN = (p) => GUEST_OK(p) || PROTECTED.has(p);
 // Signed-in app routes render inside the dashboard shell (sidebar + header).
 const APP_ROUTE = (p) =>
   p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p) ||
-  ["/invite", "/explainers", "/publishing", "/autopilot", "/results", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"].includes(p);
+  ["/invite", "/explainers", "/publishing", "/autopilot", "/results", "/trends", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"].includes(p);
 
 // Ask the server whether an unknown path is the admin entrance (cached).
 const gateCache = new Map();
@@ -219,6 +221,7 @@ export default function App() {
   else if (path === "/autopilot") view = <AutopilotView />;
   else if (path === "/results") view = <ResultsView />;
   else if (path === "/remake") view = <RemakeView />;
+  else if (path === "/trends") view = <TrendsView />;
   else if (path === "/accounts") view = <AccountsView params={params} />;
   else if (path === "/explainers") view = <ExplainersView />;
   else if (path === "/invite") view = <InviteView />;
