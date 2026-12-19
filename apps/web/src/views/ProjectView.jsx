@@ -1128,7 +1128,7 @@ export default function ProjectView({ projectId }) {
             </h2>
             <span className="text-sm text-ink-400">{partsMode ? "In order · click a part to preview, download or publish" : "Sorted by how well each clip stands alone (not a view forecast) · click to preview, download or publish"}</span>
           </div>
-          {!partsMode && project.options?.n > clips.length && (
+          {!partsMode && !["recap", "story"].includes(project.options?.mode) && project.options?.n > clips.length && (
             <div className="mb-4 flex flex-col gap-3 rounded-xl border border-honey/30 bg-honey/10 px-4 py-3.5 text-sm text-ink-600 sm:flex-row sm:items-center">
               <InfoIcon width="18" height="18" className="hidden shrink-0 text-honey sm:block" />
               <span className="flex-1">
