@@ -608,7 +608,8 @@ def run_story(project_dir: Path, cfg: Config, request: dict, progress: ProgressF
             log("[render] no ElevenLabs key saved: using the free RinDrow narrator")
         voice = DEFAULT_VOICE
     w, h = aspect_dims(cfg.aspect if cfg.aspect != "original" else "9:16")
-    story.assemble(project_dir, cfg, voice, w, h, log=log)
+    story.assemble(project_dir, cfg, voice, w, h, log=log, media=request.get("media") or [],
+                   script_text=request.get("script") or "")
     story.build_analysis(project_dir, cfg, log=log)
     ana = Analysis.model_validate_json((project_dir / "story" / "analysis.json").read_text(encoding="utf-8"))
     write_atomic(project_dir / "candidates.json", "[]")

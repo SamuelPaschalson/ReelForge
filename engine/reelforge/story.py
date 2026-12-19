@@ -3,7 +3,8 @@
     script   the connected AI writes scenes (narration, what to show, a short heading),
              or your own script is split into scenes (no AI needed for that);
     voice    the free local narrator (or an ElevenLabs voice) reads each scene;
-    footage  stock video for every scene from Pexels / Pixabay (stages/broll.py), a new
+    footage  your own images and clips where you gave them (images zoom and pan slowly),
+             stock video from Pexels / Pixabay for the rest (stages/broll.py), a new
              shot about every 3 seconds; a plain card when nothing is found;
     render   story/story.mp4 is then treated like any source video, so the normal clip
              renderer adds word-by-word captions, the format, watermark, title card and
@@ -160,7 +161,124 @@ def _card(out: Path, w: int, h: int, dur: float, k: int = 0) -> None:
     raise RuntimeError("Couldn't draw a plain scene.")
 
 
-def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=print) -> Path:
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".m4v"}
+
+
+def _norm(t: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", str(t or "").lower()).split())
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?\u3002\uff01\uff1f])\s+|\n+", text or "") if s.strip()]
+
+
+def place_media(scenes: list[dict], media: list[dict], script_text: str = "") -> list[list[dict]]:
+    """Your own images and clips, per scene. A media item pinned to a line of your script
+    ("line": sentence number from 0) goes on the scene that reads that sentence; the rest
+    are spread over the free scenes in the order you added them. When there is enough of
+    your media (one item for every 3 scenes or better), scenes left over show the nearest
+    item of yours instead of stock footage."""
+    n = len(scenes)
+    out: list[list[dict]] = [[] for _ in range(n)]
+    items = [m for m in media or [] if isinstance(m, dict) and m.get("path") and Path(m["path"]).exists()]
+    if not n or not items:
+        return out
+    sents = _sentences(script_text)
+    texts = [_norm(sc.get("text")) for sc in scenes]
+    auto = []
+    for m in items:
+        line = m.get("line")
+        if isinstance(line, int) and 0 <= line < max(1, len(sents)) and sents:
+            target = _norm(sents[line])[:60]
+            at = next((i for i, t in enumerate(texts) if target and target in t), None)
+            if at is None:
+                at = min(n - 1, round(line / max(1, len(sents) - 1) * (n - 1)))
+            out[at].append(m)
+        else:
+            auto.append(m)
+    free = [i for i in range(n) if not out[i]] or list(range(n))
+    for k, m in enumerate(auto):
+        out[free[min(len(free) - 1, k * len(free) // len(auto))]].append(m)
+    if len(items) * 3 >= n:   # enough of yours: fill the gaps from the nearest scene that has some
+        have = [i for i in range(n) if out[i]]
+        for i in range(n):
+            if not out[i]:
+                j = min(have, key=lambda x: (abs(x - i), -x))   # ties go to the earlier scene
+                out[i] = [out[j][-1] if j < i else out[j][0]]
+    return out
+
+
+def strip_metadata(src: Path, out: Path) -> None:
+    """A copy of an image or clip with no metadata: EXIF/XMP/text chunks, GPS, camera and
+    device, software tags and embedded notes are all dropped. Images are re-encoded at high
+    quality in the same format; clips are remuxed without re-encoding."""
+    src, out = Path(src), Path(out)
+    ext = src.suffix.lower()
+    base = [ffmpeg_bin(), "-y", "-v", "error", "-i", str(src), "-map_metadata", "-1", "-map_chapters", "-1",
+            "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact"]
+    if ext in VIDEO_EXT:
+        cmd = base + ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-dn", "-sn"]
+        if ext in (".mp4", ".mov", ".m4v"):
+            cmd += ["-movflags", "+faststart"]
+    elif ext in (".jpg", ".jpeg"):
+        cmd = base + ["-frames:v", "1", "-q:v", "1"]
+    elif ext == ".webp":
+        cmd = base + ["-frames:v", "1", "-c:v", "libwebp", "-lossless", "0", "-quality", "95"]
+    elif ext == ".png":
+        cmd = base + ["-frames:v", "1"]
+    else:
+        raise RuntimeError("Use a PNG, JPG or WebP image, or an MP4, MOV or WebM clip.")
+    r = subprocess.run(cmd + [str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+        raise RuntimeError(f"Couldn't read {src.name}. Try saving it again as PNG, JPG or MP4.")
+
+
+def _image_size(src: Path) -> tuple[int, int]:
+    from .media import ffprobe_bin
+    r = subprocess.run([ffprobe_bin(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "csv=p=0:s=x", str(src)], capture_output=True, text=True)
+    try:
+        a, b = r.stdout.strip().split("x")[:2]
+        return int(a), int(b)
+    except ValueError:
+        raise RuntimeError(f"Couldn't read {src.name} as an image.") from None
+
+
+def _motion(src: Path, out: Path, w: int, h: int, dur: float, k: int, start: float = 0.0) -> None:
+    """One of your images or clips as a shot of dur seconds. Images move slowly (zoom in,
+    zoom out, drift); a picture much wider than the frame pans across it instead of losing
+    its sides. Clips play muted from start, looping if they are shorter than the shot."""
+    ext = src.suffix.lower()
+    enc = ["-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)]
+    if ext in VIDEO_EXT:
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps=30"
+        cmd = [ffmpeg_bin(), "-y", "-v", "error", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-i", str(src),
+               "-t", f"{dur:.3f}", "-vf", vf] + enc
+    else:
+        frames = max(2, round(dur * 30))
+        iw, ih = _image_size(src)
+        wide = iw / max(1, ih) > (w / h) * 1.3
+        if wide:   # pan across the middle of a wide picture
+            a, b = (0.2, 0.8) if k % 2 == 0 else (0.8, 0.2)
+            vf = (f"scale=-2:{round(h * 1.06)},crop={w}:{h}:x='(iw-ow)*({a}+({b}-{a})*min(t/{dur:.3f}\\,1))':y='(ih-oh)/2',"
+                  f"setsar=1,fps=30")
+        else:
+            F = frames - 1
+            z = ["1+0.12*on/{F}", "1.12-0.12*on/{F}", "1.1", "1.1"][k % 4].format(F=F)
+            x = ["iw/2-(iw/zoom/2)", "iw/2-(iw/zoom/2)", "(iw-iw/zoom)*on/{F}", "iw/2-(iw/zoom/2)"][k % 4].format(F=F)
+            y = ["ih/2-(ih/zoom/2)", "ih/2-(ih/zoom/2)", "ih/2-(ih/zoom/2)", "(ih-ih/zoom)*(1-on/{F})"][k % 4].format(F=F)
+            vf = (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+                  f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps=30,setsar=1")
+        cmd = [ffmpeg_bin(), "-y", "-v", "error", "-loop", "1", "-framerate", "30", "-i", str(src),
+               "-t", f"{dur:.3f}", "-vf", vf, "-frames:v", str(frames)] + enc
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not out.exists():
+        raise RuntimeError(f"Couldn't use {src.name}: {(r.stderr or '').strip()[-200:]}")
+
+
+def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=print,
+             media: list | None = None, script_text: str = "") -> Path:
     from . import voiceover as vo
     from .recap import line_pauses
     from .stages import broll
@@ -188,9 +306,25 @@ def assemble(project_dir: Path, cfg: Config, voice: str, w: int, h: int, log=pri
     have_stock = broll.available()
     if not have_stock:
         log("[render] no stock footage key set up (Admin > B-roll stock footage): plain cards instead")
+    placed = place_media(scenes, media or [], script_text)
+    mine = sum(1 for p in placed if p)
+    if mine:
+        log(f"[render] your images and clips on {mine} of {len(scenes)} scenes")
     cuts, n, found = [], 0, 0
+    offsets: dict[str, float] = {}
     for i, (sc, (a, b)) in enumerate(zip(scenes, spans)):
         length = (b - a) + (0.4 if i == len(scenes) - 1 else 0.0)
+        if placed[i]:
+            d = round(length / len(placed[i]), 3)
+            for j, m in enumerate(placed[i]):
+                dj = d if j < len(placed[i]) - 1 else round(length - d * j, 3)
+                p = parts / f"{n:04d}.mp4"
+                start = offsets.get(m["path"], 0.0)
+                _motion(Path(m["path"]), p, w, h, dj, n, start)
+                offsets[m["path"]] = start + dj
+                cuts.append({"dur": dj, "scene": i})
+                n += 1
+            continue
         used: set[str] = set()
         last = None
         for d in shot_lengths(length):

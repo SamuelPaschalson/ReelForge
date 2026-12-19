@@ -454,6 +454,21 @@ def style_clone(
     _echo("DONE style")
 
 
+@app.command("clean-media")
+def clean_media(src: Path = typer.Argument(..., help="An uploaded image or clip"),
+                out: Path = typer.Argument(..., help="Where to write the copy without metadata")):
+    """Re-save an upload without its metadata (location, camera, device, software and
+    embedded notes), so stored files keep none of it. Clips keep their video and sound as is."""
+    from .story import strip_metadata
+
+    try:
+        strip_metadata(src, out)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo("DONE clean-media")
+
+
 @app.command("cover")
 def cover(
     out: Path = typer.Option(..., "--out", help="Where to write the cover (JPG)"),

@@ -11,6 +11,7 @@ import VoicePreview from "./VoicePreview.jsx";
 import StyleBreakdown from "./StyleBreakdown.jsx";
 import { normalizeLink } from "../linkUrl.js";
 import NicheNote from "./NicheNote.jsx";
+import StoryMedia, { scriptLines } from "./StoryMedia.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -327,6 +328,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   const [recapStrength, setRecapStrength] = useState("standard");
   const [autoShorts, setAutoShorts] = useState(0);
   const [story, setStory] = useState({ own: false, topic: "", script: "", style: "explainer", minutes: 1, language: "English", voice: "am_michael" });
+  const [storyMedia, setStoryMedia] = useState([]); // your own images and clips for story scenes
   const setSt = (patch) => setStory((x) => ({ ...x, ...patch })); // recap: also cut it into vertical Shorts of N seconds
   const [partPreset, setPartPreset] = useState("5");
   const [customMin, setCustomMin] = useState(5);
@@ -456,7 +458,8 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   // view), every setting on the right. The landing page and small screens stay one column.
   const twoCol = wide && hasInput;
   useEffect(() => { onLayout?.(twoCol); }, [twoCol, onLayout]);
-  const canSubmit = hasInput && !busy && !notEnough && (projectMode !== "recap" || recapRights);
+  const mediaUploading = projectMode === "story" && storyMedia.some((m) => m.status === "uploading");
+  const canSubmit = hasInput && !busy && !notEnough && !mediaUploading && (projectMode !== "recap" || recapRights);
 
   useEffect(() => {
     let alive = true;
@@ -530,7 +533,8 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
           ...(mode === "link" ? { quality } : {}),
           ...(projectMode === "story"
             ? { mode: "story", storyTopic: story.own ? "" : story.topic.trim(), storyScript: story.own ? story.script.trim() : "",
-                storyStyle: story.style, storyMinutes: story.minutes, storyLanguage: story.language, storyVoice: story.voice }
+                storyStyle: story.style, storyMinutes: story.minutes, storyLanguage: story.language, storyVoice: story.voice,
+                storyMedia: storyMedia.filter((m) => m.status === "ready").map((m) => ({ id: m.id, line: story.own ? m.line : null })) }
             : projectMode === "parts"
             ? { mode: "parts", partLen: partTarget.len, partMax: partTarget.max || undefined, partLabel }
             : projectMode === "recap"
@@ -681,6 +685,8 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
               <p className="text-xs text-ink-400">Your connected AI (Claude or Gemini) writes the script in one request. You can see it in the project afterwards.</p>
             </>
           )}
+          <StoryMedia items={storyMedia} onChange={setStoryMedia} lines={story.own ? scriptLines(story.script) : []} />
+          {mediaUploading && <p className="text-xs text-ink-400">Uploading your images and clips…</p>}
         </div>
       )}
       {projectMode !== "story" && (<>

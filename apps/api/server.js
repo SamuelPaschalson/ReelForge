@@ -354,10 +354,24 @@ function storyOptions(b) {
       topic, script,
       minutes: Math.round(Math.min(10, Math.max(0.25, Number(pick("minutes", "storyMinutes")) || 1)) * 4) / 4,
       style: STORY_STYLES.includes(pick("style", "storyStyle")) ? pick("style", "storyStyle") : "explainer",
+      media: storyMediaList(pick("media", "storyMedia")),
       voice: Object.values(DUB_LANGUAGES).flat().includes(voice) || /^el:[A-Za-z0-9]{8,40}$/.test(voice) ? voice : (DUB_LANGUAGES[language] || DUB_LANGUAGES.English)[0],
       language,
     },
   };
+}
+
+// Your own images and clips for a story: [{ id, line }] from POST /api/story-media.
+// line = the sentence of your script it shows on (from 0), or null to place it automatically.
+export const STORY_MEDIA_RE = /^[A-Za-z0-9_-]{16}\.(png|jpg|webp|mp4|mov|webm)$/;
+function storyMediaList(raw) {
+  let list = raw;
+  if (typeof list === "string") { try { list = JSON.parse(list); } catch { list = []; } }
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 20).filter((m) => m && STORY_MEDIA_RE.test(String(m.id))).map((m) => {
+    const n = m.line === null || m.line === undefined || m.line === "" ? NaN : Number(m.line);
+    return { id: String(m.id), line: Number.isInteger(n) && n >= 0 && n < 2000 ? n : null };
+  });
 }
 
 function partsOptions(b, boolOf) {
@@ -1077,6 +1091,9 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   const key = IdempotencyStore.readKey(req);
   const body = req.body || {};
   const options = parseOptions(body, req.user ? req.user.plan : "free");
+  if (options.story?.media?.length) { // only media this account uploaded
+    options.story.media = options.story.media.filter((m) => fs.existsSync(path.join(STORY_MEDIA_DIR, String(owner), m.id)));
+  }
   await requireLlmForCaptions(options, req);
   if (req.user && body.brandKitId && body.brandKitId !== "none") await applyBrandKit(options, req.user.id, body.brandKitId);
   enforcePlanWatermark(options, req.user);
@@ -1509,6 +1526,63 @@ app.get("/api/watermark/logo/:id", wrap(async (req, res) => {
 // ---------------------------------------------------------------- brand overlay assets
 // Stickers and outro cards: PNG, JPEG, WebP or animated GIF, up to 6 MB,
 // type checked from the bytes, stored per owner.
+// Your own images and clips for Story scenes. Checked by their first bytes, not their name.
+const STORY_MEDIA_DIR = path.join(DATA_DIR, "story-media");
+const storyMediaUpload = multer({
+  storage: multer.diskStorage({ destination: UPLOADS_DIR, filename: (_r, _f, cb) => cb(null, `sm_${nanoid(12)}.part`) }),
+  limits: { fileSize: 200 * 1024 * 1024, files: 1 },
+});
+const storyMediaLimit = new Limiter(60, 60 * 60_000);
+function runCleanMedia(src, out) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_BIN, ["-m", "reelforge", "clean-media", src, out], { cwd: ENGINE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-2000); });
+    const timer = setTimeout(() => child.kill(), 120_000);
+    child.on("error", () => { clearTimeout(timer); reject(new HttpError(500, "Couldn't save that file.")); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0 && fs.existsSync(out)) return resolve();
+      fs.rmSync(out, { force: true });
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(400, line && !/Traceback/.test(line) ? line.slice(6).trim().slice(0, 200) : "Couldn't read that file. Try saving it again as PNG, JPG or MP4."));
+    });
+  });
+}
+function sniffClip(buf) {
+  if (buf.length > 12 && buf.toString("ascii", 4, 8) === "ftyp") return buf.toString("ascii", 8, 10) === "qt" ? "mov" : "mp4";
+  if (buf.length > 4 && buf.readUInt32BE(0) === 0x1a45dfa3) return "webm";
+  return null;
+}
+app.post("/api/story-media", (req, res, next) => storyMediaUpload.single("file")(req, res, (err) => {
+  if (err) return next(new HttpError(400, err.code === "LIMIT_FILE_SIZE" ? "Images and clips can be up to 200 MB." : "Upload failed."));
+  next();
+}), wrap(async (req, res) => {
+  const drop = () => req.file && fs.rmSync(req.file.path, { force: true });
+  if (!isUserId(req.user)) { drop(); throw new AuthError(401, "Create a free account to add your own images.", "auth_required"); }
+  try { storyMediaLimit.hit(`sm:${req.user.id}`); } catch (e) { drop(); throw e; }
+  if (!req.file) throw new HttpError(400, "Choose an image or a video clip.");
+  const head = Buffer.alloc(16);
+  const fd = fs.openSync(req.file.path, "r");
+  fs.readSync(fd, head, 0, 16, 0);
+  fs.closeSync(fd);
+  const image = sniffImage(head);
+  const ext = image || sniffClip(head);
+  if (!ext) { drop(); throw new HttpError(400, "Use a PNG, JPG or WebP image, or an MP4, MOV or WebM clip."); }
+  if (image && req.file.size > 25 * 1024 * 1024) { drop(); throw new HttpError(400, "Images can be up to 25 MB."); }
+  const dir = path.join(STORY_MEDIA_DIR, req.user.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const id = `${nanoid(16)}.${ext}`;
+  const typed = `${req.file.path}.${ext}`; // the engine reads the format from the name
+  fs.renameSync(req.file.path, typed);
+  try {
+    await runCleanMedia(typed, path.join(dir, id)); // stored without metadata (location, device, software, notes)
+  } finally {
+    fs.rmSync(typed, { force: true });
+  }
+  res.status(201).json({ id, kind: image ? "image" : "clip" });
+}));
+
 const assetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024, files: 1 } });
 const ASSET_DIR = path.join(DATA_DIR, "brand-assets");
 const ASSET_RE = /^[A-Za-z0-9_-]{10,40}\.(png|jpg|webp|gif)$/;
