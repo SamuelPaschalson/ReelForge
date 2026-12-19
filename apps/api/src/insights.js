@@ -7,6 +7,8 @@ const CAPTION_NAMES = {
   bold_yellow: "Bold yellow", neon: "Neon", minimal: "Minimal", impact: "Impact",
 };
 export const MIN_POSTS = 3;
+export const TITLE_ANGLES = ["Curiosity", "Bold claim", "What you get"]; // the Title pack's three kinds
+import { fitsLane } from "./laneMatch.js";
 
 export function lengthBucket(s) {
   const d = Number(s) || 0;
@@ -38,8 +40,11 @@ export function hourBucket(h) {
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** What we know about how a post was made. f = features saved when it was posted. */
-export function describe(post, tzOffsetMin = 0) {
+export function describe(post, tzOffsetMin = 0, lane = null) {
   const f = post.features || {};
+  const dur = Number(f.duration ?? post.duration) || 0;
+  const vertical = f.aspect ? /^(9:16|4:5|3:4)$/.test(f.aspect) : true;
+  const fits = lane?.lane ? fitsLane(`${post.title || ""}${f.mode === "recap" ? " movie film series recap review" : ""}`, lane) : null;
   const at = new Date((post.scheduleAt || post.postedAt || post.createdAt || 0) - tzOffsetMin * 60_000);
   return {
     format: f.mode === "parts" ? "Parts of a video" : f.mode === "recap" ? "Movie recap" : f.mode === "story" ? "Story video" : "Best clips",
@@ -47,6 +52,9 @@ export function describe(post, tzOffsetMin = 0) {
     opening: f.coldOpen ? "Hook opener" : "Starts as filmed",
     broll: f.broll == null ? null : f.broll === "off" ? "No B-roll" : "With B-roll", // unknown for older posts
     length: lengthBucket(f.duration ?? post.duration),
+    shape: dur ? (vertical && dur <= 180 ? "Short" : "Long video") : null,
+    angle: TITLE_ANGLES.includes(f.titleAngle) ? f.titleAngle : null, // only titles picked from the Title pack
+    niche: fits == null ? null : fits ? "In your niche" : "Off your niche",
     title: titleKind(post.title),
     time: hourBucket(at.getUTCHours()),
     day: DAYS[at.getUTCDay()],
@@ -54,7 +62,10 @@ export function describe(post, tzOffsetMin = 0) {
 }
 
 export const DIMENSIONS = [
+  ["niche", "Your niche"],
   ["format", "What you posted"],
+  ["shape", "Short or long"],
+  ["angle", "Title angle (from Write with AI)"],
   ["opening", "How it opens"],
   ["title", "Title style"],
   ["length", "Length"],
@@ -75,11 +86,11 @@ export function median(xs) {
  * posts: [{ id, title, views, avgViewPct?, features, scheduleAt|createdAt, duration }]
  * Returns { n, medianViews, medianWatch, groups: [{ key, label, rows: [{ value, n, views, watch, lift }] }], findings, recommend }
  */
-export function analyse(posts, { tzOffsetMin = 0 } = {}) {
+export function analyse(posts, { tzOffsetMin = 0, lane = null } = {}) {
   const usable = posts.filter((p) => Number.isFinite(p.views));
   const base = median(usable.map((p) => p.views)) || 0;
   const watchBase = median(usable.map((p) => p.avgViewPct));
-  const described = usable.map((p) => ({ p, d: describe(p, tzOffsetMin) }));
+  const described = usable.map((p) => ({ p, d: describe(p, tzOffsetMin, lane) }));
   const groups = DIMENSIONS.map(([key, label]) => {
     const by = new Map();
     for (const { p, d } of described) {

@@ -1,3 +1,5 @@
+import { useLane } from "../lane.js";
+import { navigate } from "../router.js";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import PlatformIcon from "../components/PlatformIcon.jsx";
@@ -55,6 +57,7 @@ function Compare({ group, winner }) {
 }
 
 export default function ResultsView() {
+  const lane = useLane();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -149,6 +152,11 @@ export default function ResultsView() {
             ) : (
               <p className="mt-4 rounded-xl bg-cream-50 px-3.5 py-3 text-sm text-ink-500">
                 {withViews.length < 6 ? "Not enough posts with numbers yet. Keep posting; after a dozen or so, patterns start to show." : "No clear winner yet: your posts do about the same whichever way they're made. Try varying one thing at a time."}
+              </p>
+            )}
+            {lane && !lane.lane && (
+              <p className="mt-3 text-xs text-ink-500">
+                <button type="button" onClick={() => navigate("/trends")} className="font-bold text-clay-600 hover:underline">Save your niche</button> to see how posts in it do against the rest.
               </p>
             )}
             {settingsCount > 0 && <p className="mt-3 text-xs text-ink-400">"Use what works" sets these as the starting settings in New project and on your autopilots. You can still change anything.</p>}

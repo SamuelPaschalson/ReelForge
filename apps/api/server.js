@@ -33,7 +33,7 @@ import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
 import { refreshStats, postView, freshToken } from "./src/results.js";
 import { getTrends } from "./src/trends.js";
-import { analyse as analyseResults, settingsFrom } from "./src/insights.js";
+import { analyse as analyseResults, settingsFrom, TITLE_ANGLES } from "./src/insights.js";
 import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
@@ -1353,6 +1353,9 @@ app.post("/api/projects/:id/clips/:clipId/ai-copy", requireUser, wrap(async (req
     await runEngine(["copy", path.join(PROJECTS_DIR, p.id), "--clip", clipId, "--platform", platform, "--out", out, ...(lane ? ["--lane", lane] : [])], 120_000, cfg,
       "The AI couldn't write this post. Try again.");
     const data = JSON.parse(fs.readFileSync(out, "utf-8"));
+    // The angle that has done best on this channel goes first (Results, 3+ posts each).
+    const bestAngle = analyseResults(postsOf(req.user.id)).recommend.angle;
+    if (bestAngle && Array.isArray(data.titles)) data.titles.sort((a, b) => (b.angle === bestAngle) - (a.angle === bestAngle));
     res.json({ title: data.title, caption: data.caption, hashtags: data.hashtags || [], tags: data.tags || [],
       titles: Array.isArray(data.titles) ? data.titles.slice(0, 3) : [], thumbnail: Array.isArray(data.thumbnail) ? data.thumbnail.slice(0, 3) : [],
       lane, provider: wanted || cfg.preferred });
@@ -1898,7 +1901,7 @@ app.get("/api/publish", (req, res) => {
 app.post("/api/publish", wrap(async (req, res) => {
   const scope = `publish:${req.user.id}`;
   const key = IdempotencyStore.readKey(req);
-  const { projectId, clipId, targets, allowDuplicate } = req.body || {};
+  const { projectId, clipId, targets, allowDuplicate, titleAngle } = req.body || {};
   const fp = IdempotencyStore.fingerprint(scope, req.body);
   const replay = idem.lookup(scope, key, fp);
   if (replay) {
@@ -1910,7 +1913,8 @@ app.post("/api/publish", wrap(async (req, res) => {
   if (!clip) throw new HttpError(404, "Clip not found.");
   if (!publisher.clipFile(p.id, clip.id)) throw new HttpError(410, "This clip's video was deleted (RinDrow keeps videos for 6 days). Make it again to post it.");
   if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
-  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p), features: jobFeatures(p, clip) });
+  const features = { ...jobFeatures(p, clip), titleAngle: TITLE_ANGLES.includes(titleAngle) ? titleAngle : null };
+  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p), features });
   idem.remember(scope, key, fp, created);
   res.status(201).json(created);
 }));
@@ -2081,17 +2085,20 @@ function jobFeatures(p, clip) {
 }
 
 const resultsRefreshAt = new Map();
-app.get("/api/results", requireUser, wrap(async (req, res) => {
-  const tz = Math.max(-840, Math.min(840, parseInt(req.query.tz, 10) || 0));
-  const mine = publisher.jobs.filter((j) => j.ownerId === req.user.id && ["published", "scheduled_remote", "inbox"].includes(j.status));
-  const posts = mine.map((j) => {
+function postsOf(userId) {
+  return publisher.jobs.filter((j) => j.ownerId === userId && ["published", "scheduled_remote", "inbox"].includes(j.status)).map((j) => {
     const v = postView(j);
     if (!v.features) v.features = jobFeatures(store.get(j.projectId), { duration: j.duration, aspect: j.aspect });
     return v;
   }).sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
+}
+app.get("/api/results", requireUser, wrap(async (req, res) => {
+  const tz = Math.max(-840, Math.min(840, parseInt(req.query.tz, 10) || 0));
+  const posts = postsOf(req.user.id);
   const youtube = accounts.list(req.user.id).filter((a) => a.platform === "youtube");
   const watchTime = youtube.some((a) => String(accounts.tokens(accounts.get(a.id))?.scope || "").includes("yt-analytics"));
-  const report = analyseResults(posts, { tzOffsetMin: tz });
+  const lane = loadLane(req.user.id);
+  const report = analyseResults(posts, { tzOffsetMin: tz, lane: lane.lane ? lane : null });
   res.json({
     posts: posts.slice(0, 200), ...report, settings: settingsFrom(report.recommend),
     youtubeConnected: youtube.length > 0, watchTime, lastRefresh: Math.max(0, ...posts.map((p) => p.statsAt || 0)) || null,
