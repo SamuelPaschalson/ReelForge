@@ -161,7 +161,7 @@ const MUSIC_MOODS = [["off", "Off"], ["auto", "Auto"], ["calm", "Calm"], ["upbea
 
 // Background music under the voice: RinDrow's own tracks by mood (made by code, nobody can
 // claim them) or tracks from the admin's library. It drops while someone speaks.
-function MusicField({ value, onChange, tracks, mode }) {
+export function MusicField({ value, onChange, tracks, mode }) {
   const track = tracks.find((t) => t.id === value);
   const previewId = value === "auto" ? "calm" : value;
   return (
@@ -247,7 +247,7 @@ const RECAP_STYLES = [
   ["explained", "Explained", "Tells the story in order and explains the twists and the ending."],
   ["fast", "Fast", "The whole story at speed, no filler."],
 ];
-const RECAP_VOICES = [
+export const RECAP_VOICES = [
   ["am_michael", "Michael: calm, US male"],
   ["am_fenrir", "Fenrir: deep, US male"],
   ["am_puck", "Puck: lively, US male"],

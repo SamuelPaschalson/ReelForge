@@ -63,6 +63,22 @@ export function creditBreakdown({ durationSec = 0, options = {} } = {}) {
   return { items, total, minutes: mins };
 }
 
+// A flat charge (Recap Studio re-render). Same ledger; balance floors at 0.
+export async function chargeFlat({ userId, projectId, amount, reason }) {
+  if (!userId || !(amount > 0)) return null;
+  const user = await qOne(`SELECT credits FROM users WHERE id = ?`, [userId]);
+  if (!user) return null;
+  const balanceAfter = Math.max(0, Number(user.credits) - amount);
+  const now = Date.now();
+  await q(`UPDATE users SET credits = ?, updated_at = ? WHERE id = ?`, [balanceAfter, now, userId]);
+  await q(
+    `INSERT INTO credit_transactions (user_id, project_id, amount, reason, balance_after, created_at)
+     VALUES (?,?,?,?,?,?)`,
+    [userId, projectId, -amount, reason, balanceAfter, now],
+  );
+  return { charged: amount, balance: balanceAfter };
+}
+
 // Charge a user for a finished project. Idempotent per project: the caller sets
 // a `creditsCharged` flag so retries/make-more never double-charge. Guests and
 // deleted users (no row) are never charged. Balance floors at 0.

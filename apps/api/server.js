@@ -33,6 +33,7 @@ import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
 import { refreshStats, postView, freshToken } from "./src/results.js";
 import { getTrends } from "./src/trends.js";
+import { applyStudioEdits, studioView } from "./src/studio.js";
 import { analyse as analyseResults, settingsFrom, TITLE_ANGLES } from "./src/insights.js";
 import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
@@ -1414,6 +1415,54 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
   store.resetForRun(p.id, "rerender");
   await enqueueDesktopRun(p.id, ticket);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// Recap Studio: edit a finished recap's lines, shots, voice and music, then it runs again
+// (transcript, script and voiced sentences reused; only changed lines are re-voiced).
+function recapScriptPath(p) {
+  return path.join(PROJECTS_DIR, p.id, "recap", "script.json");
+}
+async function studioProject(req) {
+  const p = await findProject(req, req.params.id);
+  if (p.options?.mode !== "recap") throw new HttpError(409, "Only recaps open in Recap Studio.");
+  if (!fs.existsSync(recapScriptPath(p))) throw new HttpError(409, "This recap's script isn't there any more. Make a new recap.");
+  return p;
+}
+app.get("/api/projects/:id/recap/studio", requireUser, wrap(async (req, res) => {
+  const p = await studioProject(req);
+  const script = JSON.parse(fs.readFileSync(recapScriptPath(p), "utf8"));
+  res.set("Cache-Control", "no-store").json({
+    lines: studioView(script), strength: script.strength || "standard", edited: !!script.edited,
+    voice: p.options.recapVoice || "am_michael", music: p.options.music || "off",
+    brollReady: !!(getSetting("PEXELS_API_KEY") || getSetting("PIXABAY_API_KEY")), cost: PRICING.studioRender,
+  });
+}));
+app.post("/api/projects/:id/recap/studio", requireUser, wrap(async (req, res) => {
+  const p = await studioProject(req);
+  if (jobs.isActive(p.id)) throw new HttpError(409, "This recap is already processing.");
+  if (p.status !== "done") throw new HttpError(409, "Wait for the recap to finish first.");
+  requireSource(p);
+  if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The film file is gone (RinDrow keeps videos for 6 days). Make a new recap.");
+  const file = recapScriptPath(p);
+  const script = JSON.parse(fs.readFileSync(file, "utf8"));
+  let next;
+  try { next = applyStudioEdits(script, req.body?.lines); } catch (e) { throw new HttpError(400, e.message); }
+  const merged = parseOptions({ ...p.options, mode: "recap", recapRights: true,
+    ...(req.body?.voice ? { recapVoice: req.body.voice } : {}), ...(req.body?.music ? { music: req.body.music } : {}) });
+  const voiceChanged = merged.recapVoice !== p.options.recapVoice;
+  const musicChanged = (merged.music || "off") !== (p.options.music || "off");
+  if (!next.changed && !voiceChanged && !musicChanged) throw new HttpError(400, "Nothing changed yet. Edit a line, a shot, the voice or the music first.");
+  if (process.env.DESKTOP_MODE !== "1" && Number(req.user.credits) < PRICING.studioRender) {
+    throw new HttpError(402, `Re-rendering your edits needs ${PRICING.studioRender} credits, but you have ${req.user.credits}. Add credits or upgrade your plan.`);
+  }
+  const original = path.join(PROJECTS_DIR, p.id, "recap", "script.ai.json");
+  if (!fs.existsSync(original)) fs.copyFileSync(file, original); // the AI's first script, kept once
+  writeJsonAtomic(file, next.script);
+  store.update(p.id, { options: { ...p.options, recapVoice: merged.recapVoice, music: merged.music }, studioCharge: true });
+  store.addLog(p.id, "Recap Studio: making the recap again with your edits");
+  store.resetForRun(p.id, "run");
+  await enqueueDesktopRun(p.id, null);
   res.json(projectView(store.get(p.id)));
 }));
 

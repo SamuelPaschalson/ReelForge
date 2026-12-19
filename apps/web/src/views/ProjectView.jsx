@@ -14,6 +14,7 @@ import CaptionPlacement from "../components/CaptionPlacement.jsx";
 import { STYLE_LOOKS } from "../components/CaptionPreview.jsx";
 import { playPreview } from "../components/WatermarkPicker.jsx";
 import NicheNote from "../components/NicheNote.jsx";
+import RecapStudio from "../components/RecapStudio.jsx";
 
 const EFFECT_HINTS = {
   hook: "Animated title over the first seconds (written by AI).",
@@ -791,6 +792,7 @@ export default function ProjectView({ projectId }) {
   const [restyle, setRestyle] = useState(false);
   const [langs, setLangs] = useState(false);
   const [shorts, setShorts] = useState(false);
+  const [studio, setStudio] = useState(false);
   const [series, setSeries] = useState(false);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(null);
@@ -935,6 +937,11 @@ export default function ProjectView({ projectId }) {
               {!srcGone && (
                 <button onClick={() => { setRestyle((v) => !v); setMore(false); }} className={`btn-ghost ${restyle ? "border-clay text-clay-600" : ""}`}>
                   <LayersIcon width="16" height="16" /> Restyle
+                </button>
+              )}
+              {recapMode && !srcGone && (
+                <button onClick={() => { setStudio((v) => !v); setShorts(false); }} className={`btn-ghost ${studio ? "border-clay text-clay-600" : ""}`}>
+                  <CaptionsIcon width="16" height="16" /> Edit recap
                 </button>
               )}
               {recapMode && !mediaGone && (
@@ -1087,6 +1094,7 @@ export default function ProjectView({ projectId }) {
         </div>
       )}
       {!working && shorts && recapMode && project.status === "done" && <ShortsPanel project={project} onDone={() => setShorts(false)} />}
+      {!working && studio && recapMode && project.status === "done" && <RecapStudio project={project} onClose={() => setStudio(false)} />}
       {!working && project.status === "done" && clips.length > 0 && <StorageNote storage={project.storage} />}
       {!working && series && partsMode && project.status === "done" && <SeriesPanel project={project} onDone={() => setSeries(false)} />}
       {!working && langs && recapMode && project.status === "done" && <LanguagesPanel project={project} onDone={() => setLangs(false)} />}

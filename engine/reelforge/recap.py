@@ -317,8 +317,6 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
     ana = Analysis.model_validate_json((project_dir / "analysis.json").read_text(encoding="utf-8"))
     if len(ana.sentences) < 10:
         raise ValueError("This video has too little speech to recap. Recaps need a film or episode with dialogue.")
-    if not cfg.llm_enabled:
-        raise RuntimeError("Connect an AI key in Account settings to write a recap.")
     minutes = min(20.0, max(1.0, float(minutes)))
     # The same request again (Try again, a resume after a restart) reuses the script already
     # written: no second AI request, no extra wait.
@@ -334,6 +332,8 @@ def write_script(project_dir: Path, cfg: Config, style: str = "dramatic", minute
                 return old_script
         except (OSError, ValueError):
             pass
+    if not cfg.llm_enabled:   # only needed to write a new script (Recap Studio reuses the saved one)
+        raise RuntimeError("Connect an AI key in Account settings to write a recap.")
     sents = [s.model_dump() for s in ana.sentences]
     beats = build_beats(ana.source.duration, ana.scene_cuts, sents)
     tag_beats(beats, list(ana.scene_cuts or []), sents, project_dir / "audio.wav")
@@ -385,7 +385,10 @@ def plan_cuts(lines: list[dict], durations: list[float], beats: list[dict], cut_
         # fallbacks: the beats right after the line's own (or after the last one used),
         # so extra footage stays in the same part of the story
         anchor = max(order) if order else last_beat
+        own = set(order)
         order += list(range(anchor + 1, len(beats))) + list(range(anchor, -1, -1))
+        if ln.get("shot") == "next":   # Recap Studio: "Next scene", other footage for this line
+            order = [b for b in order if b not in own]
         seen, left = set(), need
         per = max(CUT_MIN_S, min(cut_max, need / max(1, min(3, len(ln.get("beats") or [1])))))
         for bi in order:
@@ -441,6 +444,23 @@ def commentary_cuts(lines: list[dict], durations: list[float], film_cuts: list[d
                 out.append({"line": li, "own": True, "dur": d, "query": ln.get("visual") or "", "k": li})
         elif out:   # a sliver: the piece before holds a little longer
             out[-1]["dur"] = round(out[-1]["dur"] + left, 3)
+    return out
+
+
+def stock_lines(lines: list[dict], durations: list[float], cuts: list[dict]) -> list[dict]:
+    """Recap Studio "Stock footage": the lines marked shot=stock get stock video (or a card)
+    instead of film. Each line's pieces stay in place."""
+    from .story import shot_lengths
+    marked = {i for i, ln in enumerate(lines) if ln.get("shot") == "stock"}
+    if not marked:
+        return cuts
+    out = []
+    for li in range(len(lines)):
+        if li in marked:
+            words = lines[li].get("visual") or " ".join(re.findall(r"[A-Za-z]{4,}", lines[li].get("text") or "")[:4])
+            out += [{"line": li, "own": True, "dur": d, "query": words, "k": li} for d in shot_lengths(durations[li])]
+        else:
+            out += [c for c in cuts if c["line"] == li]
     return out
 
 
@@ -530,7 +550,8 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
     voice_wav = out_dir / "narration.wav"
     texts = [ln["text"] for ln in script["lines"]]
     try:
-        spans = vo.synthesize_lines(texts, voice_wav, voice=voice, speed=speed, log=log, pauses=line_pauses(texts))
+        spans = vo.synthesize_lines(texts, voice_wav, voice=voice, speed=speed, log=log, pauses=line_pauses(texts),
+                                    keep_cache=True)
     except RuntimeError as exc:
         if not vo.is_elevenlabs(voice):
             raise
@@ -543,6 +564,7 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
     if commentary:
         cuts = commentary_cuts(script["lines"], durations, cuts)
         log(f"[recap] commentary: film is {round(100 * footage_share(cuts))}% of the video, the rest is your own visuals")
+    cuts = stock_lines(script["lines"], durations, cuts)
     moments = script.get("moments") or []
     cuts, line_spans, film_spans, silences = with_moments(cuts, spans, moments)
     if silences:
@@ -566,7 +588,7 @@ def assemble(project_dir: Path, voice: str = "am_michael", speed: float = 1.0,
     scale = f"{pre}scale={w // 2 * 2}:{h // 2 * 2}:force_original_aspect_ratio=decrease,pad={w // 2 * 2}:{h // 2 * 2}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30"
     # commentary: stock footage for each own piece (fetched first, a few at a time)
     stock: dict[int, str] = {}
-    if commentary:
+    if any(c.get("own") for c in cuts):
         from .stages import broll
         if broll.available():
             cache = project_dir.parent / "_broll"

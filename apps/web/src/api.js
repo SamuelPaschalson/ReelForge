@@ -95,6 +95,8 @@ export const api = {
     return data;
   },
   deleteMusic: (id) => call(`/api/admin/music/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  studio: (id) => call(`/api/projects/${id}/recap/studio`),
+  saveStudio: (id, body) => call(`/api/projects/${id}/recap/studio`, { method: "POST", body }),
   lane: () => call("/api/lane"),
   saveLane: (body) => call("/api/lane", { method: "PUT", body }),
   trends: (all = false) => call(`/api/trends${all ? "?all=1" : ""}`),
