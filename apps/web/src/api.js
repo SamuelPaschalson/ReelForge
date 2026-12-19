@@ -141,6 +141,15 @@ export const api = {
     if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
     return data;
   },
+  uploadStoryMedia: async (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    let res;
+    try { res = await fetch("/api/story-media", { method: "POST", body: fd }); } catch { throw new ApiError("Can't reach the RinDrow server.", 0); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
+    return data;
+  },
   results: (tz) => call(`/api/results?tz=${encodeURIComponent(tz)}`),
   refreshResults: () => call("/api/results/refresh", { method: "POST" }),
   autopilots: () => call("/api/autopilots"),
