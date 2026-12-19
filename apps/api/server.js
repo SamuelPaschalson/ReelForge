@@ -1896,6 +1896,74 @@ app.delete("/api/projects/:id/clips/:clipId/cover", requireUser, wrap(async (req
 }));
 app.get("/api/projects/:id/clips/:clipId/cover", sendClip(".cover.jpg"));
 
+// Thumbnail maker: three ready thumbnails (clean frames, the post's words in big letters,
+// a dark fade for them to sit on). No AI. Picking one makes it the post's cover.
+const thumbsLimit = new Limiter(30, 60 * 60_000);
+const THUMB_N = /^[1-3]$/;
+function runThumbs(projectDir, clipId, texts) {
+  return new Promise((resolve, reject) => {
+    const args = ["-m", "reelforge", "thumbs", projectDir, "--clip", clipId, ...texts.flatMap((t) => ["--text", t])];
+    const child = spawn(PYTHON_BIN, args, { cwd: ENGINE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    let err = "";
+    child.stderr.on("data", (d) => { err = (err + d.toString("utf8")).slice(-2000); });
+    child.stdout.on("data", (d) => { err = (err + d.toString("utf8")).slice(-2000); });
+    const timer = setTimeout(() => child.kill(), 120_000);
+    child.on("error", () => { clearTimeout(timer); reject(new HttpError(500, "Couldn't make the thumbnails.")); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve();
+      const line = err.split(/\r?\n/).reverse().find((l) => l.startsWith("ERROR:"));
+      reject(new HttpError(400, line && !/Traceback/.test(line) ? line.slice(6).trim().slice(0, 200) : "Couldn't make the thumbnails."));
+    });
+  });
+}
+const thumbList = (p, clipId) => {
+  const list = readJson(path.join(PROJECTS_DIR, p.id, "clips", `${clipId}.thumbs.json`)) || [];
+  return list.filter((x) => THUMB_N.test(String(x.n))).map((x) => ({ n: x.n, t: x.t, text: x.text,
+    url: `/api/projects/${p.id}/clips/${clipId}/thumbs/${x.n}?v=${encodeURIComponent(x.at || "")}` }));
+};
+app.get("/api/projects/:id/clips/:clipId/thumbs", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (!CLIP_ID_RE.test(req.params.clipId)) throw new HttpError(404, "Not found");
+  res.set("Cache-Control", "no-store").json(thumbList(p, req.params.clipId));
+}));
+app.post("/api/projects/:id/clips/:clipId/thumbs", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const clipId = req.params.clipId;
+  if (!CLIP_ID_RE.test(clipId)) throw new HttpError(404, "Not found");
+  const dir = path.join(PROJECTS_DIR, p.id, "clips");
+  if (!fs.existsSync(path.join(dir, `${clipId}.plan.json`))) throw new HttpError(404, "That clip isn't ready.");
+  thumbsLimit.hit(`thumbs:${req.user.id}`);
+  const texts = (Array.isArray(req.body?.texts) ? req.body.texts : [req.body?.text])
+    .map((t) => String(t || "").replace(/[\u0000-\u001f{}\\<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40)).filter(Boolean).slice(0, 3);
+  await runThumbs(path.join(PROJECTS_DIR, p.id), clipId, texts);
+  const at = Date.now();
+  const file = path.join(dir, `${clipId}.thumbs.json`);
+  const list = (readJson(file) || []).map((x) => ({ ...x, at }));
+  fs.writeFileSync(file, JSON.stringify(list));
+  res.json(thumbList(p, clipId));
+}));
+app.get("/api/projects/:id/clips/:clipId/thumbs/:n", wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  if (!CLIP_ID_RE.test(req.params.clipId) || !THUMB_N.test(req.params.n)) throw new HttpError(404, "Not found");
+  const file = path.join(PROJECTS_DIR, p.id, "clips", `${req.params.clipId}.thumb${req.params.n}.jpg`);
+  if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
+  res.set("Cache-Control", "private, max-age=86400").sendFile(file);
+}));
+app.post("/api/projects/:id/clips/:clipId/thumbs/:n/use", requireUser, wrap(async (req, res) => {
+  const p = await findProject(req, req.params.id);
+  const { clipId, n } = req.params;
+  if (!CLIP_ID_RE.test(clipId) || !THUMB_N.test(n)) throw new HttpError(404, "Not found");
+  const dir = path.join(PROJECTS_DIR, p.id, "clips");
+  const src = path.join(dir, `${clipId}.thumb${n}.jpg`);
+  if (!fs.existsSync(src)) throw new HttpError(404, "Make the thumbnails first.");
+  await runCover(["--out", path.join(dir, `${clipId}.cover.jpg`), "--image", src]);
+  const made = (readJson(path.join(dir, `${clipId}.thumbs.json`)) || []).find((x) => String(x.n) === n);
+  const info = { kind: "made", t: made?.t ?? null, text: made?.text || "", at: Date.now() };
+  fs.writeFileSync(path.join(dir, `${clipId}.cover.json`), JSON.stringify(info));
+  res.json({ ...info, coverUrl: `/api/projects/${p.id}/clips/${clipId}/cover?v=${info.at}` });
+}));
+
 app.get("/api/projects/:id/clips/:clipId/video", sendClip(".mp4"));
 app.get("/api/projects/:id/clips/:clipId/thumb", sendClip(".jpg"));
 app.get("/api/projects/:id/clips/:clipId/download", sendClip(".mp4", { download: true }));

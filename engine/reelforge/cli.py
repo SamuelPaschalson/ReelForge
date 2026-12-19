@@ -18,6 +18,7 @@ import sys
 import traceback
 from pathlib import Path
 
+import re
 import typer
 
 from . import __version__
@@ -469,6 +470,26 @@ def cover(
         _fail(exc)
         return
     _echo("DONE cover")
+
+
+@app.command()
+def thumbs(
+    project_dir: Path = typer.Argument(..., help="A finished project folder"),
+    clip: str = typer.Option(..., "--clip", help="Clip id, e.g. clip_01"),
+    text: list[str] = typer.Option(None, "--text", help="Thumbnail words (repeat for different ones per thumbnail)"),
+):
+    """Make three thumbnails for a clip: clean frames with big text (no AI). Writes clips/<clip>.thumb1..3.jpg."""
+    from .thumbs import make_thumbnails
+
+    if not re.fullmatch(r"clip_\d{1,3}", clip or ""):
+        _fail(ValueError("Unknown clip."))
+        return
+    try:
+        made = make_thumbnails(project_dir, clip, list(text or []), log=_echo)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        return
+    _echo(f"DONE thumbs {len(made)}")
 
 
 @app.command("fair-use")
