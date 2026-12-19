@@ -390,14 +390,15 @@ def copy_cmd(
     clip: str = typer.Option(..., "--clip", help="Clip id"),
     platform: str = typer.Option("youtube", "--platform"),
     out: Path = typer.Option(..., "--out", help="Where to write the JSON result"),
+    lane: str = typer.Option("", "--lane", help="The channel's niche, so the copy speaks to that audience"),
 ):
-    """Write post copy (title, caption, hashtags, tags) for one clip with the connected AI."""
+    """Write post copy (title, caption, hashtags, tags, 3 title options, thumbnail text) for one clip."""
     import json
     try:
         from .copywriter import write_copy
         if platform not in {"youtube", "tiktok", "instagram", "facebook"}:
             raise ValueError("Unknown platform.")
-        result = write_copy(project_dir, clip, platform, Config.from_env())
+        result = write_copy(project_dir, clip, platform, Config.from_env(), lane=lane)
         out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:  # noqa: BLE001
         _fail(exc)

@@ -371,6 +371,14 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     if (preset.hookTitle != null) setHookTitle(!!preset.hookTitle);
     if (INTENSITIES[preset.intensity]) setIntensity(preset.intensity);
     if (["off", "light", "more"].includes(preset.broll)) setBroll(preset.broll);
+    // "Make my take" from Trends: a story video with the topic written for it
+    if (preset.storyTopic) {
+      setStory((s) => ({
+        ...s, own: false, topic: String(preset.storyTopic).slice(0, 500),
+        ...(STORY_STYLES.some(([k]) => k === preset.storyStyle) ? { style: preset.storyStyle } : {}),
+        ...(STORY_LENGTHS.some(([m]) => m === preset.storyMinutes) ? { minutes: preset.storyMinutes } : {}),
+      }));
+    }
     setMore(preset.openEffects ?? !preset.projectMode);
   }, [preset]);
 

@@ -8,7 +8,7 @@ import AdminWaitlist from "./AdminWaitlist.jsx";
 import AdminPartners from "./AdminPartners.jsx";
 import AdminMusicCard from "../components/AdminMusicCard.jsx";
 import { timeAgo } from "../components/ProjectTile.jsx";
-import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon, FilmIcon } from "../components/Icons.jsx";
+import { CheckIcon, CopyIcon, ExternalIcon, LockIcon, CpuIcon, Spinner, PlusIcon, XIcon, FilmIcon, TrendIcon } from "../components/Icons.jsx";
 
 const PLAN_OPTIONS = [["free", "Free"], ["creator", "Creator"], ["pro", "Pro"]];
 const ROLE_OPTIONS = [["user", "Member"], ["staff", "Staff"], ["superadmin", "Super admin"]];
@@ -308,6 +308,10 @@ const GROUPS = [
     icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#05A081] text-white"><FilmIcon width="18" height="18" /></span>,
     console: "https://www.pexels.com/api/", consoleLabel: "Pexels API",
     steps: "Free. Sign in at pexels.com/api and request a key (instant), paste it here. A Pixabay key (pixabay.com/api/docs) is an optional backup. Both allow commercial use with no attribution required." },
+  { id: "trends", title: "Trend radar (YouTube Data API)", desc: "Shows users what is getting views this week in their niche, on the Trends page.",
+    icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#FF0000] text-white"><TrendIcon width="18" height="18" /></span>,
+    console: "https://console.cloud.google.com/apis/library/youtube.googleapis.com", consoleLabel: "YouTube Data API v3",
+    steps: "Free within YouTube's daily quota. In Google Cloud: enable YouTube Data API v3, then Credentials > Create credentials > API key, restrict it to that API, and paste it here. Results are cached 6 hours per niche. Without a key, Trends uses each user's connected YouTube channel." },
   { id: "ai", title: "AI: Claude (Anthropic)", desc: "Scores moments and writes titles, captions and hashtags.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#D97757] text-white"><CpuIcon width="18" height="18" /></span>,
     console: "https://console.anthropic.com/settings/keys", steps: "Create an API key in the Anthropic Console. With both AI keys saved, each one backs up the other: if one fails during a job, RinDrow switches automatically." },
   { id: "gemini", title: "AI: Gemini (Google)", desc: "Same AI features, powered by Google Gemini.", icon: <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#1A73E8] text-white"><CpuIcon width="18" height="18" /></span>,

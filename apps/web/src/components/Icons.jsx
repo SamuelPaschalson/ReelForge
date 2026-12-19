@@ -185,3 +185,9 @@ export const ArrowUpIcon = (p) => (
     <path d="M12 19V5M5 12l7-7 7 7" />
   </svg>
 );
+export const TrendIcon = (p) => (
+  <svg {...base} width="20" height="20" {...p}>
+    <path d="M3 17l6-6 4 4 8-8" />
+    <path d="M15 7h6v6" />
+  </svg>
+);

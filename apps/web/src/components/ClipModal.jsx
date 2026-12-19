@@ -49,8 +49,60 @@ function AiWriter({ projectId, clip, platform, onWritten }) {
         )}
         {providers.length === 1 && <span className="text-xs text-ink-500">with {AI_NAMES[providers[0]] || providers[0]}</span>}
       </div>
-      <p className="mt-2 text-xs text-ink-500">Title, caption, hashtags and tags from what's said in this clip. You can edit everything after.</p>
+      <p className="mt-2 text-xs text-ink-500">Three titles to pick from, thumbnail text, caption, hashtags and tags from what's said in this clip. You can edit everything after.</p>
       {err && <p className="mt-2 text-xs font-semibold text-magenta">{err}</p>}
+    </div>
+  );
+}
+// Title pack: three titles with different angles to pick from, plus short text for the thumbnail.
+function TitlePack({ pack, current, onPick }) {
+  const [copied, setCopied] = useState(null);
+  function copy(t) {
+    navigator.clipboard?.writeText(t).then(() => { setCopied(t); setTimeout(() => setCopied(null), 1500); }, () => {});
+  }
+  return (
+    <div className="rounded-2xl bg-cream-100 p-3">
+      {pack.titles.length > 0 && (
+        <>
+          <p className="text-xs font-bold text-ink">Pick a title{pack.lane ? ` for ${pack.lane}` : ""}</p>
+          <div className="mt-2 grid gap-1.5">
+            {pack.titles.map((t) => {
+              const on = current === t.title;
+              return (
+                <button key={t.title} type="button" onClick={() => onPick(t.title)} aria-pressed={on}
+                  className={`flex cursor-pointer items-start gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors ${on ? "bg-ink text-white" : "bg-white text-ink ring-1 ring-line hover:ring-clay/40"}`}>
+                  <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full ${on ? "bg-white text-ink" : "ring-1 ring-line"}`}>
+                    {on && <CheckIcon width="11" height="11" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{t.title}</span>
+                    {t.angle && <span className={`block text-xs ${on ? "text-white/70" : "text-ink-500"}`}>{t.angle}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {pack.thumbnail.length > 0 && (
+        <>
+          <p className="mt-3 text-xs font-bold text-ink">Thumbnail text</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {pack.thumbnail.map((t) => (
+              <button key={t} type="button" onClick={() => copy(t)} title="Copy"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-ink ring-1 ring-line hover:ring-clay/40">
+                {copied === t ? <CheckIcon width="12" height="12" className="text-pine" /> : <CopyIcon width="12" height="12" />} {t}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-ink-500">A few big words on the thumbnail. Click one to copy it.</p>
+        </>
+      )}
+      {!pack.lane && (
+        <p className="mt-3 text-xs text-ink-500">
+          Set your niche on <button type="button" onClick={() => navigate("/trends")} className="font-bold text-clay-600 hover:underline">Trends</button> and titles will fit your channel.
+        </p>
+      )}
     </div>
   );
 }
@@ -350,6 +402,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
   const [hashtags, setHashtags] = useState(draft.hashtags.join(" "));
   const [ytTags, setYtTags] = useState(draft.tags.join(", "));
   const [writtenBy, setWrittenBy] = useState(null);
+  const [pack, setPack] = useState(null); // { titles: [{title, angle}], thumbnail: [string], lane }
   const [undo, setUndo] = useState(null);
   const [privacy, setPrivacy] = useState({ youtube: "private", tiktok: "SELF_ONLY" });
   const [tiktokMode, setTiktokMode] = useState("draft");
@@ -525,8 +578,10 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
           setDescription(r.caption);
           if (r.hashtags?.length) setHashtags(r.hashtags.join(" "));
           if (r.tags?.length) setYtTags(r.tags.join(", "));
+          setPack(r.titles?.length || r.thumbnail?.length ? { titles: r.titles || [], thumbnail: r.thumbnail || [], lane: r.lane || "" } : null);
           setWrittenBy(name);
         }} />
+      {pack && <TitlePack pack={pack} current={title} onPick={setTitle} />}
       {writtenBy && (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
           <CheckIcon width="13" height="13" className="text-pine" /> Written by {writtenBy}. Edit anything before you post.

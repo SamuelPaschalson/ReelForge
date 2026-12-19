@@ -95,6 +95,9 @@ export const api = {
     return data;
   },
   deleteMusic: (id) => call(`/api/admin/music/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  lane: () => call("/api/lane"),
+  saveLane: (body) => call("/api/lane", { method: "PUT", body }),
+  trends: (all = false) => call(`/api/trends${all ? "?all=1" : ""}`),
   deleteRemake: (id) => call(`/api/remakes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   styleClone: (url, opts = {}) => call("/api/style-clone", { method: "POST", body: { url, ...opts } }),
   rerender: (id, options) => call(`/api/projects/${id}/rerender`, { method: "POST", body: options }),
