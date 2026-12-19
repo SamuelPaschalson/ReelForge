@@ -18,7 +18,7 @@ def test_three_titles_thumbnail_text_and_the_lane(tmp_path, monkeypatch):
         seen["prompt"] = prompt
         assert "titles" in schema["required"]
         return {"title": "The GTA 6 map is huge", "caption": "Twice the size.", "hashtags": ["#gta6"], "tags": ["gta 6"],
-                "titles": [{"title": "Is the GTA 6 map really twice as big?", "angle": "Question"},
+                "titles": [{"title": "Is the GTA 6 map really twice as big?", "angle": "Curiosity"},
                            {"title": "The GTA 6 map is twice Los Santos", "angle": "Bold claim"},
                            {"title": "Is the GTA 6 map really twice as big?", "angle": "dupe"}],
                 "thumbnail": ["2X BIGGER", "NEW MAP"]}
@@ -26,7 +26,7 @@ def test_three_titles_thumbnail_text_and_the_lane(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "generate_json", fake)
     out = copywriter.write_copy(tmp_path, "clip_01", "youtube", Config(anthropic_api_key="k", llm_provider="claude"), lane="GTA 6 news")
     assert "Channel lane: GTA 6 news" in seen["prompt"]
-    assert [t["angle"] for t in out["titles"]] == ["Question", "Bold claim"]   # duplicates dropped
+    assert [t["angle"] for t in out["titles"]] == ["Curiosity", "Bold claim"]   # duplicates dropped
     assert out["thumbnail"] == ["2X BIGGER", "NEW MAP"]
 
 

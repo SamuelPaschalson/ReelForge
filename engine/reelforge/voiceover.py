@@ -233,7 +233,7 @@ def _worker_speak(job: tuple[str, str, float, str]):
 
 
 def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT_VOICE, speed: float = 1.0,
-                     log=print, pauses: list[float] | None = None) -> list[tuple[float, float]]:
+                     log=print, pauses: list[float] | None = None, keep_cache: bool = False) -> list[tuple[float, float]]:
     """Speak each line in turn into one WAV. Returns contiguous (start, end) spans per line
     (each span includes the pause after it), so footage timed to the spans fills the
     whole narration with no drift."""
@@ -315,7 +315,13 @@ def synthesize_lines(lines: list[str], out_wav: str | Path, voice: str = DEFAULT
     out_wav = Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(out_wav), np.concatenate(chunks), SAMPLE_RATE)
-    shutil.rmtree(cache, ignore_errors=True)
+    if keep_cache:   # Recap Studio: an edited line re-voices only itself; drop sentences no longer used
+        wanted = {f.name for f in files}
+        for f in cache.glob("*.npy"):
+            if f.name not in wanted:
+                f.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(cache, ignore_errors=True)
     return spans
 
 

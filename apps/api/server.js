@@ -33,7 +33,8 @@ import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
 import { refreshStats, postView, freshToken } from "./src/results.js";
 import { getTrends } from "./src/trends.js";
-import { analyse as analyseResults, settingsFrom } from "./src/insights.js";
+import { applyStudioEdits, studioView } from "./src/studio.js";
+import { analyse as analyseResults, settingsFrom, TITLE_ANGLES } from "./src/insights.js";
 import { purge as purgeMedia, retentionConfig, deadlines as retentionDeadlines } from "./src/retention.js";
 import { ProductError, getKit, mountProductRoutes, mountUserProductRoutes } from "./src/product.js";
 import { ExplainerError, canUse as canUseExplainers, clientInfo as explainerInfo, cancelExplainer, createExplainer, deleteExplainer, getFor as getExplainer, listFor as listExplainers, recoverExplainers, topicFor as explainerTopic, videoPath as explainerVideo, view as explainerView } from "./src/explainers.js";
@@ -492,6 +493,8 @@ function projectView(p) {
     source: { kind: p.source.kind, name: p.source.name, title: p.source.title || null, dubOf: p.source.dubOf || null },
     options: p.options,
     autoShorts: p.options?.autoShortsLen ? { id: p.autoShortsId || null, error: p.autoShortsError || null } : null,
+    shortsReady: p.options?.mode === "recap" && p.status === "done" && !!(p.clips || [])[0]
+      && fs.existsSync(path.join(PROJECTS_DIR, p.id, "clips", `${p.clips[0].id}.clean.mp4`)),
     languageVersions: p.options?.mode === "recap" && !p.source.dubOf
       ? store.list().filter((d) => d.source?.dubOf === p.id && d.ownerId === p.ownerId)
         .map((d) => ({ id: d.id, language: d.options?.recapLanguage, status: d.status }))
@@ -1140,7 +1143,9 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     const [srcId, clipId] = String(body.fromClip).split("/");
     if (!/^clip_\d{1,3}$/.test(clipId || "")) throw new HttpError(400, "Choose one of your clips.");
     const from = await findProject(req, srcId);
-    const clipPath = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.mp4`);
+    const plain = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.mp4`);
+    const clean = path.join(PROJECTS_DIR, from.id, "clips", `${clipId}.clean.mp4`);
+    const clipPath = fs.existsSync(clean) ? clean : plain; // no captions burned in: the Shorts add their own
     if (!fs.existsSync(clipPath)) throw new HttpError(404, "That clip isn't ready.");
     const copy = path.join(UPLOADS_DIR, `${req.projectId}.mp4`);
     fs.copyFileSync(clipPath, copy);
@@ -1349,6 +1354,9 @@ app.post("/api/projects/:id/clips/:clipId/ai-copy", requireUser, wrap(async (req
     await runEngine(["copy", path.join(PROJECTS_DIR, p.id), "--clip", clipId, "--platform", platform, "--out", out, ...(lane ? ["--lane", lane] : [])], 120_000, cfg,
       "The AI couldn't write this post. Try again.");
     const data = JSON.parse(fs.readFileSync(out, "utf-8"));
+    // The angle that has done best on this channel goes first (Results, 3+ posts each).
+    const bestAngle = analyseResults(postsOf(req.user.id)).recommend.angle;
+    if (bestAngle && Array.isArray(data.titles)) data.titles.sort((a, b) => (b.angle === bestAngle) - (a.angle === bestAngle));
     res.json({ title: data.title, caption: data.caption, hashtags: data.hashtags || [], tags: data.tags || [],
       titles: Array.isArray(data.titles) ? data.titles.slice(0, 3) : [], thumbnail: Array.isArray(data.thumbnail) ? data.thumbnail.slice(0, 3) : [],
       lane, provider: wanted || cfg.preferred });
@@ -1407,6 +1415,54 @@ app.post("/api/projects/:id/rerender", wrap(async (req, res) => {
   store.update(p.id, { options: { ...merged, instruction: p.options.instruction } });
   store.resetForRun(p.id, "rerender");
   await enqueueDesktopRun(p.id, ticket);
+  res.json(projectView(store.get(p.id)));
+}));
+
+// Recap Studio: edit a finished recap's lines, shots, voice and music, then it runs again
+// (transcript, script and voiced sentences reused; only changed lines are re-voiced).
+function recapScriptPath(p) {
+  return path.join(PROJECTS_DIR, p.id, "recap", "script.json");
+}
+async function studioProject(req) {
+  const p = await findProject(req, req.params.id);
+  if (p.options?.mode !== "recap") throw new HttpError(409, "Only recaps open in Recap Studio.");
+  if (!fs.existsSync(recapScriptPath(p))) throw new HttpError(409, "This recap's script isn't there any more. Make a new recap.");
+  return p;
+}
+app.get("/api/projects/:id/recap/studio", requireUser, wrap(async (req, res) => {
+  const p = await studioProject(req);
+  const script = JSON.parse(fs.readFileSync(recapScriptPath(p), "utf8"));
+  res.set("Cache-Control", "no-store").json({
+    lines: studioView(script), strength: script.strength || "standard", edited: !!script.edited,
+    voice: p.options.recapVoice || "am_michael", music: p.options.music || "off",
+    brollReady: !!(getSetting("PEXELS_API_KEY") || getSetting("PIXABAY_API_KEY")), cost: PRICING.studioRender,
+  });
+}));
+app.post("/api/projects/:id/recap/studio", requireUser, wrap(async (req, res) => {
+  const p = await studioProject(req);
+  if (jobs.isActive(p.id)) throw new HttpError(409, "This recap is already processing.");
+  if (p.status !== "done") throw new HttpError(409, "Wait for the recap to finish first.");
+  requireSource(p);
+  if (p.source.kind === "upload" && !fs.existsSync(p.source.input)) throw new HttpError(410, "The film file is gone (RinDrow keeps videos for 6 days). Make a new recap.");
+  const file = recapScriptPath(p);
+  const script = JSON.parse(fs.readFileSync(file, "utf8"));
+  let next;
+  try { next = applyStudioEdits(script, req.body?.lines); } catch (e) { throw new HttpError(400, e.message); }
+  const merged = parseOptions({ ...p.options, mode: "recap", recapRights: true,
+    ...(req.body?.voice ? { recapVoice: req.body.voice } : {}), ...(req.body?.music ? { music: req.body.music } : {}) });
+  const voiceChanged = merged.recapVoice !== p.options.recapVoice;
+  const musicChanged = (merged.music || "off") !== (p.options.music || "off");
+  if (!next.changed && !voiceChanged && !musicChanged) throw new HttpError(400, "Nothing changed yet. Edit a line, a shot, the voice or the music first.");
+  if (process.env.DESKTOP_MODE !== "1" && Number(req.user.credits) < PRICING.studioRender) {
+    throw new HttpError(402, `Re-rendering your edits needs ${PRICING.studioRender} credits, but you have ${req.user.credits}. Add credits or upgrade your plan.`);
+  }
+  const original = path.join(PROJECTS_DIR, p.id, "recap", "script.ai.json");
+  if (!fs.existsSync(original)) fs.copyFileSync(file, original); // the AI's first script, kept once
+  writeJsonAtomic(file, next.script);
+  store.update(p.id, { options: { ...p.options, recapVoice: merged.recapVoice, music: merged.music }, studioCharge: true });
+  store.addLog(p.id, "Recap Studio: making the recap again with your edits");
+  store.resetForRun(p.id, "run");
+  await enqueueDesktopRun(p.id, null);
   res.json(projectView(store.get(p.id)));
 }));
 
@@ -1894,7 +1950,7 @@ app.get("/api/publish", (req, res) => {
 app.post("/api/publish", wrap(async (req, res) => {
   const scope = `publish:${req.user.id}`;
   const key = IdempotencyStore.readKey(req);
-  const { projectId, clipId, targets, allowDuplicate } = req.body || {};
+  const { projectId, clipId, targets, allowDuplicate, titleAngle } = req.body || {};
   const fp = IdempotencyStore.fingerprint(scope, req.body);
   const replay = idem.lookup(scope, key, fp);
   if (replay) {
@@ -1906,7 +1962,8 @@ app.post("/api/publish", wrap(async (req, res) => {
   if (!clip) throw new HttpError(404, "Clip not found.");
   if (!publisher.clipFile(p.id, clip.id)) throw new HttpError(410, "This clip's video was deleted (RinDrow keeps videos for 6 days). Make it again to post it.");
   if (!Array.isArray(targets) || !targets.length || targets.length > 10) throw new HttpError(400, "Pick 1-10 accounts.");
-  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p), features: jobFeatures(p, clip) });
+  const features = { ...jobFeatures(p, clip), titleAngle: TITLE_ANGLES.includes(titleAngle) ? titleAngle : null };
+  const created = publisher.create({ ownerId: req.user.id, projectId, clip, targets, allowDuplicate: !!allowDuplicate, sourceKey: sourceKeyOf(p), features });
   idem.remember(scope, key, fp, created);
   res.status(201).json(created);
 }));
@@ -1975,7 +2032,8 @@ async function scheduleAutopilotPosts(user, ap, p, posts) {
 const recapShortsBusy = new Set();
 async function startRecapShorts(p) {
   const clip = (p.clips || [])[0];
-  const clipPath = clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.mp4`) : null;
+  const cleanPath = clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.clean.mp4`) : null;
+  const clipPath = cleanPath && fs.existsSync(cleanPath) ? cleanPath : clip ? path.join(PROJECTS_DIR, p.id, "clips", `${clip.id}.mp4`) : null;
   const fail = (msg) => { store.update(p.id, { autoShortsError: msg }, { immediate: true }); persistProject(store.get(p.id)); };
   if (!clipPath || !fs.existsSync(clipPath)) return fail("The recap video wasn't there to cut into Shorts.");
   const user = dbEnabled() ? await autopilotUser(p.ownerId) : null;
@@ -2076,17 +2134,20 @@ function jobFeatures(p, clip) {
 }
 
 const resultsRefreshAt = new Map();
-app.get("/api/results", requireUser, wrap(async (req, res) => {
-  const tz = Math.max(-840, Math.min(840, parseInt(req.query.tz, 10) || 0));
-  const mine = publisher.jobs.filter((j) => j.ownerId === req.user.id && ["published", "scheduled_remote", "inbox"].includes(j.status));
-  const posts = mine.map((j) => {
+function postsOf(userId) {
+  return publisher.jobs.filter((j) => j.ownerId === userId && ["published", "scheduled_remote", "inbox"].includes(j.status)).map((j) => {
     const v = postView(j);
     if (!v.features) v.features = jobFeatures(store.get(j.projectId), { duration: j.duration, aspect: j.aspect });
     return v;
   }).sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
+}
+app.get("/api/results", requireUser, wrap(async (req, res) => {
+  const tz = Math.max(-840, Math.min(840, parseInt(req.query.tz, 10) || 0));
+  const posts = postsOf(req.user.id);
   const youtube = accounts.list(req.user.id).filter((a) => a.platform === "youtube");
   const watchTime = youtube.some((a) => String(accounts.tokens(accounts.get(a.id))?.scope || "").includes("yt-analytics"));
-  const report = analyseResults(posts, { tzOffsetMin: tz });
+  const lane = loadLane(req.user.id);
+  const report = analyseResults(posts, { tzOffsetMin: tz, lane: lane.lane ? lane : null });
   res.json({
     posts: posts.slice(0, 200), ...report, settings: settingsFrom(report.recommend),
     youtubeConnected: youtube.length > 0, watchTime, lastRefresh: Math.max(0, ...posts.map((p) => p.statsAt || 0)) || null,

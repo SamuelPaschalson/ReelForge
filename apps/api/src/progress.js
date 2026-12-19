@@ -123,6 +123,10 @@ export function friendly(ev, state = {}) {
     if (token === "reframe" && clip) return /^split screen/.test(text) ? `Split screen for clip ${n}${of}: two speakers` : `Tracking faces for clip ${n}${of}…`;
     if (token === "render" && clip) {
       if (/unchanged/.test(text)) return `Clip ${n}${of} already done`;
+      if (/^making a copy without captions/.test(text)) return "Making a copy without captions for Shorts…";
+      const cp = text.match(/^clean copy: rendering (\d+)%/);
+      if (cp) return `Making a copy without captions for Shorts… ${cp[1]}%`;
+      if (/^clean copy:/.test(text)) return null;
       const rp = text.match(/^rendering (\d+)%/);
       return rp ? `Rendering clip ${n}${of}… ${rp[1]}%` : `Rendering clip ${n}${of}…`;
     }

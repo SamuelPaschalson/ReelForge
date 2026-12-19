@@ -454,6 +454,7 @@ function PublishPanel({ clip, projectId, sourceTitle, recap, onClose }) {
           scheduleAt: when ? new Date(when).toISOString() : undefined,
         })),
         ...(anyway ? { allowDuplicate: true } : {}),
+        ...(pack?.titles?.find((t) => t.title === title)?.angle ? { titleAngle: pack.titles.find((t) => t.title === title).angle } : {}),
       }, keyRef.current);
       keyRef.current = null;
       setSelected({});

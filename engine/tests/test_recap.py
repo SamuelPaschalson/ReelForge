@@ -231,7 +231,7 @@ def test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch):
     (out / "beats.json").write_text(json.dumps(beats), encoding="utf-8")
     (out / "script.json").write_text(json.dumps({"title": "T", "lines": lines, "moments": [], "strength": "commentary"}), encoding="utf-8")
 
-    def fake_voice(texts, wav, voice=None, speed=1.0, log=None, pauses=None):
+    def fake_voice(texts, wav, voice=None, speed=1.0, log=None, pauses=None, **kw):
         sf.write(str(wav), np.zeros(24000 * 4 * len(texts), dtype="float32"), 24000)
         return [(i * 4.0, i * 4.0 + 4.0) for i in range(len(texts))]
     monkeypatch.setattr(vo, "synthesize_lines", fake_voice)
@@ -250,3 +250,39 @@ def test_the_report_counts_only_film_in_a_commentary_recap(tmp_path, monkeypatch
     test_a_commentary_recap_renders_with_its_own_scenes(tmp_path, monkeypatch)
     r = recap.fair_use_report(tmp_path)
     assert r["stats"]["commentary"] is True and r["stats"]["film_on_screen"] <= 0.21
+
+
+def test_recap_shorts_get_a_copy_without_captions_cards_or_logo(tmp_path, monkeypatch):
+    import copy
+    from types import SimpleNamespace
+    from reelforge import pipeline
+
+    fx = SimpleNamespace(texts=[{"text": "Point"}], hook_title="Title", progress_bar=True,
+                         watermark_image="logo.png", overlays=object(), loop=True, music={"path": "m.wav"})
+    plan = SimpleNamespace(effects=fx)
+    plan.model_copy = lambda deep=False: copy.deepcopy(plan)
+    seen = {}
+
+    def fake_render(p, out, ass_path=None, has_audio=True, progress=None, np_ass_path=None):
+        seen.update(plan=p, out=out, ass=ass_path)
+    monkeypatch.setattr(pipeline, "render_clip", fake_render)
+    pipeline._render_clean_copy(plan, tmp_path / "clip_01.mp4", True, lambda m: None, "clip_01")
+    e = seen["plan"].effects
+    assert seen["out"].name == "clip_01.clean.mp4" and seen["ass"] is None
+    assert e.texts == [] and e.hook_title is None and not e.progress_bar and e.watermark_image is None and e.overlays is None
+    assert e.music == {"path": "m.wav"}  # voice, music and footage stay
+    assert plan.effects.hook_title == "Title"  # the recap itself keeps everything
+
+
+def test_studio_next_scene_uses_other_footage_and_stock_replaces_film():
+    beats = [{"id": f"B{i}", "start": i * 10.0, "end": i * 10.0 + 10} for i in range(6)]
+    lines = [{"text": "One.", "beats": ["B0"]}, {"text": "Two.", "beats": ["B1"], "shot": "next"},
+             {"text": "The castle burns tonight.", "beats": ["B2"], "shot": "stock"}]
+    cuts = recap.plan_cuts(lines, [4.0, 4.0, 4.0], beats)
+    two = [c for c in cuts if c["line"] == 1]
+    assert two and all(not (10.0 <= c["src_start"] < 20.0) for c in two)   # not its own beat B1
+    out = recap.stock_lines(lines, [4.0, 4.0, 4.0], cuts)
+    three = [c for c in out if c["line"] == 2]
+    assert three and all(c.get("own") for c in three) and abs(sum(c["dur"] for c in three) - 4.0) < 0.05
+    assert "castle" in three[0]["query"]
+    assert [c for c in out if c["line"] == 0] == [c for c in cuts if c["line"] == 0]

@@ -132,6 +132,7 @@ class Config:
     recap_dub: bool = False                 # translate an existing recap script instead of writing one
     recap_strength: str = "standard"          # standard | strong | commentary (analysis first, film under 20%)
     recap_notes: str | None = None
+    recap_clean_copy: bool = True          # also render <clip>.clean.mp4 (no captions, cards or logo) to cut into Shorts
 
     # --- LLM scoring (optional; default provider Claude) ---
     llm_provider: str = "claude"

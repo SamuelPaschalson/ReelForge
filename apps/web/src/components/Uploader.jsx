@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UploadIcon, LinkIcon, ArrowRight, Spinner, FilmIcon, CpuIcon, ChevronDown, XIcon, LockIcon, BoltIcon, InfoIcon } from "./Icons.jsx";
 import { api, createProject, newIdempotencyKey, useHealth } from "../api.js";
+import { creditBreakdown } from "../pricing.js";
 import { authApi, requireAccount, useAuth } from "../auth.js";
 import WatermarkPicker, { DEFAULT_WATERMARK, SoundPicker, watermarkPayload } from "./WatermarkPicker.jsx";
 import CaptionPlacement from "./CaptionPlacement.jsx";
@@ -9,6 +10,7 @@ import { pendingUpload } from "./CreateHero.jsx";
 import VoicePreview from "./VoicePreview.jsx";
 import StyleBreakdown from "./StyleBreakdown.jsx";
 import { normalizeLink } from "../linkUrl.js";
+import NicheNote from "./NicheNote.jsx";
 
 const ASPECTS = ["9:16", "4:5", "1:1", "16:9", "original"];
 const COUNTS = [3, 5, 8, 10, 15, 20];  // or Custom: any number up to 50
@@ -159,7 +161,7 @@ const MUSIC_MOODS = [["off", "Off"], ["auto", "Auto"], ["calm", "Calm"], ["upbea
 
 // Background music under the voice: RinDrow's own tracks by mood (made by code, nobody can
 // claim them) or tracks from the admin's library. It drops while someone speaks.
-function MusicField({ value, onChange, tracks, mode }) {
+export function MusicField({ value, onChange, tracks, mode }) {
   const track = tracks.find((t) => t.id === value);
   const previewId = value === "auto" ? "calm" : value;
   return (
@@ -245,7 +247,7 @@ const RECAP_STYLES = [
   ["explained", "Explained", "Tells the story in order and explains the twists and the ending."],
   ["fast", "Fast", "The whole story at speed, no filler."],
 ];
-const RECAP_VOICES = [
+export const RECAP_VOICES = [
   ["am_michael", "Michael: calm, US male"],
   ["am_fenrir", "Fenrir: deep, US male"],
   ["am_puck", "Puck: lively, US male"],
@@ -440,19 +442,14 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
   // show is what gets charged. For links the duration isn't known until fetch.
   const pricing = health?.pricing;
   const estimate = useMemo(() => {
-    if (!pricing) return null;
-    const mins = Math.max(pricing.minPerVideo || 1, Math.ceil(((projectMode === "story" ? storySecs : duration) || 0) / 60));
-    const processing = mins * (pricing.perMinute || 1);
-    const items = [
-      { label: "Video processing", credits: processing },
-      { label: "Clipping", credits: 0, free: true },
-      { label: "Captions", credits: 0, free: true },
-    ];
-    let total = processing;
-    if (captionLang) { items.push({ label: "Caption translation", credits: pricing.translation || 0 }); total += pricing.translation || 0; }
-    if (projectMode === "story") items[1] = { label: "Script and voiceover", credits: 0, free: true };
-    return { items, total, known: projectMode === "story" ? false : mode === "upload" ? !!duration : false };
-  }, [pricing, duration, captionLang, mode, projectMode, storySecs]);
+    if (!pricing?.clips) return null;
+    const options = projectMode === "story"
+      ? { mode: "story", story: { minutes: story.minutes, script: story.own ? story.script : "" } }
+      : projectMode === "recap" ? { mode: "recap", recapStrength }
+        : { mode: projectMode, n, broll, captionLang };
+    const r = creditBreakdown(pricing, { durationSec: duration || 0, options });
+    return { ...r, known: projectMode === "story" ? true : mode === "upload" ? !!duration : false };
+  }, [pricing, duration, captionLang, mode, projectMode, story.minutes, story.own, story.script, recapStrength, n, broll]);
   const notEnough = !!(user && estimate && estimate.known && user.credits < estimate.total);
   // New project on a wide screen: what to make, the video and the summary on the left (kept in
   // view), every setting on the right. The landing page and small screens stay one column.
@@ -679,6 +676,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
             <>
               <textarea className="input min-h-[88px] resize-y" maxLength={500} value={story.topic} onChange={(e) => setSt({ topic: e.target.value })}
                 placeholder="What's the video about? e.g. why honey never spoils, or 5 habits of people who wake up early" aria-label="Your topic" />
+              <NicheNote text={story.topic} />
               <p className="text-xs text-ink-400">Your connected AI (Claude or Gemini) writes the script in one request. You can see it in the project afterwards.</p>
             </>
           )}

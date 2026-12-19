@@ -17,7 +17,7 @@ import { DATA_DIR, ENGINE_DIR, PROJECTS_DIR, PYTHON_BIN } from "./paths.js";
 import { friendly, overallPct, parseLine } from "./progress.js";
 import { store } from "./store.js";
 import { persistClips, persistProject } from "./db.js";
-import { chargeForProject } from "./credits.js";
+import { chargeForProject, chargeFlat, PRICING } from "./credits.js";
 import { engineAiEnv, userAiConfig } from "./user-ai.js";
 import { getSetting } from "./settings.js";
 
@@ -407,6 +407,12 @@ class JobRunner {
           store.update(id, { creditsCharged: true });
           chargeForProject({ userId: p.ownerId, projectId: id, options: p.options })
             .then((r) => { if (r) store.addLog(id, `Used ${r.charged} credit${r.charged === 1 ? "" : "s"} · ${r.balance} left`); })
+            .catch((e) => store.addLog(id, `Credit charge skipped: ${e.message}`));
+        } else if (process.env.DESKTOP_MODE !== "1" && p.studioCharge && clips.length) {
+          // Recap Studio: a flat charge for the re-render after edits
+          store.update(id, { studioCharge: false });
+          chargeFlat({ userId: p.ownerId, projectId: id, amount: PRICING.studioRender, reason: "studio" })
+            .then((r) => { if (r) store.addLog(id, `Used ${r.charged} credits for your edits · ${r.balance} left`); })
             .catch((e) => store.addLog(id, `Credit charge skipped: ${e.message}`));
         }
         persistProject(p).then(() => persistClips(id, clips));
