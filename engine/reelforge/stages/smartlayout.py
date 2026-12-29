@@ -24,6 +24,7 @@ LAYOUTS = ("auto", "solo", "duo", "reaction", "context", "trio")
 BORDERS = ("none", "line", "gap")
 MIN_HOLD_S = 2.5       # never switch layouts faster than this
 VARY_EVERY_S = 7.0     # in auto, long shots change layout about this often
+SNAP_WINDOW_S = 2.0    # pull a layout switch up to this far onto a sentence boundary
 GAP_PX_FRAC = 0.008    # gap border, as a share of the output height
 _HEAD_SCALE = 3.4
 MAX_UPSCALE = 2.0   # a panel's source window is at least 1/2 of its on-screen size
@@ -103,6 +104,21 @@ def _median(v: list[float]) -> float:
     return v[len(v) // 2] if v else 0.0
 
 
+def _snap(want: float, boundaries: list[float], lo: float, hi: float) -> float:
+    """Nearest sentence boundary to `want` within SNAP_WINDOW_S and inside
+    [lo, hi]; `want` itself if none is close (so auto still varies when no
+    boundary lands nearby). Keeps layout switches on sentence breaks, never
+    mid-phrase (ROADMAP: switch only at a scene cut or a sentence boundary)."""
+    best, best_d = want, SNAP_WINDOW_S
+    for b in boundaries:
+        if b < lo or b > hi:
+            continue
+        d = abs(b - want)
+        if d < best_d:
+            best, best_d = b, d
+    return best
+
+
 def _local_people(shot: list[list], gap: float, min_n: float) -> list[dict]:
     """Group a stretch's face detections by horizontal position into people."""
     dets = sorted((f.cx, f.cy, f.h, f.w) for faces in shot for f in faces)
@@ -152,19 +168,33 @@ def choose(present: list[dict], talks: list[int], lock: str, flip: bool, strict:
 
 def plan_smart(times: list[float], samples: list[list], people: list[dict], cuts: list[float],
                duration: float, src_w: int, src_h: int, out_w: int, out_h: int,
-               lock: str = "auto", border: str = "none", cluster_gap: float = 0.12, strict: bool = True):
+               lock: str = "auto", border: str = "none", cluster_gap: float = 0.12, strict: bool = True,
+               boundaries: list[float] | None = None):
     """[(start, end, layout, panels)] in clip time; solo stretches are left out
-    (the tracked crop shows there)."""
+    (the tracked crop shows there). `boundaries` are sentence/pause times (clip
+    seconds): when a long shot is split so auto can vary, each internal switch
+    is pulled onto the nearest boundary, so layouts never change mid-sentence."""
     if out_h <= out_w or not people or len(times) < 2:
         return []
     gap = cluster_gap * src_w
     bounds = [0.0, *sorted(c for c in cuts if 0 < c < duration), duration]
-    # long shots are cut into stretches so auto can vary
+    bset = sorted(b for b in (boundaries or []) if 0 < b < duration)
+    # long shots are cut into stretches so auto can vary; the cuts land on
+    # sentence boundaries where one is close (else on the even time mark)
     stretches = []
     for s0, s1 in zip(bounds, bounds[1:]):
         n = max(1, int((s1 - s0) // VARY_EVERY_S)) if (lock == "auto" or not strict) else 1
-        step = (s1 - s0) / n
-        stretches += [(s0 + k * step, s0 + (k + 1) * step) for k in range(n)]
+        if n <= 1:
+            stretches.append((s0, s1))
+            continue
+        edges = [s0]
+        for k in range(1, n):
+            want = s0 + k * (s1 - s0) / n
+            cut = _snap(want, bset, edges[-1] + MIN_HOLD_S, s1 - MIN_HOLD_S)
+            if cut > edges[-1]:
+                edges.append(cut)
+        edges.append(s1)
+        stretches += list(zip(edges, edges[1:]))
     out = []
     flip = False
     for s0, s1 in stretches:

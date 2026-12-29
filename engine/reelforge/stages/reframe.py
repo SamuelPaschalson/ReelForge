@@ -716,9 +716,12 @@ def reframe(
     if mode == "smart":
         from .smartlayout import plan_smart
         people = [p for p in cluster_people(seen, src_w) if p["n"] >= max(2, 0.2 * max(1, len(seen)))][:6]
+        # Sentence boundaries to switch layouts on: the edges of each speech run
+        # (the pauses between them are where sentences/clauses break).
+        sent_bounds = sorted({round(t, 3) for a, b in (speech or []) for t in (a, b)}) if speech else None
         segs = plan_smart(times, seen, people, local_cuts, duration, src_w, src_h, plan.out_w, plan.out_h,
                           lock=layout_lock, border=border, cluster_gap=_CLUSTER_GAP,
-                          strict=layout_strict)
+                          strict=layout_strict, boundaries=sent_bounds)
         if segs:
             from ..schemas import Segment
             plan.layout = "smart"

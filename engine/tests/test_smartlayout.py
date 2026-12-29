@@ -43,6 +43,29 @@ def test_plan_smart_segments_and_hold():
     assert plan_smart(times, faces, P, [], 20.0, 1920, 1080, 1920, 1080) == []   # landscape: no stacking
 
 
+def test_switches_snap_to_sentence_boundaries():
+    # One long shot (no scene cuts): auto varies, so internal switches happen.
+    times = [i * 0.5 for i in range(60)]                          # 30 s
+    faces = [[F(cx=p["cx"], cy=p["cy"], w=p["w"], h=p["h"], activity=(3.0 if k == (i // 10) % 2 else 0.2))
+              for k, p in enumerate(P)] for i in range(60)]
+    # Sentence boundaries near, but not exactly on, the even 7 s time marks.
+    bounds = [6.4, 13.6, 21.2]
+    segs = plan_smart(times, faces, P, [], 30.0, 1920, 1080, 1080, 1920, boundaries=bounds)
+    switch_pts = [round(a, 3) for a, _, _, _ in segs[1:]]          # where each new segment starts
+    for p in switch_pts:
+        assert any(abs(p - b) < 1e-6 for b in bounds), f"switch at {p} is not on a sentence boundary"
+    assert all(b - a >= 2.5 for a, b, _, _ in segs)               # hold still respected
+
+
+def test_boundaries_default_keeps_the_even_time_split():
+    # Without boundaries the behaviour is unchanged (even 7 s marks).
+    times = [i * 0.5 for i in range(40)]
+    faces = [[F(cx=p["cx"], cy=p["cy"], w=p["w"], h=p["h"], activity=(3.0 if k == (i // 8) % 2 else 0.2))
+              for k, p in enumerate(P)] for i in range(40)]
+    assert plan_smart(times, faces, P, [], 20.0, 1920, 1080, 1080, 1920) == \
+        plan_smart(times, faces, P, [], 20.0, 1920, 1080, 1080, 1920, boundaries=None)
+
+
 def test_smart_render_graph_overlays_each_segment():
     ps = panels_for("context", P, 1920, 1080, 1080, 1920, border="line")
     plan = EditPlan(source_asset="s.mp4", in_=0, out=10, layout="smart", border="line",

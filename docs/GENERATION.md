@@ -208,8 +208,8 @@ A series = topic list (or a theme the AI expands), format, voice and style, sche
 
 ## 7. Spending safety (before opening generation to everyone)
 
-- **Price preview:** every paid generation first returns a quote (credits) and a one-time quote token; starting the job requires the token.
-- **Daily caps:** per user (setting with a sensible default) and per series.
+- **Price preview (built 2026-12-29):** `POST /api/quote` returns the credit breakdown plus a one-time, HMAC-signed confirm token (`apps/api/src/quote.js`, 30-min TTL, spent nonces kept in `data/quotes-used.json`). The web app fetches a quote on submit and sends the token with the job; it is verified before the job runs and spent once it is enqueued, so a double-submit can't pay twice. The balance check and the daily cap are the hard gates; the token is the confirm/anti-duplicate layer and the shape the future public REST API will reuse.
+- **Daily caps (built 2026-12-29):** per user, over a rolling 24 h, enforced on every user-started paid job (create, dub, Recap Studio re-render). Admin setting `DAILY_CREDIT_CAP` (Admin > Platforms & keys > Plans; default 1500, 0 = off); staff are exempt. `dailySpent()` in `credits.js` sums the ledger; `assertDailyCap()` in `server.js` refuses a spend that would pass the cap. **Still to do:** a per-series cap once autopilot series exist (§6).
 - **Idempotency:** already used for publishing; reuse for generation requests.
 - **Own-key users:** dollar budget per session (as in the explainer pilot).
 
