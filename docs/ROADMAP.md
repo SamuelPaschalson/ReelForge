@@ -97,3 +97,5 @@ Today a clip is either one tracked crop or a split screen with a thin divider. T
 Rules: switch only at a scene cut or a sentence boundary; hold each layout at least 2.5 seconds; match the zoom level between stacked panels so faces are the same size; keep captions off faces. Users choose **Borders: none / thin line / gap**, and can lock one layout per clip in the editor.
 
 Effort: medium to large (engine planning and rendering), building on today's speaker tracking and split screen.
+
+**Status: built** (`engine/reelforge/stages/smartlayout.py`, wired through `reframe.py` → `render.py`, `test_smartlayout.py`). Solo/duo/reaction/context/trio, auto-vary in long shots, the 2.5 s hold, border styles, and per-clip lock all work. Last refinement (2026-12-29): switches inside a long shot now snap to the nearest **sentence boundary** (the pauses between VAD speech runs, passed from `reframe` as `boundaries`), so a layout change never lands mid-phrase — the one part of the "switch only at a scene cut or a sentence boundary" rule that was still time-based.

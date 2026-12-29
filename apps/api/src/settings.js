@@ -45,6 +45,8 @@ export const SETTING_DEFS = {
   TURNSTILE_SITE_KEY:    { group: "turnstile", label: "Site key", secret: false, placeholder: "0x4AAAAAAA..." },
   TURNSTILE_SECRET_KEY:  { group: "turnstile", label: "Secret key", secret: true, placeholder: "0x4AAAAAAA..." },
   DEFAULT_SIGNUP_PLAN:   { group: "plans", label: "Default plan for new sign-ups", secret: false, placeholder: "free" },
+  // Spending safety: most credits one user can spend in any 24 h (0 = no cap).
+  DAILY_CREDIT_CAP:      { group: "plans", label: "Daily credit cap per user (0 = off)", secret: false, placeholder: "1500" },
   // "on" = free plans and guests always export with the RinDrow watermark.
   // Off (unset) by default: everyone picks their own watermark, or none.
   STRIPE_SECRET_KEY:     { group: "stripe", label: "Secret key", secret: true, placeholder: "sk_live_..." },

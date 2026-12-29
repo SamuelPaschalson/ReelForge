@@ -524,10 +524,7 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const { id } = await createProject({
-        file: projectMode !== "story" && mode === "upload" ? file : null,
-        url: projectMode === "story" ? undefined : link || url.trim(),
-        options: {
+      const opts = {
           aspect, captionStyle, model, n, reframe, hookTitle, progressBar, fadeOut,
           denoise, mirror, aiCaptions, maxEdit, smartCuts, coldOpen, pace, loopEnd, grade: grade || null, broll: projectMode === "recap" ? "off" : broll, music: music ?? (projectMode === "story" ? "auto" : "off"), layoutLock, borders, layoutStay, trimSilence, captionLang: captionLang || null, language: speechLang || null, cleanMetadata, creator: creator.trim() || null,
           ...(mode === "link" ? { quality } : {}),
@@ -546,7 +543,17 @@ export default function Uploader({ onCreated, preset = null, wide = false, onLay
           instruction: instruction.trim() || null,
           vocabulary: vocabulary.trim() || null,
           durationSec: projectMode === "story" ? storySecs : duration || 0,
-        },
+      };
+      // Confirm the shown price (spending safety). Best-effort: if the quote
+      // can't be fetched, the server still checks the balance and daily cap.
+      let quoteToken;
+      if (user) {
+        try { quoteToken = (await api.quote(opts)).token; } catch { /* non-fatal */ }
+      }
+      const { id } = await createProject({
+        file: projectMode !== "story" && mode === "upload" ? file : null,
+        url: projectMode === "story" ? undefined : link || url.trim(),
+        options: quoteToken ? { ...opts, quoteToken } : opts,
         idempotencyKey: keyRef.current,
         onProgress: setUploadPct,
         signal: controller.signal,

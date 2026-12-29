@@ -80,6 +80,7 @@ export const api = {
   health: () => call("/api/health"),
   projects: () => call("/api/projects"),
   project: (id) => call(`/api/projects/${id}`),
+  quote: (body) => call("/api/quote", { method: "POST", body }),
   cancel: (id) => call(`/api/projects/${id}/cancel`, { method: "POST" }),
   retry: (id) => call(`/api/projects/${id}/retry`, { method: "POST" }),
   remakes: () => call("/api/remakes"),

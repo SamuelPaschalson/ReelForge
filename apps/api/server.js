@@ -14,7 +14,8 @@ import { DATA_DIR, PROJECTS_DIR, PYTHON_BIN, UPLOADS_DIR, WEB_DIST } from "./src
 import { store, STAGES } from "./src/store.js";
 import { jobs, QueueFull, musicChoice, MUSIC_MOODS, MUSIC_ID_RE } from "./src/jobs.js";
 import { writeJsonAtomic } from "./src/fsutil.js";
-import { PRICING, creditBreakdown, sourceSecondsOf } from "./src/credits.js";
+import { PRICING, creditBreakdown, sourceSecondsOf, dailySpent } from "./src/credits.js";
+import { issueQuote, verifyQuote, spendQuote, QuoteError } from "./src/quote.js";
 import { initDb, q, qOne, persistProject, loadProject, deleteProjectRow, dbEnabled } from "./src/db.js";
 import { rateLimiter, securityHeaders, validatePublicUrl, UrlRejected, isValidProjectId, CLIP_ID_RE } from "./src/security.js";
 import {
@@ -197,6 +198,32 @@ if (process.env.DESKTOP_MODE === "1") {
 }
 const isStaff = (u) => u && (u.role === "superadmin" || u.role === "staff");
 const llmConfigured = () => !!(getSetting("ANTHROPIC_API_KEY") || getSetting("GEMINI_API_KEY"));
+
+// Spending safety (GENERATION.md §7): most credits one user may spend in any 24 h.
+const DEFAULT_DAILY_CAP = 1500;
+function dailyCreditCap() {
+  const raw = getSetting("DAILY_CREDIT_CAP");
+  if (raw == null || String(raw).trim() === "") return DEFAULT_DAILY_CAP;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_CAP; // 0 = no cap
+}
+// { cap, spent, remaining }. remaining is null when the user has no limit (cap
+// off, staff, or not signed in) so the UI can show "no limit" without a query.
+async function dailyCapStatus(user) {
+  const cap = dailyCreditCap();
+  if (!user || !cap || isStaff(user)) return { cap, spent: 0, remaining: null };
+  const spent = await dailySpent(user.id);
+  return { cap, spent, remaining: Math.max(0, cap - spent) };
+}
+// Refuse a spend that would pass the user's 24 h cap. No-op for staff / no cap.
+async function assertDailyCap(user, cost) {
+  if (!(cost > 0)) return;
+  const { cap, spent, remaining } = await dailyCapStatus(user);
+  if (remaining == null) return;
+  if (cost > remaining) {
+    throw new HttpError(429, `This would pass your daily limit of ${cap} credits (you've used ${spent} in the last 24 hours). The limit frees up as earlier videos age out, or an admin can raise it.`);
+  }
+}
 
 function parseOptions(body, plan) {
   const b = body || {};
@@ -769,6 +796,7 @@ app.get("/api/workspace", wrap(async (req, res) => {
       maxActiveJobs: req.user ? MAX_ACTIVE_PER_USER : 1,
       guestMaxProjects: GUEST_MAX_PROJECTS,
       guestTtlHours: Math.round(GUEST_TTL / 36e5),
+      dailyCreditCap: dailyCreditCap(),
     },
     queue: jobs.stats,
     publishing: providersView().map((p) => (staff ? p : { ...p, setupHint: p.configured ? null : "Coming soon." })),
@@ -1078,6 +1106,16 @@ if (process.env.DESKTOP_MODE === "1") {
 mountUserProductRoutes(app, { wrap, store, publisher });
 
 // ---------------------------------------------------------------- projects
+// Price quote (spending safety): the credit cost of a job plus a one-time token
+// to send back when starting it, and the user's current balance and daily limit.
+app.post("/api/quote", requireUser, wrap(async (req, res) => {
+  const body = req.body || {};
+  const options = parseOptions(body, req.user.plan);
+  const quote = issueQuote({ userId: req.user.id, durationSec: Number(body.durationSec) || 0, options });
+  res.set("Cache-Control", "no-store");
+  res.json({ ...quote, balance: Number(req.user.credits), daily: await dailyCapStatus(req.user) });
+}));
+
 // Create: multipart file upload OR { url } JSON. Honors Idempotency-Key (per
 // user), so a retried / double-submitted request returns the original project.
 app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res) => {
@@ -1135,11 +1173,15 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
   // charge happens on success from the probed source length. For links the
   // duration isn't known yet, so we gate on the minimum and charge the real
   // amount once it's fetched.
+  let quote = null;
   if (req.user && process.env.DESKTOP_MODE !== "1") {
     const est = creditBreakdown({ durationSec: Number(body.durationSec) || 0, options });
     if (Number(req.user.credits) < est.total) {
       throw new HttpError(402, `This needs about ${est.total} credit${est.total === 1 ? "" : "s"}, but you have ${req.user.credits}. Add credits or upgrade your plan to keep going.`);
     }
+    await assertDailyCap(req.user, est.total);
+    // A confirm token (spending safety): verify now, spend once the job is enqueued.
+    if (body.quoteToken) quote = verifyQuote(body.quoteToken, { userId: req.user.id });
   }
 
   let source;
@@ -1207,6 +1249,7 @@ app.post("/api/projects", assignId, upload.single("file"), wrap(async (req, res)
     throw new HttpError(429, e.message);
   }
   persistProject(project);
+  if (quote) spendQuote(quote); // the job is running: burn the confirm token
   const result = { id, status: project.status };
   idem.remember(scope, key, fp, result);
   res.status(201).json(result);
@@ -1308,6 +1351,7 @@ app.post("/api/projects/:id/dub", requireUser, wrap(async (req, res) => {
     if (Number(req.user.credits) < est.total) {
       throw new HttpError(402, `This needs about ${est.total} credit${est.total === 1 ? "" : "s"}, but you have ${req.user.credits}. Add credits or upgrade your plan to keep going.`);
     }
+    await assertDailyCap(req.user, est.total);
   }
   const id = nanoid(12);
   const to = path.join(PROJECTS_DIR, id);
@@ -1474,6 +1518,7 @@ app.post("/api/projects/:id/recap/studio", requireUser, wrap(async (req, res) =>
   if (process.env.DESKTOP_MODE !== "1" && Number(req.user.credits) < PRICING.studioRender) {
     throw new HttpError(402, `Re-rendering your edits needs ${PRICING.studioRender} credits, but you have ${req.user.credits}. Add credits or upgrade your plan.`);
   }
+  if (process.env.DESKTOP_MODE !== "1") await assertDailyCap(req.user, PRICING.studioRender);
   const original = path.join(PROJECTS_DIR, p.id, "recap", "script.ai.json");
   if (!fs.existsSync(original)) fs.copyFileSync(file, original); // the AI's first script, kept once
   writeJsonAtomic(file, next.script);

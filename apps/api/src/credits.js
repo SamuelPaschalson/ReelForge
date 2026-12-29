@@ -63,6 +63,19 @@ export function creditBreakdown({ durationSec = 0, options = {} } = {}) {
   return { items, total, minutes: mins };
 }
 
+// Credits a user has spent in the last `windowMs` (default 24 h): the sum of the
+// negative rows in the ledger. The daily cap (spending safety, GENERATION.md §7)
+// uses this to stop a bug or a runaway autopilot from draining an account in a day.
+export async function dailySpent(userId, windowMs = 24 * 60 * 60 * 1000) {
+  if (!userId) return 0;
+  const since = Date.now() - windowMs;
+  const row = await qOne(
+    `SELECT COALESCE(SUM(-amount), 0) AS spent FROM credit_transactions WHERE user_id = ? AND amount < 0 AND created_at >= ?`,
+    [userId, since],
+  );
+  return Number(row?.spent) || 0;
+}
+
 // A flat charge (Recap Studio re-render). Same ledger; balance floors at 0.
 export async function chargeFlat({ userId, projectId, amount, reason }) {
   if (!userId || !(amount > 0)) return null;

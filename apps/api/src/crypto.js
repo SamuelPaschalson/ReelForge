@@ -48,6 +48,12 @@ export function decrypt(blob) {
 export const sha256 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
 
+// Keyed HMAC-SHA256 with the server key, for signing short-lived tokens we hand
+// to the client and verify when it comes back (e.g. price quotes). The key never
+// leaves the server, so a client can't forge or alter a signed payload.
+export const hmac = (value) =>
+  crypto.createHmac("sha256", key()).update(typeof value === "string" ? value : JSON.stringify(value)).digest("base64url");
+
 // ---- passwords: scrypt (memory-hard), per-user salt, constant-time compare ----
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 
