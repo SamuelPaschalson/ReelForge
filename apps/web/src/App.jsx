@@ -11,6 +11,7 @@ import InviteView from "./views/InviteView.jsx";
 import HumanCheck from "./components/HumanCheck.jsx";
 import PublishingView from "./views/PublishingView.jsx";
 import AutopilotView from "./views/AutopilotView.jsx";
+import SeriesView from "./views/SeriesView.jsx";
 import ResultsView from "./views/ResultsView.jsx";
 import RemakeView from "./views/RemakeView.jsx";
 import TrendsView from "./views/TrendsView.jsx";
@@ -81,6 +82,7 @@ const APP_NAV = [
   ["Projects", "/projects"],
   ["Publishing", "/publishing"],
   ["Autopilot", "/autopilot"],
+  ["Series", "/series"],
   ["Results", "/results"],
   ["Trends", "/trends"],
   ["Remake a style", "/remake"],
@@ -95,12 +97,12 @@ const PUBLIC = new Set(["/", "/login", "/signup", "/privacy", "/terms", "/deskto
 const GUEST_OK = (p) => PUBLIC.has(p) || p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p);
 // Pages that need an account. Anything not listed anywhere is checked against
 // the server's secret ADMIN_PATH (admin entrance) and otherwise is a 404.
-const PROTECTED = new Set(["/invite", "/explainers", "/publishing", "/autopilot", "/results", "/trends", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
+const PROTECTED = new Set(["/invite", "/explainers", "/publishing", "/autopilot", "/series", "/results", "/trends", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"]);
 const KNOWN = (p) => GUEST_OK(p) || PROTECTED.has(p);
 // Signed-in app routes render inside the dashboard shell (sidebar + header).
 const APP_ROUTE = (p) =>
   p === "/projects" || p === "/new" || /^\/p\/[A-Za-z0-9_-]{12}$/.test(p) ||
-  ["/invite", "/explainers", "/publishing", "/autopilot", "/results", "/trends", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"].includes(p);
+  ["/invite", "/explainers", "/publishing", "/autopilot", "/series", "/results", "/trends", "/remake", "/accounts", "/settings", "/brand", "/analytics", "/billing"].includes(p);
 
 // Ask the server whether an unknown path is the admin entrance (cached).
 const gateCache = new Map();
@@ -219,6 +221,7 @@ export default function App() {
   else if (path === "/new") view = <NewProjectView params={params} />;
   else if (path === "/publishing") view = <PublishingView />;
   else if (path === "/autopilot") view = <AutopilotView />;
+  else if (path === "/series") view = <SeriesView />;
   else if (path === "/results") view = <ResultsView />;
   else if (path === "/remake") view = <RemakeView />;
   else if (path === "/trends") view = <TrendsView />;

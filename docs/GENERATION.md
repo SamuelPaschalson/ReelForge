@@ -206,10 +206,18 @@ A series = topic list (or a theme the AI expands), format, voice and style, sche
 - Guards: per-series and per-account daily caps, pause automatically after two failures in a row, skip if credits are short (and tell the user).
 - Data: `series` table (owner, settings JSON, schedule, status), `series_runs` (slot, project id, publish job ids, status).
 
+**Built 2026-12-29 (backend)** — `apps/api/src/genseries.js`, wired in `server.js` (`/api/gen-series` CRUD + `/runs/:id/approve`, a 60 s `genSeries.tick`), tested in `genseries.test.js` (9 tests). It mirrors the channel-clipping autopilot (`autopilot.js`): a JSON store (`data/gen-series.json`) and a tick with injected deps, so making a project and posting stay in `server.js`.
+- **Format:** Story videos for now (recap needs a source film). Each slot pops the next topic, creates a `mode: story` project (tagged `seriesId`) through the same checks as the create route — plan rules, credits, **and the §7 daily cap** — then posts the finished clip to the chosen channels.
+- **Approval:** `auto` posts as soon as the video is ready; `review` holds it (`run.status = "review"`) until `POST /api/gen-series/:id/runs/:runId/approve`.
+- **Guards:** per-series `maxPerDay` (this is the per-series cap §7 asked for), pause after two failures in a row, pause on 402 (out of credits), one video in flight at a time; `done` once every topic has run.
+- **Data:** chose a JSON store over the `series`/`series_runs` tables above, to match `autopilot.js` (the live pattern) rather than introduce a parallel persistence style.
+- **Web UI (built 2026-12-30):** `apps/web/src/views/SeriesView.jsx`, routed at `/series` and linked in the sidebar (`App.jsx`, `AppShell.jsx`). Create a series (topics textarea, Story style/length/language/narrator, captions, brand kit, channels, schedule, daily cap, auto-vs-review, YouTube privacy), pause/resume, add more topics, review/approve or skip a held video, and delete. Uses the `api.js` client methods (`genSeries`, `createGenSeries`, `updateGenSeries`, `reviewGenSeries`, `deleteGenSeries`) and polls every 30 s while open.
+- **Still to do:** optional theme→topics AI expansion, and timezone-aware anchor display.
+
 ## 7. Spending safety (before opening generation to everyone)
 
 - **Price preview (built 2026-12-29):** `POST /api/quote` returns the credit breakdown plus a one-time, HMAC-signed confirm token (`apps/api/src/quote.js`, 30-min TTL, spent nonces kept in `data/quotes-used.json`). The web app fetches a quote on submit and sends the token with the job; it is verified before the job runs and spent once it is enqueued, so a double-submit can't pay twice. The balance check and the daily cap are the hard gates; the token is the confirm/anti-duplicate layer and the shape the future public REST API will reuse.
-- **Daily caps (built 2026-12-29):** per user, over a rolling 24 h, enforced on every user-started paid job (create, dub, Recap Studio re-render). Admin setting `DAILY_CREDIT_CAP` (Admin > Platforms & keys > Plans; default 1500, 0 = off); staff are exempt. `dailySpent()` in `credits.js` sums the ledger; `assertDailyCap()` in `server.js` refuses a spend that would pass the cap. **Still to do:** a per-series cap once autopilot series exist (§6).
+- **Daily caps (built 2026-12-29):** per user, over a rolling 24 h, enforced on every user-started paid job (create, dub, Recap Studio re-render). Admin setting `DAILY_CREDIT_CAP` (Admin > Platforms & keys > Plans; default 1500, 0 = off); staff are exempt. `dailySpent()` in `credits.js` sums the ledger; `assertDailyCap()` in `server.js` refuses a spend that would pass the cap. The per-series cap (§6) now exists too, as each generation series' `maxPerDay`.
 - **Idempotency:** already used for publishing; reuse for generation requests.
 - **Own-key users:** dollar budget per session (as in the explainer pilot).
 

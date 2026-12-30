@@ -32,6 +32,7 @@ import { publisher, providersView, startOAuth, finishOAuth, providerFor, compose
 import { PublishError } from "./src/publish/http.js";
 import { planSeries } from "./src/publish/series.js";
 import { Autopilots, AutopilotError, view as autopilotView } from "./src/autopilot.js";
+import { GenSeries, GenSeriesError, view as genSeriesView } from "./src/genseries.js";
 import { refreshStats, postView, freshToken } from "./src/results.js";
 import { getTrends } from "./src/trends.js";
 import { applyStudioEdits, studioView } from "./src/studio.js";
@@ -2308,6 +2309,98 @@ app.delete("/api/autopilots/:id", requireUser, apWrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------------------------------------------------------------- generation series
+// A topic list on a schedule: each slot makes one Story video, then posts it
+// (or holds it for review). Generation's counterpart to channel-clipping autopilot.
+const genSeries = new GenSeries();
+
+// Start one generated Story video from the next topic. Shares the create route's
+// checks (plan rules, credits, daily cap) so a series can never outspend the user.
+async function startGenProject(user, s, run) {
+  const active = store.list().filter((p) => p.ownerId === user.id && ["queued", "running"].includes(p.status)).length;
+  if (active >= MAX_ACTIVE_PER_USER) return { wait: true };
+  const g = s.settings;
+  const options = parseOptions({
+    mode: "story", storyTopic: run.topic, storyStyle: g.style, storyVoice: g.voice,
+    storyLanguage: g.language, storyMinutes: g.minutes, aspect: g.aspect, captionStyle: g.captionStyle,
+    music: g.music, watermarkMode: g.watermarkMode, watermark: g.watermark,
+  }, user.plan);
+  await requireLlmForCaptions(options, { user });
+  if (g.brandKitId) await applyBrandKit(options, user.id, g.brandKitId);
+  enforcePlanWatermark(options, user);
+  enforcePlanOverlays(options, user);
+  const est = creditBreakdown({ durationSec: 0, options });
+  if (Number(user.credits) < est.total) throw new GenSeriesError(402, "Not enough credits for the next video.");
+  await assertDailyCap(user, est.total);
+  const title = (options.story.topic || "Story video").slice(0, 120);
+  const id = nanoid(12);
+  fs.mkdirSync(path.join(PROJECTS_DIR, id), { recursive: true });
+  const project = store.create({ id, ownerId: user.id, source: { kind: "story", name: title, title },
+    options: { ...options, seriesId: s.id }, idempotencyKey: null });
+  try {
+    jobs.enqueue(id);
+  } catch (e) {
+    store.update(id, { status: "error", error: e.message }, { immediate: true });
+    return { wait: true };
+  }
+  persistProject(project);
+  return { id };
+}
+
+// Post the finished series video (its single clip) to each chosen channel.
+async function scheduleGenSeriesPosts(user, s, p, _run) {
+  const clip = (p.clips || [])[0];
+  if (!clip) throw new GenSeriesError(400, "That video has no clip to post.");
+  const targets = s.post.accountIds.filter((id) => accounts.getOwned(id, user.id)).map((accountId) => ({
+    accountId, scheduleAt: Date.now(), series: { id: s.id },
+    ...(s.post.hashtags?.length ? { hashtags: [...(clip.hashtags || []), ...s.post.hashtags].slice(0, 12) } : {}),
+    privacy: accounts.getOwned(accountId, user.id)?.platform === "youtube" ? s.post.privacy : undefined,
+    tiktokMode: "draft",
+  }));
+  if (!targets.length) throw new GenSeriesError(400, "The channels this series posts to aren't connected any more.");
+  try {
+    return publisher.create({ ownerId: user.id, projectId: p.id, clip, targets, sourceKey: sourceKeyOf(p), features: jobFeatures(p, clip) }).length;
+  } catch (e) {
+    if (e.code === "similar") return 0; // a near-duplicate is skipped
+    throw e;
+  }
+}
+
+const genSeriesDeps = {
+  loadUser: autopilotUser,
+  startProject: startGenProject,
+  getProject: (id) => (id ? store.get(id) || null : null),
+  schedule: scheduleGenSeriesPosts,
+};
+
+const gsWrap = (fn) => wrap(async (req, res) => {
+  autopilotGuard(req); // same gate: online only, needs the database
+  try { await fn(req, res); } catch (e) {
+    if (e instanceof GenSeriesError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+});
+
+app.get("/api/gen-series", requireUser, gsWrap(async (req, res) => {
+  res.json(genSeries.mine(req.user.id).map(genSeriesView));
+}));
+app.post("/api/gen-series", requireUser, gsWrap(async (req, res) => {
+  const s = genSeries.create(req.user, req.body || {}, { accountOk: (id) => !!accounts.getOwned(id, req.user.id) });
+  setImmediate(() => genSeries.tick(genSeriesDeps).catch(() => {}));
+  res.status(201).json(genSeriesView(s));
+}));
+app.patch("/api/gen-series/:id", requireUser, gsWrap(async (req, res) => {
+  res.json(genSeriesView(genSeries.update(req.user, req.params.id, req.body || {})));
+}));
+app.post("/api/gen-series/:id/runs/:runId/approve", requireUser, gsWrap(async (req, res) => {
+  const approve = req.body?.approve !== false;
+  res.json(await genSeries.approveRun(req.user, req.params.id, req.params.runId, genSeriesDeps, approve));
+}));
+app.delete("/api/gen-series/:id", requireUser, gsWrap(async (req, res) => {
+  genSeries.remove(req.user, req.params.id);
+  res.json({ ok: true });
+}));
+
 // ---------------------------------------------------------------- results
 // How the clip was made, saved on each post so Results can compare what works.
 function jobFeatures(p, clip) {
@@ -2848,6 +2941,7 @@ if (dbEnabled()) {
   setInterval(purgeOldProductEvents, 24 * 60 * 60 * 1000).unref();
   if (process.env.DESKTOP_MODE !== "1") setInterval(() => refreshStats({ publisher }).catch((e) => console.warn("[results]", e.message)), 2 * 60 * 60_000).unref();
   if (process.env.DESKTOP_MODE !== "1") setInterval(() => autopilots.tick(autopilotDeps).catch((e) => console.warn("[autopilot]", e.message)), 60_000).unref();
+  if (process.env.DESKTOP_MODE !== "1") setInterval(() => genSeries.tick(genSeriesDeps).catch((e) => console.warn("[gen-series]", e.message)), 60_000).unref();
 }
 
 try { recoverExplainers(); } catch (e) { console.warn("[explainers] recover:", e.message); }

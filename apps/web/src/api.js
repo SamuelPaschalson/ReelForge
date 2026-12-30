@@ -158,6 +158,12 @@ export const api = {
   updateAutopilot: (id, body) => call(`/api/autopilots/${id}`, { method: "PATCH", body }),
   checkAutopilot: (id) => call(`/api/autopilots/${id}/check`, { method: "POST" }),
   deleteAutopilot: (id) => call(`/api/autopilots/${id}`, { method: "DELETE" }),
+  // Generation series: a topic list on a schedule, each slot a new Story video.
+  genSeries: () => call("/api/gen-series"),
+  createGenSeries: (body) => call("/api/gen-series", { method: "POST", body }),
+  updateGenSeries: (id, body) => call(`/api/gen-series/${id}`, { method: "PATCH", body }),
+  reviewGenSeries: (id, runId, approve) => call(`/api/gen-series/${id}/runs/${runId}/approve`, { method: "POST", body: { approve } }),
+  deleteGenSeries: (id) => call(`/api/gen-series/${id}`, { method: "DELETE" }),
   fairUse: (id) => call(`/api/projects/${id}/fair-use`),
   dub: (id, language, voice) => call(`/api/projects/${id}/dub`, { method: "POST", body: { language, voice } }),
   connectUrl: (provider) => withToken(`/api/auth/${provider}/start`),
